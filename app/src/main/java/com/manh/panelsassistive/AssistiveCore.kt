@@ -250,9 +250,11 @@ object AppPrefs {
     private const val KEY_FLOAT_BALL_SNAP = "float_ball_snap"
     private const val KEY_FLOAT_BALL_BG_ENABLED = "float_ball_bg_enabled"
     private const val KEY_FLOAT_BALL_BG_COLOR = "float_ball_bg_color"
+    private const val KEY_FLOAT_BALL_BG_OPACITY = "float_ball_bg_opacity"
     private const val KEY_FLOAT_BALL_BORDER_ENABLED = "float_ball_border_enabled"
     private const val KEY_FLOAT_BALL_BORDER_WIDTH = "float_ball_border_width"
     private const val KEY_FLOAT_BALL_BLUR_ENABLED = "float_ball_blur_enabled"
+    private const val KEY_FLOAT_BALL_BLUR_RADIUS = "float_ball_blur_radius"
     private const val KEY_TAP_GESTURE_PREFIX = "tap_custom_"
     private const val KEY_PORTRAIT_PANELS = "portrait_panels"
     private const val KEY_LANDSCAPE_PANELS = "landscape_panels"
@@ -3080,6 +3082,13 @@ object AppPrefs {
         store(context).edit().putInt(KEY_FLOAT_BALL_BG_COLOR, color).apply()
     }
 
+    fun floatBallBackgroundOpacity(context: Context) =
+        store(context).getInt(KEY_FLOAT_BALL_BG_OPACITY, 100).coerceIn(0, 100)
+
+    fun setFloatBallBackgroundOpacity(context: Context, opacity: Int) {
+        store(context).edit().putInt(KEY_FLOAT_BALL_BG_OPACITY, opacity.coerceIn(0, 100)).apply()
+    }
+
     // Light rim around the ball, mirroring the overlay panel border.
     fun floatBallBorderEnabled(context: Context) =
         store(context).getBoolean(KEY_FLOAT_BALL_BORDER_ENABLED, false)
@@ -3102,6 +3111,13 @@ object AppPrefs {
 
     fun setFloatBallBlurEnabled(context: Context, enabled: Boolean) {
         store(context).edit().putBoolean(KEY_FLOAT_BALL_BLUR_ENABLED, enabled).apply()
+    }
+
+    fun floatBallBlurRadius(context: Context) =
+        store(context).getInt(KEY_FLOAT_BALL_BLUR_RADIUS, 24).coerceIn(1, 80)
+
+    fun setFloatBallBlurRadius(context: Context, radius: Int) {
+        store(context).edit().putInt(KEY_FLOAT_BALL_BLUR_RADIUS, radius.coerceIn(1, 80)).apply()
     }
 
     fun floatBallEdgeHideEnabled(context: Context) =

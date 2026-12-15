@@ -307,6 +307,17 @@ class FloatBallSettingsActivity : Activity() {
             AppPrefs.floatBallBackgroundColor(context),
             { ctx, color -> AppPrefs.setFloatBallBackgroundColor(ctx, color) }
         )
+        addIdleSlider(
+            backgroundControls,
+            getString(R.string.float_ball_background_opacity),
+            { getString(R.string.float_ball_background_opacity_value, it) },
+            0,
+            100,
+            AppPrefs.floatBallBackgroundOpacity(context)
+        ) { value ->
+            AppPrefs.setFloatBallBackgroundOpacity(context, value)
+            updateFloatBall()
+        }
         addView(GlassUi.switch(context, AppPrefs.floatBallBackgroundEnabled(context)) { enabled ->
             AppPrefs.setFloatBallBackgroundEnabled(context, enabled)
             backgroundControls.visibility = if (enabled) View.VISIBLE else View.GONE
@@ -342,13 +353,30 @@ class FloatBallSettingsActivity : Activity() {
         })
         addView(borderControls)
 
+        val blurControls = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = if (AppPrefs.floatBallBlurEnabled(context)) View.VISIBLE else View.GONE
+        }
+        addIdleSlider(
+            blurControls,
+            getString(R.string.float_ball_blur_radius),
+            { getString(R.string.float_ball_blur_radius_value, it) },
+            1,
+            80,
+            AppPrefs.floatBallBlurRadius(context)
+        ) { value ->
+            AppPrefs.setFloatBallBlurRadius(context, value)
+            updateFloatBall()
+        }
         addView(GlassUi.switch(context, AppPrefs.floatBallBlurEnabled(context)) { enabled ->
             AppPrefs.setFloatBallBlurEnabled(context, enabled)
+            blurControls.visibility = if (enabled) View.VISIBLE else View.GONE
             updateFloatBall()
         }.apply {
             text = getString(R.string.float_ball_blur_enabled)
             setTextColor(GlassUi.TEXT_PRIMARY)
         })
+        addView(blurControls)
         addView(hint(getString(R.string.float_ball_blur_description)))
     }
 

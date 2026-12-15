@@ -72,6 +72,11 @@ class FloatBallService : Service() {
     private var floatBall: FloatBallIconView? = null
     private var floatBallParams: WindowManager.LayoutParams? = null
     private var floatBallAttached = false
+    private var floatBallBlurDialog: Dialog? = null
+    private var floatBallBlurRadiusApplied = 0
+    private var floatBallBlurWidth = 0
+    private var floatBallBlurHeight = 0
+    private var floatBallBlurCorner = -1
     private var idleBarView: IdleEdgeBarView? = null
     private var idleBarParams: WindowManager.LayoutParams? = null
     private var idleBarLeftSide = false
@@ -574,8 +579,8 @@ class FloatBallService : Service() {
             }
         }
         rememberSnappedSide(params.x, size)
-        applyFloatBallBlur(params)
         try {
+            updateFloatBallBlurSurface(params)
             windowManager.addView(view, params)
             floatBall = view
             floatBallParams = params
@@ -583,10 +588,12 @@ class FloatBallService : Service() {
             idlePresentation = IdlePresentation.NORMAL
             scheduleIdleMode()
         } catch (error: WindowManager.BadTokenException) {
+            removeFloatBallBlurSurface()
             Log.e(TAG, "Unable to display floating shortcut", error)
             Toast.makeText(this, R.string.overlay_permission_required, Toast.LENGTH_LONG).show()
             stopSelf()
         } catch (error: SecurityException) {
+            removeFloatBallBlurSurface()
             Log.e(TAG, "Overlay permission was revoked before the floating shortcut appeared", error)
             AppPrefs.setFloatBallEnabled(this, false)
             stopSelf()
@@ -594,24 +601,111 @@ class FloatBallService : Service() {
     }
 
     /**
-     * Blur behind the ball window only. The window is exactly ball-sized, so
-     * this is the same per-window mechanism the arc menu buttons use; there is
-     * no full-screen blur for a floating button. No-op before Android 12 and
-     * when the system blur is off, but the preference is kept either way.
+     * Places a ball-sized, non-touchable blur surface behind the Float Ball.
+     * Background blur follows the surface shape, like the separate radial
+     * action-button windows, and never requests blur behind the whole screen.
+     * The regular Float Ball window is brought above this surface.
      */
-    private fun applyFloatBallBlur(params: WindowManager.LayoutParams) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
-        val enabled = AppPrefs.floatBallBlurEnabled(this) &&
-            AppPrefs.popupBlurMode(this) != AppPrefs.BLUR_MODE_ACCESSIBILITY &&
-            windowManager.isCrossWindowBlurEnabled
-        val radius = if (enabled) AppPrefs.popupBlurRadius(this).coerceIn(0, 80) else 0
-        if (radius > 0) {
-            params.flags = params.flags or WindowManager.LayoutParams.FLAG_BLUR_BEHIND
-            params.setBlurBehindRadius(radius)
-        } else {
-            params.flags = params.flags and WindowManager.LayoutParams.FLAG_BLUR_BEHIND.inv()
-            params.setBlurBehindRadius(0)
+    private fun updateFloatBallBlurSurface(params: WindowManager.LayoutParams): Boolean {
+        val radius = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            AppPrefs.floatBallBlurEnabled(this) && WindowBlur.enabled(this)
+        ) AppPrefs.floatBallBlurRadius(this) else 0
+        if (radius <= 0) {
+            removeFloatBallBlurSurface()
+            return false
         }
+
+        var created = false
+        var dialog = floatBallBlurDialog
+        if (dialog == null) {
+            dialog = Dialog(this, R.style.GlassOverlayDialog).apply {
+                setContentView(View(this@FloatBallService))
+                setCancelable(false)
+                setCanceledOnTouchOutside(false)
+            }
+            floatBallBlurDialog = dialog
+            created = true
+        }
+
+        val window = dialog.window ?: return created
+        val cornerPercent = AppPrefs.floatBallCorner(this).coerceIn(0, 100)
+        if (created) {
+            window.setType(overlayWindowType())
+            window.setFormat(PixelFormat.TRANSLUCENT)
+            window.addFlags(
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                    WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+            )
+            window.clearFlags(
+                WindowManager.LayoutParams.FLAG_DIM_BEHIND or
+                    WindowManager.LayoutParams.FLAG_BLUR_BEHIND
+            )
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                window.setDecorFitsSystemWindows(false)
+                window.decorView.setOnApplyWindowInsetsListener { _, _ ->
+                    android.view.WindowInsets.CONSUMED
+                }
+            } else {
+                @Suppress("DEPRECATION")
+                window.decorView.systemUiVisibility =
+                    window.decorView.systemUiVisibility or
+                        View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
+                        View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
+                        View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                @Suppress("DEPRECATION")
+                window.decorView.setOnApplyWindowInsetsListener { _, insets ->
+                    insets.consumeSystemWindowInsets()
+                }
+            }
+        }
+        if (created || params.width != floatBallBlurWidth ||
+            params.height != floatBallBlurHeight || cornerPercent != floatBallBlurCorner
+        ) {
+            window.setBackgroundDrawable(GradientDrawable().apply {
+                cornerRadius = params.width.coerceAtLeast(1) * 0.5f * cornerPercent / 100f
+                // Keep a faint translucent surface so system blur is visible even
+                // when the user leaves the Float Ball's color fill disabled.
+                setColor(Color.argb(14, 255, 255, 255))
+            })
+            floatBallBlurWidth = params.width
+            floatBallBlurHeight = params.height
+            floatBallBlurCorner = cornerPercent
+        }
+        window.attributes = window.attributes.apply {
+            width = params.width
+            height = params.height
+            gravity = Gravity.TOP or Gravity.START
+            x = params.x
+            y = params.y
+            dimAmount = 0f
+        }
+        if (!dialog.isShowing) dialog.show()
+        dialog.window?.let { shown ->
+            shown.setLayout(params.width, params.height)
+            shown.attributes = shown.attributes.apply {
+                gravity = Gravity.TOP or Gravity.START
+                x = params.x
+                y = params.y
+                dimAmount = 0f
+            }
+            shown.decorView.setPadding(0, 0, 0, 0)
+            if (radius != floatBallBlurRadiusApplied) {
+                shown.setBackgroundBlurRadius(radius)
+                floatBallBlurRadiusApplied = radius
+            }
+        }
+        return created
+    }
+
+    private fun removeFloatBallBlurSurface() {
+        floatBallBlurDialog?.dismiss()
+        floatBallBlurDialog = null
+        floatBallBlurRadiusApplied = 0
+        floatBallBlurWidth = 0
+        floatBallBlurHeight = 0
+        floatBallBlurCorner = -1
     }
 
     /** True while the blacklist asks for no ball. */
@@ -716,11 +810,7 @@ class FloatBallService : Service() {
                     params.x = (downWindowX + event.rawX - downRawX).toInt()
                     params.y = (downWindowY + event.rawY - downRawY).toInt()
                     clampPosition(params, view.width.takeIf { it > 0 } ?: dp(AppPrefs.floatBallSize(this)))
-                    try {
-                        windowManager.updateViewLayout(view, params)
-                    } catch (error: IllegalArgumentException) {
-                        Log.w(TAG, "Floating shortcut disappeared while moving", error)
-                    }
+                    updateAttachedBallPosition()
                 }
                 true
             }
@@ -744,11 +834,7 @@ class FloatBallService : Service() {
                                 maxX(sizePx)
                             }
                             rememberSnappedSide(params.x, sizePx)
-                            try {
-                                windowManager.updateViewLayout(view, params)
-                            } catch (error: IllegalArgumentException) {
-                                Log.w(TAG, "Floating shortcut disappeared after drag", error)
-                            }
+                            updateAttachedBallPosition()
                         } else {
                             lastSnappedSideLeft = null
                         }
@@ -757,11 +843,7 @@ class FloatBallService : Service() {
                         persistPosition(params, view.width.takeIf { it > 0 } ?: dp(AppPrefs.floatBallSize(this)))
                         if (AppPrefs.floatBallEdgeHideEnabled(this)) {
                             applyEdgeHide(params, view.width.takeIf { it > 0 } ?: dp(AppPrefs.floatBallSize(this)))
-                            try {
-                                windowManager.updateViewLayout(view, params)
-                            } catch (error: IllegalArgumentException) {
-                                Log.w(TAG, "Unable to apply edge hide after drag", error)
-                            }
+                            updateAttachedBallPosition()
                         }
                         repositionRadialMenu()
                     } else {
@@ -1100,7 +1182,6 @@ class FloatBallService : Service() {
         view.alpha = AppPrefs.floatBallOpacity(this) / 100f
         view.setIconSources(this)
         view.setCornerPercent(AppPrefs.floatBallCorner(this))
-        applyFloatBallBlur(params)
         params.x = (position.first * maxX(size)).toInt()
         params.y = safeTop() + (position.second * maxY(size)).toInt()
         clampPosition(params, size)
@@ -4418,6 +4499,7 @@ class FloatBallService : Service() {
                 Log.w(TAG, "Floating shortcut was already removed", error)
             }
         }
+        removeFloatBallBlurSurface()
         floatBallAttached = false
         floatBall = null
         floatBallParams = null
@@ -4727,6 +4809,7 @@ class FloatBallService : Service() {
                 idleBarParams = barParams
                 if (floatBallAttached) {
                     try {
+                        removeFloatBallBlurSurface()
                         windowManager.removeView(view)
                     } catch (error: IllegalArgumentException) {
                         Log.w(TAG, "Floating shortcut was already removed for its idle edge bar", error)
@@ -4819,8 +4902,16 @@ class FloatBallService : Service() {
 
     private fun attachOrUpdateFloatBall(view: FloatBallIconView, params: WindowManager.LayoutParams) {
         try {
+            val blurCreated = updateFloatBallBlurSurface(params)
             if (floatBallAttached) {
-                windowManager.updateViewLayout(view, params)
+                if (blurCreated) {
+                    windowManager.removeView(view)
+                    floatBallAttached = false
+                    windowManager.addView(view, params)
+                    floatBallAttached = true
+                } else {
+                    windowManager.updateViewLayout(view, params)
+                }
             } else {
                 windowManager.addView(view, params)
                 floatBallAttached = true
@@ -4839,9 +4930,21 @@ class FloatBallService : Service() {
         val params = floatBallParams ?: return
         if (!floatBallAttached) return
         try {
-            windowManager.updateViewLayout(view, params)
+            val blurCreated = updateFloatBallBlurSurface(params)
+            if (blurCreated) {
+                windowManager.removeView(view)
+                floatBallAttached = false
+                windowManager.addView(view, params)
+                floatBallAttached = true
+            } else {
+                windowManager.updateViewLayout(view, params)
+            }
         } catch (error: IllegalArgumentException) {
             Log.w(TAG, "Floating shortcut disappeared while updating its idle position", error)
+        } catch (error: WindowManager.BadTokenException) {
+            Log.w(TAG, "Unable to restore Float Ball above its blur surface", error)
+        } catch (error: SecurityException) {
+            Log.w(TAG, "Overlay permission was revoked while moving Float Ball", error)
         }
     }
 
@@ -4937,6 +5040,7 @@ class FloatBallService : Service() {
         // buttons; defaults keep the plain transparent default icon.
         private var backgroundEnabled = false
         private var backgroundColor = Color.TRANSPARENT
+        private var backgroundOpacity = 100
         private var borderEnabled = false
         private var borderWidthPx = 0
         // True while a panel/menu is open: the default ball swaps its ring for
@@ -5009,6 +5113,7 @@ class FloatBallService : Service() {
             }
             backgroundEnabled = AppPrefs.floatBallBackgroundEnabled(context)
             backgroundColor = AppPrefs.floatBallBackgroundColor(context)
+            backgroundOpacity = AppPrefs.floatBallBackgroundOpacity(context)
             borderEnabled = AppPrefs.floatBallBorderEnabled(context)
             borderWidthPx = (AppPrefs.floatBallBorderWidth(context) *
                 resources.displayMetrics.density).roundToInt().coerceAtLeast(1)
@@ -5286,7 +5391,12 @@ class FloatBallService : Service() {
             canvas.clipPath(clipPath)
             if (backgroundEnabled) {
                 backgroundPaint.style = Paint.Style.FILL
-                backgroundPaint.color = backgroundColor
+                backgroundPaint.color = Color.argb(
+                    Color.alpha(backgroundColor) * backgroundOpacity / 100,
+                    Color.red(backgroundColor),
+                    Color.green(backgroundColor),
+                    Color.blue(backgroundColor)
+                )
                 canvas.drawPath(clipPath, backgroundPaint)
             }
             // The default ring becomes a close glyph while an overlay is open;
@@ -5302,8 +5412,8 @@ class FloatBallService : Service() {
 
         /** White X shown while a panel/menu is open, so a tap reads as "close". */
         private fun drawCloseGlyph(canvas: Canvas) {
-            val inset = width * 0.32f
-            glyphPaint.strokeWidth = width * 0.09f
+            val inset = width * 0.36f
+            glyphPaint.strokeWidth = width * 0.05f
             glyphPaint.color = Color.WHITE
             canvas.drawLine(inset, inset, width - inset, height - inset, glyphPaint)
             canvas.drawLine(width - inset, inset, inset, height - inset, glyphPaint)
@@ -5391,10 +5501,11 @@ class FloatBallService : Service() {
             // back into a squircle.
             val icon = defaultIconBitmap
             if (icon != null) {
+                val inset = width * 0.18f
                 canvas.drawBitmap(
                     icon,
                     null,
-                    RectF(0f, 0f, width.toFloat(), height.toFloat()),
+                    RectF(inset, inset, width - inset, height - inset),
                     paint
                 )
             }
