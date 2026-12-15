@@ -4,8 +4,9 @@
 
 ### Changes
 - Replaced Float Ball `FLAG_BLUR_BEHIND` blur with a separate, non-touchable dialog window matching the Float Ball's size and position. It uses `Window.setBackgroundBlurRadius`, matching the radial menu's individual action-button blur, and does not request full-screen blur.
-- Added an independent 1–80 dp Float Ball blur intensity preference and slider. Its value no longer follows the shared popup blur radius or screen/panel scope.
-- Added a 0–100% opacity slider for the Float Ball background color.
+- The blur window now mirrors the Float Ball's `FLAG_LAYOUT_NO_LIMITS` state so it follows the bubble correctly when idle peek slides it partly beyond a screen edge.
+- Added a 1–80 dp Float Ball blur intensity slider using the existing shared blur radius, matching radial action buttons without creating another preference.
+- Added a 0–100% opacity slider stored in the alpha channel of the existing Float Ball background color preference.
 - Reduced the built-in O artwork to 64% of the ball's width/height and made the X glyph smaller and thinner. User-selected images retain their original scale.
 
 ### Verification
