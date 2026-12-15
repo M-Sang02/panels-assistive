@@ -551,6 +551,7 @@ class FloatBallService : Service() {
         val view = FloatBallIconView(this).apply {
             setIconSources(this@FloatBallService)
             setCornerPercent(AppPrefs.floatBallCorner(this@FloatBallService))
+            setCloseState(overlaySurface != OverlaySurface.NONE)
             alpha = AppPrefs.floatBallOpacity(this@FloatBallService) / 100f
             elevation = dp(8).toFloat()
             setOnTouchListener(floatBallTouchListener)
