@@ -727,3 +727,10 @@
 ### Kiểm chứng
 - Toàn bộ XML parse hợp lệ; Kotlin chỉ soát tĩnh (không có JDK/SDK trên máy) — chạy GitHub Actions “Android build”.
 - Trên máy: ghim cả hai widget nhạc rồi phát một bài có ảnh bìa màu — thẻ mới phải mờ nền theo bìa, chữ trắng rõ, nút giữa đổi play/pause; thử tiêu đề dài (cắt “…”, không tràn), trạng thái chưa phát (kính mờ + gợi ý), chạm thân thẻ mở đúng app, gán app riêng cho từng widget và “Phát nhạc ngay”; kiểm tra hai thẻ cùng cập nhật khi bấm prev/next.
+
+## Ghi chú tiếp theo — bóng nổi và thao tác chạm ngoài bảng
+- `FloatBallService.kt`: thay đổi màu/viền/mờ của bóng nổi chỉ gọi `updateAppearance`; chỉ nạp lại URI ảnh/GIF khi nguồn ảnh thực sự đổi. Điều này giữ ảnh thay thế khi bật mờ khu vực nút. Mỗi loại bảng lấy chế độ chạm ngoài và công tắc bật riêng.
+- `FloatBallSettingsActivity.kt`: đổi ảnh, GIF, đặt lại ảnh và cắt ảnh gửi hành động làm mới icon riêng.
+- `AdvancedSettingsActivity.kt`: mục “Khi chạm ngoài bảng” mở trang cài riêng; mỗi bảng có công tắc và ba chế độ: thao tác ngay (mặc định), đóng bảng trước, hoặc đóng bằng nút O/X.
+- `AssistiveCore.kt`: lưu chế độ theo từng bảng tiện ích, bảng mở rộng và menu vòng cung; công tắc từng bảng mặc định bật.
+- Chưa chạy build Android; cần xác nhận trên máy sau khi build: ảnh thay thế còn nguyên khi bật mờ, và thử cả ba chế độ trên ba loại bảng.
