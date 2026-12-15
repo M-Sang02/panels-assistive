@@ -734,3 +734,4 @@
 - `AdvancedSettingsActivity.kt`: mục “Khi chạm ngoài bảng” mở trang cài riêng; mỗi bảng có công tắc và ba chế độ: thao tác ngay (mặc định), đóng bảng trước, hoặc đóng bằng nút O/X.
 - `AssistiveCore.kt`: lưu chế độ theo từng bảng tiện ích, bảng mở rộng và menu vòng cung; công tắc từng bảng mặc định bật.
 - Chưa chạy build Android; cần xác nhận trên máy sau khi build: ảnh thay thế còn nguyên khi bật mờ, và thử cả ba chế độ trên ba loại bảng.
+- Cập nhật tiếp: nút nền/viền/mờ gửi lệnh làm mới phần hiển thị riêng, không đi qua luồng bố trí/nạp ảnh. Chế độ “Thao tác ngay” giữ nguyên cờ touch-modal ban đầu của từng bảng. “Đóng bảng trước” giữ cửa sổ chặn chạm ngoài để lần chạm đầu chỉ đóng bảng, không chuyển xuống ứng dụng bên dưới.
