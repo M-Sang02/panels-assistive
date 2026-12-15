@@ -2117,7 +2117,7 @@ class FloatBallService : Service() {
         items: List<RadialMenuItem>,
         anchorX: Int,
         anchorY: Int,
-        blurScope: Int
+        blurScope: String
     ): RadialLayout {
         val screenWidth = resources.displayMetrics.widthPixels
         val screenHeight = resources.displayMetrics.heightPixels
