@@ -317,7 +317,7 @@ class FloatBallSettingsActivity : Activity() {
                         Color.blue(color)
                     )
                 )
-            }
+            }, refreshAppearance = true
         )
         addIdleSlider(
             backgroundControls,
@@ -328,12 +328,12 @@ class FloatBallSettingsActivity : Activity() {
             Color.alpha(AppPrefs.floatBallBackgroundColor(context)) * 100 / 255
         ) { value ->
             AppPrefs.setFloatBallBackgroundOpacity(context, value)
-            updateFloatBall()
+            updateFloatBallAppearance()
         }
         addView(GlassUi.switch(context, AppPrefs.floatBallBackgroundEnabled(context)) { enabled ->
             AppPrefs.setFloatBallBackgroundEnabled(context, enabled)
             backgroundControls.visibility = if (enabled) View.VISIBLE else View.GONE
-            updateFloatBall()
+            updateFloatBallAppearance()
         }.apply {
             text = getString(R.string.float_ball_background_enabled)
             setTextColor(GlassUi.TEXT_PRIMARY)
@@ -353,12 +353,12 @@ class FloatBallSettingsActivity : Activity() {
             AppPrefs.floatBallBorderWidth(context)
         ) { value ->
             AppPrefs.setFloatBallBorderWidth(context, value)
-            updateFloatBall()
+            updateFloatBallAppearance()
         }
         addView(GlassUi.switch(context, AppPrefs.floatBallBorderEnabled(context)) { enabled ->
             AppPrefs.setFloatBallBorderEnabled(context, enabled)
             borderControls.visibility = if (enabled) View.VISIBLE else View.GONE
-            updateFloatBall()
+            updateFloatBallAppearance()
         }.apply {
             text = getString(R.string.float_ball_border_enabled)
             setTextColor(GlassUi.TEXT_PRIMARY)
@@ -378,12 +378,12 @@ class FloatBallSettingsActivity : Activity() {
             AppPrefs.popupBlurRadius(context).coerceIn(1, 80)
         ) { value ->
             AppPrefs.setPopupBlurRadius(context, value)
-            updateFloatBall()
+            updateFloatBallAppearance()
         }
         addView(GlassUi.switch(context, AppPrefs.floatBallBlurEnabled(context)) { enabled ->
             AppPrefs.setFloatBallBlurEnabled(context, enabled)
             blurControls.visibility = if (enabled) View.VISIBLE else View.GONE
-            updateFloatBall()
+            updateFloatBallAppearance()
         }.apply {
             text = getString(R.string.float_ball_blur_enabled)
             setTextColor(GlassUi.TEXT_PRIMARY)
@@ -663,7 +663,8 @@ class FloatBallSettingsActivity : Activity() {
         titleRes: Int,
         pickerTitleRes: Int,
         initialColor: Int,
-        onColor: (android.content.Context, Int) -> Unit
+        onColor: (android.content.Context, Int) -> Unit,
+        refreshAppearance: Boolean = false
     ) {
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -682,7 +683,7 @@ class FloatBallSettingsActivity : Activity() {
             PanelColorPicker.show(this@FloatBallSettingsActivity, initialColor, getString(pickerTitleRes)) { color ->
                 onColor(this@FloatBallSettingsActivity, color)
                 swatch.background = colorSwatch(color)
-                updateFloatBall()
+                if (refreshAppearance) updateFloatBallAppearance() else updateFloatBall()
             }
         }
         row.addView(swatch, LinearLayout.LayoutParams(dp(42), dp(32)).apply {
@@ -960,6 +961,14 @@ class FloatBallSettingsActivity : Activity() {
         if (FloatBallService.running) {
             startService(Intent(this, FloatBallService::class.java).apply {
                 action = FloatBallService.ACTION_UPDATE_FLOAT_BALL
+            })
+        }
+    }
+
+    private fun updateFloatBallAppearance() {
+        if (FloatBallService.running) {
+            startService(Intent(this, FloatBallService::class.java).apply {
+                action = FloatBallService.ACTION_UPDATE_FLOAT_BALL_APPEARANCE
             })
         }
     }

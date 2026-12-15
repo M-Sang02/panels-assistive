@@ -412,6 +412,10 @@ class FloatBallService : Service() {
                 applyEnvironment()
                 return START_STICKY
             }
+            ACTION_UPDATE_FLOAT_BALL_APPEARANCE -> {
+                updateFloatBallAppearance()
+                return START_STICKY
+            }
             ACTION_REFRESH_FLOAT_BALL_ICON -> {
                 val view = floatBall
                 if (view != null) view.setIconSources(this) else applyEnvironment()
@@ -777,6 +781,18 @@ class FloatBallService : Service() {
         } else {
             repositionFloatBall()
         }
+    }
+
+    /** Refresh fill, border and blur without rebuilding or reloading the chosen image. */
+    private fun updateFloatBallAppearance() {
+        val view = floatBall
+        if (view == null) {
+            applyEnvironment()
+            return
+        }
+        view.updateAppearance(this)
+        val params = floatBallParams ?: return
+        if (floatBallAttached) attachOrUpdateFloatBall(view, params)
     }
 
     private val floatBallTouchListener = View.OnTouchListener { _, event ->
@@ -3772,7 +3788,8 @@ class FloatBallService : Service() {
     ) {
         val outsideMode = outsidePanelMode(surface)
         val effectiveTouchModal = when (outsideMode) {
-            AppPrefs.OUTSIDE_PANEL_DIRECT, AppPrefs.OUTSIDE_PANEL_CLOSE_ON_BALL -> false
+            AppPrefs.OUTSIDE_PANEL_DIRECT -> touchModal
+            AppPrefs.OUTSIDE_PANEL_CLOSE_ON_BALL -> false
             AppPrefs.OUTSIDE_PANEL_CLOSE_FIRST -> true
             else -> touchModal
         }
@@ -5577,6 +5594,7 @@ class FloatBallService : Service() {
         const val ACTION_REFRESH_PANEL_LAYOUT =
             "com.manh.panelsassistive.action.REFRESH_PANEL_LAYOUT"
         const val ACTION_UPDATE_FLOAT_BALL = "com.manh.panelsassistive.action.UPDATE_FLOAT_BALL"
+        const val ACTION_UPDATE_FLOAT_BALL_APPEARANCE = "com.manh.panelsassistive.action.UPDATE_FLOAT_BALL_APPEARANCE"
         const val ACTION_UPDATE_IDLE_MODE = "com.manh.panelsassistive.action.UPDATE_IDLE_MODE"
         const val ACTION_UPDATE_POPUP_APPEARANCE =
             "com.manh.panelsassistive.action.UPDATE_POPUP_APPEARANCE"
