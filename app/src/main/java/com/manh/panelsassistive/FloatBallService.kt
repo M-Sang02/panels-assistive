@@ -3869,7 +3869,15 @@ class FloatBallService : Service() {
                 WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or
                 WindowManager.LayoutParams.FLAG_DIM_BEHIND
             if (effectiveTouchModal) {
-                window.clearFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL)
+                // NOT_FOCUSABLE implicitly makes a window non-modal on Android,
+                // even if NOT_TOUCH_MODAL itself is cleared. A focusable panel
+                // is required here so an outside tap is consumed by this dialog
+                // before it can reach the app underneath.
+                windowFlags = windowFlags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv()
+                window.clearFlags(
+                    WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                )
             } else {
                 windowFlags = windowFlags or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
             }
@@ -4559,6 +4567,7 @@ class FloatBallService : Service() {
                 Log.w(TAG, "Floating shortcut was already removed", error)
             }
         }
+        floatBall?.dispose()
         removeFloatBallBlurSurface()
         floatBallAttached = false
         floatBall = null
@@ -5575,10 +5584,26 @@ class FloatBallService : Service() {
             invalidate()
         }
 
-        override fun onDetachedFromWindow() {
+        override fun onAttachedToWindow() {
+            super.onAttachedToWindow()
+            if (sourceMode == AppPrefs.FloatBallIconMode.GIF) {
+                if (AppPrefs.floatBallGifPlayEnabled(context)) startGifIfAllowed()
+            } else if (AppPrefs.floatBallSlideshowEnabled(context) && sourceUris.size >= 2) {
+                startSlideshowIfAllowed()
+            }
+            invalidate()
+        }
+
+        /** Frees image memory only when the service is actually discarding this view. */
+        fun dispose() {
             stopAllPlayback()
-            bitmap?.recycle()
-            bitmap = null
+        }
+
+        override fun onDetachedFromWindow() {
+            // A blur-surface update temporarily reorders this view in WindowManager.
+            // Keep its decoded bitmap so reattaching it cannot fall back to the app icon.
+            stopAnimationOnly()
+            cancelSlideshow()
             super.onDetachedFromWindow()
         }
 
