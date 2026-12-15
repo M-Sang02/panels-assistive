@@ -698,7 +698,6 @@ class FloatBallService : Service() {
                     } catch (error: IllegalArgumentException) {
                         Log.w(TAG, "Floating shortcut disappeared while moving", error)
                     }
-                    repositionRadialMenu()
                 }
                 true
             }
@@ -2141,12 +2140,8 @@ class FloatBallService : Service() {
         val radiusScale = (
             minOf(availableHorizontal.toFloat(), availableVertical) / maxRadius
         ).coerceIn(0f, 1f)
-        val verticalReach = (
-            maxRadius.toFloat() * radiusScale * kotlin.math.sin(halfSpan).toFloat()
-        )
-            .toInt() + itemSize / 2 + dp(8)
-        val minCenterY = dp(32) + verticalReach
-        val maxCenterY = (screenHeight - dp(48) - verticalReach).coerceAtLeast(minCenterY)
+        val minCenterY = dp(24) + itemSize / 2
+        val maxCenterY = (screenHeight - dp(24) - itemSize / 2).coerceAtLeast(minCenterY)
         val centerY = anchorY.coerceIn(minCenterY, maxCenterY)
         val arcSpan = Math.toRadians(148.0)
         val placements = ArrayList<Triple<RadialMenuItem, Int, Int>>(items.size)
