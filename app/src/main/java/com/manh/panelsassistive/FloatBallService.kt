@@ -698,6 +698,7 @@ class FloatBallService : Service() {
                     } catch (error: IllegalArgumentException) {
                         Log.w(TAG, "Floating shortcut disappeared while moving", error)
                     }
+                    repositionRadialMenu()
                 }
                 true
             }
@@ -740,6 +741,7 @@ class FloatBallService : Service() {
                                 Log.w(TAG, "Unable to apply edge hide after drag", error)
                             }
                         }
+                        repositionRadialMenu()
                     } else {
                         handleTap()
                     }
@@ -1890,82 +1892,18 @@ class FloatBallService : Service() {
                 else (params?.x ?: 0) + ballSize / 2
             anchorY = (params?.y ?: screenHeight / 2) + ballSize / 2
         }
-        val itemSize = dp(AppPrefs.radialMenuItemSize(this))
-        val safeLeft = itemSize / 2 + dp(16)
-        val safeRight = (screenWidth - safeLeft).coerceAtLeast(safeLeft)
-        val centerX = anchorX.coerceIn(safeLeft, safeRight)
-        val firstRing = items.take(5)
-        val outerRing = items.drop(5)
-        val innerRadius = dp(AppPrefs.radialMenuActionDistance(this))
-        val outerRadius = innerRadius + dp(74)
-        val maxRadius = if (outerRing.isEmpty()) innerRadius else outerRadius
-        val leftSpace = centerX - safeLeft
-        val rightSpace = safeRight - centerX
-        val opensRight = rightSpace >= leftSpace
-        val availableHorizontal = if (opensRight) rightSpace else leftSpace
-        val halfSpan = Math.toRadians(74.0)
-        val availableVertical = (
-            (screenHeight - dp(80) - itemSize - dp(16)).coerceAtLeast(0) / 2f
-        ) / kotlin.math.sin(halfSpan).toFloat()
-        val radiusScale = (
-            minOf(availableHorizontal.toFloat(), availableVertical) / maxRadius
-        ).coerceIn(0f, 1f)
-        val verticalReach = (
-            maxRadius.toFloat() * radiusScale * kotlin.math.sin(halfSpan).toFloat()
-        )
-            .toInt() + itemSize / 2 + dp(8)
-        val minCenterY = dp(32) + verticalReach
-        val maxCenterY = (screenHeight - dp(48) - verticalReach).coerceAtLeast(minCenterY)
-        val centerY = anchorY.coerceIn(minCenterY, maxCenterY)
-        val arcSpan = Math.toRadians(148.0)
+        val layout = computeRadialLayout(items, anchorX, anchorY, blurScope)
+        radialLayout = layout
+        val placements = layout.placements
+        val itemSize = layout.itemSize
+        val windowLeft = layout.windowLeft
+        val windowTop = layout.windowTop
+        val rootWidth = layout.rootWidth
+        val rootHeight = layout.rootHeight
         val showPills = AppPrefs.radialMenuShowPills(this)
         val showLabels = AppPrefs.radialMenuShowLabels(this)
         val pillColor = AppPrefs.radialMenuBackgroundColor(this)
         val pillAlpha = AppPrefs.radialMenuBackgroundOpacity(this)
-        val placements = ArrayList<Triple<RadialMenuItem, Int, Int>>(items.size)
-        fun placeItem(item: RadialMenuItem, index: Int, ringIndex: Int, ringItems: List<RadialMenuItem>) {
-            val slot = index - if (ringIndex == 0) 0 else 5
-            val fraction = if (ringItems.size <= 1) 0.5
-                else slot.toDouble() / (ringItems.size - 1).toDouble()
-            val topToBottomAngle = -arcSpan / 2.0 + arcSpan * fraction
-            val angle = if (opensRight) topToBottomAngle else Math.PI - topToBottomAngle
-            val baseRadius = if (ringIndex == 0) innerRadius else outerRadius
-            val radius = (baseRadius * radiusScale).toDouble()
-            val itemCenterX = (centerX.toDouble() + kotlin.math.cos(angle) * radius).toInt()
-            val itemCenterY = (centerY.toDouble() + kotlin.math.sin(angle) * radius).toInt()
-            placements.add(Triple(item, itemCenterX, itemCenterY))
-        }
-        firstRing.forEachIndexed { index, item -> placeItem(item, index, 0, firstRing) }
-        outerRing.forEachIndexed { offset, item ->
-            placeItem(item, offset + 5, 1, outerRing)
-        }
-
-        val windowLeft: Int
-        val windowTop: Int
-        val rootWidth: Int
-        val rootHeight: Int
-        if (blurScope == AppPrefs.BLUR_SCOPE_SCREEN) {
-            windowLeft = 0
-            windowTop = 0
-            rootWidth = screenWidth
-            rootHeight = screenHeight
-        } else {
-            val padding = dp(10)
-            windowLeft = (placements.minOf { it.second } - itemSize / 2 - padding)
-                .coerceIn(dp(16), (screenWidth - dp(16)).coerceAtLeast(dp(16)))
-            windowTop = (placements.minOf { it.third } - itemSize / 2 - padding)
-                .coerceIn(dp(24), (screenHeight - dp(24)).coerceAtLeast(dp(24)))
-            val windowRight = (placements.maxOf { it.second } + itemSize / 2 + padding)
-                .coerceIn(windowLeft + 1, (screenWidth - dp(16)).coerceAtLeast(windowLeft + 1))
-            val windowBottom = (placements.maxOf { it.third } + itemSize / 2 + padding)
-                .coerceIn(windowTop + 1, (screenHeight - dp(24)).coerceAtLeast(windowTop + 1))
-            rootWidth = (windowRight - windowLeft).coerceAtMost(
-                (screenWidth - dp(32)).coerceAtLeast(dp(1))
-            )
-            rootHeight = (windowBottom - windowTop).coerceAtMost(
-                (screenHeight - dp(48)).coerceAtLeast(dp(1))
-            )
-        }
         val radialRoot = FrameLayout(this).apply {
             isClickable = true
             setBackgroundColor(Color.TRANSPARENT)
@@ -2158,6 +2096,173 @@ class FloatBallService : Service() {
 
     private var radialMenuRoot: View? = null
 
+    private var radialLayout: RadialLayout? = null
+
+    private data class RadialLayout(
+        val placements: List<Triple<RadialMenuItem, Int, Int>>,
+        val itemSize: Int,
+        val windowLeft: Int,
+        val windowTop: Int,
+        val rootWidth: Int,
+        val rootHeight: Int,
+        val panelOnly: Boolean,
+        val separateButtonBlur: Boolean
+    )
+
+    /**
+     * Builds the arc geometry for [items] centred on the float ball at
+     * ([anchorX], [anchorY]).
+     */
+    private fun computeRadialLayout(
+        items: List<RadialMenuItem>,
+        anchorX: Int,
+        anchorY: Int,
+        blurScope: Int
+    ): RadialLayout {
+        val screenWidth = resources.displayMetrics.widthPixels
+        val screenHeight = resources.displayMetrics.heightPixels
+        val itemSize = dp(AppPrefs.radialMenuItemSize(this))
+        val safeLeft = itemSize / 2 + dp(16)
+        val safeRight = (screenWidth - safeLeft).coerceAtLeast(safeLeft)
+        val centerX = anchorX.coerceIn(safeLeft, safeRight)
+        val firstRing = items.take(5)
+        val outerRing = items.drop(5)
+        val innerRadius = dp(AppPrefs.radialMenuActionDistance(this))
+        val outerRadius = innerRadius + dp(74)
+        val maxRadius = if (outerRing.isEmpty()) innerRadius else outerRadius
+        val leftSpace = centerX - safeLeft
+        val rightSpace = safeRight - centerX
+        val opensRight = rightSpace >= leftSpace
+        val availableHorizontal = if (opensRight) rightSpace else leftSpace
+        val halfSpan = Math.toRadians(74.0)
+        val availableVertical = (
+            (screenHeight - dp(80) - itemSize - dp(16)).coerceAtLeast(0) / 2f
+        ) / kotlin.math.sin(halfSpan).toFloat()
+        val radiusScale = (
+            minOf(availableHorizontal.toFloat(), availableVertical) / maxRadius
+        ).coerceIn(0f, 1f)
+        val verticalReach = (
+            maxRadius.toFloat() * radiusScale * kotlin.math.sin(halfSpan).toFloat()
+        )
+            .toInt() + itemSize / 2 + dp(8)
+        val minCenterY = dp(32) + verticalReach
+        val maxCenterY = (screenHeight - dp(48) - verticalReach).coerceAtLeast(minCenterY)
+        val centerY = anchorY.coerceIn(minCenterY, maxCenterY)
+        val arcSpan = Math.toRadians(148.0)
+        val placements = ArrayList<Triple<RadialMenuItem, Int, Int>>(items.size)
+        fun placeItem(item: RadialMenuItem, index: Int, ringIndex: Int, ringItems: List<RadialMenuItem>) {
+            val slot = index - if (ringIndex == 0) 0 else 5
+            val fraction = if (ringItems.size <= 1) 0.5
+                else slot.toDouble() / (ringItems.size - 1).toDouble()
+            val topToBottomAngle = -arcSpan / 2.0 + arcSpan * fraction
+            val angle = if (opensRight) topToBottomAngle else Math.PI - topToBottomAngle
+            val baseRadius = if (ringIndex == 0) innerRadius else outerRadius
+            val radius = (baseRadius * radiusScale).toDouble()
+            val itemCenterX = (centerX.toDouble() + kotlin.math.cos(angle) * radius).toInt()
+            val itemCenterY = (centerY.toDouble() + kotlin.math.sin(angle) * radius).toInt()
+            placements.add(Triple(item, itemCenterX, itemCenterY))
+        }
+        firstRing.forEachIndexed { index, item -> placeItem(item, index, 0, firstRing) }
+        outerRing.forEachIndexed { offset, item ->
+            placeItem(item, offset + 5, 1, outerRing)
+        }
+
+        val panelOnly = blurScope == AppPrefs.BLUR_SCOPE_PANEL
+        val separateButtonBlur = panelOnly &&
+            requestedPopupBlurRadius(OverlaySurface.RADIAL) > 0
+        val windowLeft: Int
+        val windowTop: Int
+        val rootWidth: Int
+        val rootHeight: Int
+        if (blurScope == AppPrefs.BLUR_SCOPE_SCREEN) {
+            windowLeft = 0
+            windowTop = 0
+            rootWidth = screenWidth
+            rootHeight = screenHeight
+        } else {
+            val padding = dp(10)
+            windowLeft = (placements.minOf { it.second } - itemSize / 2 - padding)
+                .coerceIn(dp(16), (screenWidth - dp(16)).coerceAtLeast(dp(16)))
+            windowTop = (placements.minOf { it.third } - itemSize / 2 - padding)
+                .coerceIn(dp(24), (screenHeight - dp(24)).coerceAtLeast(dp(24)))
+            val windowRight = (placements.maxOf { it.second } + itemSize / 2 + padding)
+                .coerceIn(windowLeft + 1, (screenWidth - dp(16)).coerceAtLeast(windowLeft + 1))
+            val windowBottom = (placements.maxOf { it.third } + itemSize / 2 + padding)
+                .coerceIn(windowTop + 1, (screenHeight - dp(24)).coerceAtLeast(windowTop + 1))
+            rootWidth = (windowRight - windowLeft).coerceAtMost(
+                (screenWidth - dp(32)).coerceAtLeast(dp(1))
+            )
+            rootHeight = (windowBottom - windowTop).coerceAtMost(
+                (screenHeight - dp(48)).coerceAtLeast(dp(1))
+            )
+        }
+        return RadialLayout(
+            placements = placements,
+            itemSize = itemSize,
+            windowLeft = windowLeft,
+            windowTop = windowTop,
+            rootWidth = rootWidth,
+            rootHeight = rootHeight,
+            panelOnly = panelOnly,
+            separateButtonBlur = separateButtonBlur
+        )
+    }
+
+    /**
+     * Re-anchors an open radial menu on the current float ball position, so the
+     * arc follows the ball while it is dragged.
+     */
+    private fun repositionRadialMenu() {
+        val state = radialLayout ?: return
+        if (!isRadialMenuShowing()) return
+        val ball = floatBall ?: return
+        if (!ball.isAttachedToWindow || ball.width <= 0 || ball.height <= 0) return
+        val location = IntArray(2)
+        ball.getLocationOnScreen(location)
+        val layout = computeRadialLayout(
+            state.placements.map { it.first },
+            location[0] + ball.width / 2,
+            location[1] + ball.height / 2,
+            AppPrefs.radialMenuBlurScope(this)
+        )
+
+        if (state.separateButtonBlur) {
+            layout.placements.forEachIndexed { index, (_, centerX, centerY) ->
+                val dialog = radialActionDialogs.getOrNull(index) ?: return@forEachIndexed
+                val window = dialog.window ?: return@forEachIndexed
+                val attributes = window.attributes
+                attributes.gravity = Gravity.TOP or Gravity.START
+                attributes.x = centerX - layout.itemSize / 2
+                attributes.y = centerY - layout.itemSize / 2
+                window.attributes = attributes
+            }
+        } else {
+            (radialMenuRoot as? ViewGroup)?.let { root ->
+                layout.placements.forEachIndexed { index, (_, centerX, centerY) ->
+                    val child = root.getChildAt(index) ?: return@forEachIndexed
+                    val params = child.layoutParams as? FrameLayout.LayoutParams
+                        ?: return@forEachIndexed
+                    params.leftMargin = centerX - layout.itemSize / 2 - layout.windowLeft
+                    params.topMargin = centerY - layout.itemSize / 2 - layout.windowTop
+                    child.layoutParams = params
+                }
+            }
+        }
+
+        val dialog = popupDialog ?: return
+        val window = dialog.window ?: return
+        val attributes = window.attributes
+        if (layout.panelOnly) {
+            attributes.gravity = Gravity.TOP or Gravity.START
+            attributes.x = layout.windowLeft
+            attributes.y = layout.windowTop
+        }
+        attributes.width = layout.rootWidth
+        attributes.height = layout.rootHeight
+        window.attributes = attributes
+        radialLayout = layout
+    }
+
     private fun animateRadialButton(button: View, index: Int) {
         button.alpha = 0f
         button.scaleX = 0.72f
@@ -2296,6 +2401,7 @@ class FloatBallService : Service() {
             }
         }
         radialMenuRoot = null
+        radialLayout = null
         dismissRadialActionDialogs()
         radialButtonsSeparateBlur = false
         if (overlaySurface == OverlaySurface.RADIAL) removePopup(stopIfEmpty = false)
@@ -3732,6 +3838,7 @@ class FloatBallService : Service() {
                 backdropCaptureInFlight = false
                 if (surface == OverlaySurface.RADIAL) {
                     radialMenuRoot = null
+                    radialLayout = null
                     dismissRadialActionDialogs()
                     radialButtonsSeparateBlur = false
                 }
@@ -4223,6 +4330,7 @@ class FloatBallService : Service() {
                 }
             }
             radialMenuRoot = null
+            radialLayout = null
             dismissRadialActionDialogs()
             radialButtonsSeparateBlur = false
         }
