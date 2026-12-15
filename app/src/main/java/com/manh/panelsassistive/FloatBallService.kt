@@ -573,6 +573,7 @@ class FloatBallService : Service() {
             }
         }
         rememberSnappedSide(params.x, size)
+        applyFloatBallBlur(params)
         try {
             windowManager.addView(view, params)
             floatBall = view
@@ -588,6 +589,27 @@ class FloatBallService : Service() {
             Log.e(TAG, "Overlay permission was revoked before the floating shortcut appeared", error)
             AppPrefs.setFloatBallEnabled(this, false)
             stopSelf()
+        }
+    }
+
+    /**
+     * Blur behind the ball window only. The window is exactly ball-sized, so
+     * this is the same per-window mechanism the arc menu buttons use; there is
+     * no full-screen blur for a floating button. No-op before Android 12 and
+     * when the system blur is off, but the preference is kept either way.
+     */
+    private fun applyFloatBallBlur(params: WindowManager.LayoutParams) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
+        val enabled = AppPrefs.floatBallBlurEnabled(this) &&
+            AppPrefs.popupBlurMode(this) != AppPrefs.BLUR_MODE_ACCESSIBILITY &&
+            windowManager.isCrossWindowBlurEnabled
+        val radius = if (enabled) AppPrefs.popupBlurRadius(this).coerceIn(0, 80) else 0
+        if (radius > 0) {
+            params.flags = params.flags or WindowManager.LayoutParams.FLAG_BLUR_BEHIND
+            params.setBlurBehindRadius(radius)
+        } else {
+            params.flags = params.flags and WindowManager.LayoutParams.FLAG_BLUR_BEHIND.inv()
+            params.setBlurBehindRadius(0)
         }
     }
 
@@ -1077,6 +1099,7 @@ class FloatBallService : Service() {
         view.alpha = AppPrefs.floatBallOpacity(this) / 100f
         view.setIconSources(this)
         view.setCornerPercent(AppPrefs.floatBallCorner(this))
+        applyFloatBallBlur(params)
         params.x = (position.first * maxX(size)).toInt()
         params.y = safeTop() + (position.second * maxY(size)).toInt()
         clampPosition(params, size)
@@ -3857,6 +3880,7 @@ class FloatBallService : Service() {
                     popupViewport = null
                     popupEditMode = false
                     overlaySurface = OverlaySurface.NONE
+                    refreshFloatBallCloseState()
                     stopWidgetUpdates()
                     keepFloatBallAvailable()
                 }
@@ -3895,6 +3919,7 @@ class FloatBallService : Service() {
             popupDialog = dialog
             popup = view
             overlaySurface = surface
+            refreshFloatBallCloseState()
             // Default mode keeps the denser glass when the system blur is off
             // and asks once instead of swapping in screenshots on its own.
             if (fallbackRadius > 0 && !WindowBlur.enabled(this) &&
@@ -4345,6 +4370,7 @@ class FloatBallService : Service() {
         popup = null
         popupList = null
         overlaySurface = OverlaySurface.NONE
+        refreshFloatBallCloseState()
         stopWidgetUpdates()
         if (stopIfEmpty && floatBall == null) keepFloatBallAvailable()
     }
@@ -4372,6 +4398,11 @@ class FloatBallService : Service() {
 
     private fun isRadialMenuShowing(): Boolean =
         overlaySurface == OverlaySurface.RADIAL && popupDialog?.isShowing == true
+
+    /** Keeps the ball's close glyph in sync with the open overlay surface. */
+    private fun refreshFloatBallCloseState() {
+        floatBall?.setCloseState(overlaySurface != OverlaySurface.NONE)
+    }
 
 
 
@@ -4901,6 +4932,21 @@ class FloatBallService : Service() {
         private var screenOn = true
         private var cornerPercent = 100
         private var lastInteraction = SystemClock.uptimeMillis()
+        // Custom background/border around the ball, mirroring the arc menu
+        // buttons; defaults keep the plain transparent default icon.
+        private var backgroundEnabled = false
+        private var backgroundColor = Color.TRANSPARENT
+        private var borderEnabled = false
+        private var borderWidthPx = 0
+        // True while a panel/menu is open: the default ball swaps its ring for
+        // a close glyph. A user-supplied image always wins over the glyph.
+        private var closeState = false
+        private var arbitraryIcon = false
+        private val backgroundPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val glyphPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+        }
 
         private val animationTick = object : Runnable {
             override fun run() {
@@ -4941,6 +4987,12 @@ class FloatBallService : Service() {
             invalidate()
         }
 
+        fun setCloseState(active: Boolean) {
+            if (closeState == active) return
+            closeState = active
+            invalidate()
+        }
+
         fun setIconSources(context: Context) {
             stopAllPlayback()
             sourceMode = AppPrefs.floatBallIconMode(context)
@@ -4954,6 +5006,12 @@ class FloatBallService : Service() {
                 AppPrefs.FloatBallIconMode.GIF -> listOfNotNull(AppPrefs.floatBallGifUri(context))
                 AppPrefs.FloatBallIconMode.STATIC -> AppPrefs.floatBallStaticUris(context)
             }
+            backgroundEnabled = AppPrefs.floatBallBackgroundEnabled(context)
+            backgroundColor = AppPrefs.floatBallBackgroundColor(context)
+            borderEnabled = AppPrefs.floatBallBorderEnabled(context)
+            borderWidthPx = (AppPrefs.floatBallBorderWidth(context) *
+                resources.displayMetrics.density).roundToInt().coerceAtLeast(1)
+            arbitraryIcon = sourceUris.isNotEmpty()
             currentIndex = 0
             if (sourceMode == AppPrefs.FloatBallIconMode.GIF) {
                 loadGifFirstFrame()
@@ -5209,10 +5267,9 @@ class FloatBallService : Service() {
             drawBallArtwork(canvas)
         }
 
-        private fun drawBallArtwork(canvas: Canvas) {
-            val saveCount = canvas.save()
+        private fun ballShapePath(): android.graphics.Path {
             val clipRadius = width * 0.5f * cornerPercent / 100f
-            val clipPath = android.graphics.Path().apply {
+            return android.graphics.Path().apply {
                 addRoundRect(
                     RectF(0f, 0f, width.toFloat(), height.toFloat()),
                     clipRadius,
@@ -5220,8 +5277,52 @@ class FloatBallService : Service() {
                     android.graphics.Path.Direction.CW
                 )
             }
-            canvas.clipPath(clipPath)
+        }
 
+        private fun drawBallArtwork(canvas: Canvas) {
+            val saveCount = canvas.save()
+            val clipPath = ballShapePath()
+            canvas.clipPath(clipPath)
+            if (backgroundEnabled) {
+                backgroundPaint.style = Paint.Style.FILL
+                backgroundPaint.color = backgroundColor
+                canvas.drawPath(clipPath, backgroundPaint)
+            }
+            // The default ring becomes a close glyph while an overlay is open;
+            // a user-supplied image is never replaced.
+            if (closeState && !arbitraryIcon) {
+                drawCloseGlyph(canvas)
+            } else {
+                drawBallContent(canvas)
+            }
+            canvas.restoreToCount(saveCount)
+            if (borderEnabled) drawBallBorder(canvas)
+        }
+
+        /** White X shown while a panel/menu is open, so a tap reads as "close". */
+        private fun drawCloseGlyph(canvas: Canvas) {
+            val inset = width * 0.32f
+            glyphPaint.strokeWidth = width * 0.09f
+            glyphPaint.color = Color.WHITE
+            canvas.drawLine(inset, inset, width - inset, height - inset, glyphPaint)
+            canvas.drawLine(width - inset, inset, inset, height - inset, glyphPaint)
+        }
+
+        private fun drawBallBorder(canvas: Canvas) {
+            val radius = width * 0.5f * cornerPercent / 100f
+            val half = borderWidthPx / 2f
+            backgroundPaint.style = Paint.Style.STROKE
+            backgroundPaint.strokeWidth = borderWidthPx.toFloat()
+            backgroundPaint.color = Color.argb(200, 225, 238, 250)
+            canvas.drawRoundRect(
+                RectF(half, half, width - half, height - half),
+                (radius - half).coerceAtLeast(0f),
+                (radius - half).coerceAtLeast(0f),
+                backgroundPaint
+            )
+        }
+
+        private fun drawBallContent(canvas: Canvas) {
             val drawable = animatedDrawable
             if (drawable != null && playing) {
                 val iw = drawable.intrinsicWidth.coerceAtLeast(1)
@@ -5236,7 +5337,6 @@ class FloatBallService : Service() {
                 drawable.setBounds(0, 0, dw.toInt().coerceAtLeast(1), dh.toInt().coerceAtLeast(1))
                 drawable.draw(canvas)
                 canvas.restore()
-                canvas.restoreToCount(saveCount)
                 return
             }
 
@@ -5259,7 +5359,6 @@ class FloatBallService : Service() {
                 canvas.scale(scale, scale)
                 movie.draw(canvas, 0f, 0f, paint)
                 canvas.restore()
-                canvas.restoreToCount(saveCount)
                 return
             }
 
@@ -5281,7 +5380,6 @@ class FloatBallService : Service() {
                     ),
                     paint
                 )
-                canvas.restoreToCount(saveCount)
                 return
             }
 
@@ -5298,10 +5396,7 @@ class FloatBallService : Service() {
                     RectF(0f, 0f, width.toFloat(), height.toFloat()),
                     paint
                 )
-                canvas.restoreToCount(saveCount)
-                return
             }
-            canvas.restoreToCount(saveCount)
         }
 
         override fun invalidateDrawable(drawable: Drawable) {

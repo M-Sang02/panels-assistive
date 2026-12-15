@@ -248,6 +248,11 @@ object AppPrefs {
     private const val KEY_FLOAT_BALL_X = "float_ball_x"
     private const val KEY_FLOAT_BALL_Y = "float_ball_y"
     private const val KEY_FLOAT_BALL_SNAP = "float_ball_snap"
+    private const val KEY_FLOAT_BALL_BG_ENABLED = "float_ball_bg_enabled"
+    private const val KEY_FLOAT_BALL_BG_COLOR = "float_ball_bg_color"
+    private const val KEY_FLOAT_BALL_BORDER_ENABLED = "float_ball_border_enabled"
+    private const val KEY_FLOAT_BALL_BORDER_WIDTH = "float_ball_border_width"
+    private const val KEY_FLOAT_BALL_BLUR_ENABLED = "float_ball_blur_enabled"
     private const val KEY_TAP_GESTURE_PREFIX = "tap_custom_"
     private const val KEY_PORTRAIT_PANELS = "portrait_panels"
     private const val KEY_LANDSCAPE_PANELS = "landscape_panels"
@@ -3057,6 +3062,46 @@ object AppPrefs {
 
     fun setFloatBallCorner(context: Context, percent: Int) {
         store(context).edit().putInt(KEY_FLOAT_BALL_CORNER, percent.coerceIn(0, 100)).apply()
+    }
+
+    // Optional fill painted behind the ball artwork. Off by default so the
+    // transparent default icon stays see-through.
+    fun floatBallBackgroundEnabled(context: Context) =
+        store(context).getBoolean(KEY_FLOAT_BALL_BG_ENABLED, false)
+
+    fun setFloatBallBackgroundEnabled(context: Context, enabled: Boolean) {
+        store(context).edit().putBoolean(KEY_FLOAT_BALL_BG_ENABLED, enabled).apply()
+    }
+
+    fun floatBallBackgroundColor(context: Context) =
+        store(context).getInt(KEY_FLOAT_BALL_BG_COLOR, sharedPanelColor(context))
+
+    fun setFloatBallBackgroundColor(context: Context, color: Int) {
+        store(context).edit().putInt(KEY_FLOAT_BALL_BG_COLOR, color).apply()
+    }
+
+    // Light rim around the ball, mirroring the overlay panel border.
+    fun floatBallBorderEnabled(context: Context) =
+        store(context).getBoolean(KEY_FLOAT_BALL_BORDER_ENABLED, false)
+
+    fun setFloatBallBorderEnabled(context: Context, enabled: Boolean) {
+        store(context).edit().putBoolean(KEY_FLOAT_BALL_BORDER_ENABLED, enabled).apply()
+    }
+
+    fun floatBallBorderWidth(context: Context) =
+        store(context).getInt(KEY_FLOAT_BALL_BORDER_WIDTH, 2).coerceIn(1, 6)
+
+    fun setFloatBallBorderWidth(context: Context, value: Int) {
+        store(context).edit().putInt(KEY_FLOAT_BALL_BORDER_WIDTH, value.coerceIn(1, 6)).apply()
+    }
+
+    // Blur behind the ball only (the window is ball-sized), like the arc menu
+    // buttons; there is no full-screen blur for a floating button.
+    fun floatBallBlurEnabled(context: Context) =
+        store(context).getBoolean(KEY_FLOAT_BALL_BLUR_ENABLED, false)
+
+    fun setFloatBallBlurEnabled(context: Context, enabled: Boolean) {
+        store(context).edit().putBoolean(KEY_FLOAT_BALL_BLUR_ENABLED, enabled).apply()
     }
 
     fun floatBallEdgeHideEnabled(context: Context) =

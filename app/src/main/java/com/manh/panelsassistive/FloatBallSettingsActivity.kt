@@ -49,6 +49,7 @@ class FloatBallSettingsActivity : Activity() {
         } else {
             root.addView(iconCard())
             root.addView(displayCard())
+            root.addView(appearanceCard())
             root.addView(behaviorCard())
             root.addView(edgeHideCard())
         }
@@ -284,6 +285,71 @@ class FloatBallSettingsActivity : Activity() {
                 updateFloatBall()
             })
         })
+    }
+
+    /**
+     * Optional fill/border/blur for the ball, mirroring the arc menu buttons.
+     * Blur is scoped to the ball window only — there is no full-screen blur.
+     */
+    private fun appearanceCard(): LinearLayout = GlassUi.glassCard(this).apply {
+        val context = this@FloatBallSettingsActivity
+        addView(cardTitle(getString(R.string.float_ball_background_appearance)))
+        addView(hint(getString(R.string.float_ball_background_description)))
+
+        val backgroundControls = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = if (AppPrefs.floatBallBackgroundEnabled(context)) View.VISIBLE else View.GONE
+        }
+        addColorPickerRow(
+            backgroundControls,
+            R.string.float_ball_background_color,
+            R.string.float_ball_pick_background_color,
+            AppPrefs.floatBallBackgroundColor(context),
+            { ctx, color -> AppPrefs.setFloatBallBackgroundColor(ctx, color) }
+        )
+        addView(GlassUi.switch(context, AppPrefs.floatBallBackgroundEnabled(context)) { enabled ->
+            AppPrefs.setFloatBallBackgroundEnabled(context, enabled)
+            backgroundControls.visibility = if (enabled) View.VISIBLE else View.GONE
+            updateFloatBall()
+        }.apply {
+            text = getString(R.string.float_ball_background_enabled)
+            setTextColor(GlassUi.TEXT_PRIMARY)
+        })
+        addView(backgroundControls)
+
+        val borderControls = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = if (AppPrefs.floatBallBorderEnabled(context)) View.VISIBLE else View.GONE
+        }
+        addIdleSlider(
+            borderControls,
+            getString(R.string.float_ball_border_width),
+            { getString(R.string.float_ball_border_width_value, it) },
+            1,
+            6,
+            AppPrefs.floatBallBorderWidth(context)
+        ) { value ->
+            AppPrefs.setFloatBallBorderWidth(context, value)
+            updateFloatBall()
+        }
+        addView(GlassUi.switch(context, AppPrefs.floatBallBorderEnabled(context)) { enabled ->
+            AppPrefs.setFloatBallBorderEnabled(context, enabled)
+            borderControls.visibility = if (enabled) View.VISIBLE else View.GONE
+            updateFloatBall()
+        }.apply {
+            text = getString(R.string.float_ball_border_enabled)
+            setTextColor(GlassUi.TEXT_PRIMARY)
+        })
+        addView(borderControls)
+
+        addView(GlassUi.switch(context, AppPrefs.floatBallBlurEnabled(context)) { enabled ->
+            AppPrefs.setFloatBallBlurEnabled(context, enabled)
+            updateFloatBall()
+        }.apply {
+            text = getString(R.string.float_ball_blur_enabled)
+            setTextColor(GlassUi.TEXT_PRIMARY)
+        })
+        addView(hint(getString(R.string.float_ball_blur_description)))
     }
 
     private fun behaviorCard(): LinearLayout = GlassUi.glassCard(this).apply {
