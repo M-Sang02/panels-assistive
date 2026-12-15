@@ -4123,7 +4123,7 @@ object RotationController {
         Option(MODE_LANDSCAPE, context.getString(R.string.rotation_landscape),
             "rotate-cw", Surface.ROTATION_90, ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE),
         Option(MODE_PORTRAIT, context.getString(R.string.rotation_portrait),
-            "rectangle-vertical", Surface.ROTATION_0, ActivityInfo.SCREEN_ORIENTATION_PORTRAIT),
+            "square", Surface.ROTATION_0, ActivityInfo.SCREEN_ORIENTATION_PORTRAIT),
         Option(MODE_REVERSE_LANDSCAPE, context.getString(R.string.rotation_reverse_landscape),
             "rotate-ccw", Surface.ROTATION_270, ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE),
         Option(MODE_REVERSE_PORTRAIT, context.getString(R.string.rotation_reverse_portrait),

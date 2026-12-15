@@ -24,7 +24,7 @@ class ActionGlyphView(
             ActionDispatcher.KEEP_SCREEN_ON -> "coffee"
             ActionDispatcher.ROTATION_360 -> when (ActionDispatcher.rotationMode(action)) {
                 RotationController.MODE_LANDSCAPE -> "rotate-cw"
-                RotationController.MODE_PORTRAIT -> "rectangle-vertical"
+                RotationController.MODE_PORTRAIT -> "square"
                 RotationController.MODE_REVERSE_LANDSCAPE -> "rotate-ccw"
                 RotationController.MODE_REVERSE_PORTRAIT -> "rotate-ccw-square"
                 else -> "refresh-cw"
