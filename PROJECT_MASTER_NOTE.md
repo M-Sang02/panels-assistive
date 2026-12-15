@@ -1,5 +1,45 @@
 # Panels Assistive v0.2.8
 
+## 2026-12-15 — Float Ball local blur and fill opacity
+
+### Changes
+- Replaced Float Ball `FLAG_BLUR_BEHIND` blur with a separate, non-touchable dialog window matching the Float Ball's size and position. It uses `Window.setBackgroundBlurRadius`, matching the radial menu's individual action-button blur, and does not request full-screen blur.
+- Added an independent 1–80 dp Float Ball blur intensity preference and slider. Its value no longer follows the shared popup blur radius or screen/panel scope.
+- Added a 0–100% opacity slider for the Float Ball background color.
+- Reduced the built-in O artwork to 64% of the ball's width/height and made the X glyph smaller and thinner. User-selected images retain their original scale.
+
+### Verification
+- Source diff and resource-name checks completed. Android build and device rendering/touch behavior have not been verified for this change.
+- Verify on Android 12+: blur remains inside the circular/squircle Float Ball area while dragging and never covers the full screen; test blur disabled, several blur strengths, fill opacity 0/100%, and O/X size.
+
+## 2026-12-15 — Default launcher shortcuts and Float Ball appearance
+
+### Completed in this revision
+- Added Android launcher long-press shortcuts for Media Volume, Utility Panel, Expansion Panel, and Radial Menu. The Media Volume shortcut opens the system media-volume control.
+- Added Float Ball appearance options for background color, border visibility/thickness, and blur within the Float Ball button area. Full-screen blur is not used for the Float Ball.
+- Added a simple black app icon with a white ring and a transparent white-ring default Float Ball image.
+- The Float Ball displays a close glyph while a panel/menu is open. A user-selected image remains the chosen image, including its own transparency.
+- Initialize the Float Ball close glyph from the current overlay state when creating the view, so recreating the view while an overlay is open keeps the correct close affordance.
+
+### Files changed
+- `app/src/main/java/com/manh/panelsassistive/AssistiveCore.kt`
+- `app/src/main/java/com/manh/panelsassistive/FloatBallService.kt`
+- `app/src/main/java/com/manh/panelsassistive/FloatBallSettingsActivity.kt`
+- `app/src/main/res/drawable-nodpi/panels_assistive_ball.png`
+- `app/src/main/res/drawable-nodpi/panels_assistive_icon.png`
+- `app/src/main/res/drawable/ic_shortcut_*.xml`
+- `app/src/main/res/values/strings.xml`
+- `app/src/main/res/values-vi/strings.xml`
+- `app/src/main/res/xml/shortcuts.xml`
+
+### Build status
+- GitHub Actions `Android build` for commit `d183c3a` completed successfully on 2026-12-15.
+- `D:\panels_assistive_archive\last_build_log.txt` records an earlier failed run for a previous revision. It is superseded by the successful build for `d183c3a`.
+- Device behavior still needs on-device confirmation, especially launcher shortcut availability, Float Ball blur, border thickness, and close-glyph transitions.
+
+### Upload note
+- The project source root is the repository itself. Upload/commit the tracked project files; do not include the separate archive helper scripts or credential files from `D:\panels_assistive_archive\ghcfg`.
+
 ## Completed in this revision
 - Added a dedicated 1:1 Floating Bubble image/GIF crop editor.
 - Crop editor supports drag position, zoom, and corner rounding.
