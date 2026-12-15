@@ -19,14 +19,10 @@
     <string name="float_ball_background_enabled">Màu nền</string>
     <string name="float_ball_background_color">Màu nền</string>
     <string name="float_ball_pick_background_color">Chọn màu nền bóng nổi</string>
-    <string name="float_ball_background_opacity">Độ đậm nền</string>
-    <string name="float_ball_background_opacity_value">%1$d%%</string>
     <string name="float_ball_border_enabled">Viền nền</string>
     <string name="float_ball_border_width">Độ dày viền</string>
     <string name="float_ball_border_width_value">%1$d dp</string>
     <string name="float_ball_blur_enabled">Mờ khu vực nút</string>
-    <string name="float_ball_blur_radius">Cường độ mờ</string>
-    <string name="float_ball_blur_radius_value">%1$d dp</string>
     <string name="float_ball_background_description">Nền, viền và làm mờ chỉ nằm trong phạm vi bóng nổi, giống nút menu vòng cung.</string>
     <string name="float_ball_blur_description">Chỉ làm mờ vùng sau bóng nổi, không mờ toàn màn hình. Cần Android 12+ và bật làm mờ hệ thống.</string>
     <string name="dim_when_idle">Làm mờ khi không hoạt động</string>

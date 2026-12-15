@@ -19,14 +19,10 @@
     <string name="float_ball_background_enabled">Background color</string>
     <string name="float_ball_background_color">Background color</string>
     <string name="float_ball_pick_background_color">Pick the ball background color</string>
-    <string name="float_ball_background_opacity">Background opacity</string>
-    <string name="float_ball_background_opacity_value">%1$d%%</string>
     <string name="float_ball_border_enabled">Border</string>
     <string name="float_ball_border_width">Border thickness</string>
     <string name="float_ball_border_width_value">%1$d dp</string>
     <string name="float_ball_blur_enabled">Blur the ball area</string>
-    <string name="float_ball_blur_radius">Blur intensity</string>
-    <string name="float_ball_blur_radius_value">%1$d dp</string>
     <string name="float_ball_background_description">Fill, border and blur stay inside the ball, like the arc menu buttons.</string>
     <string name="float_ball_blur_description">Blurs only the area under the ball, never the whole screen. Needs Android 12+ and system blur.</string>
     <string name="dim_when_idle">Dim when inactive</string>

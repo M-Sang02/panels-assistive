@@ -2,6 +2,7 @@ package com.manh.panelsassistive
 
 import android.app.Activity
 import android.content.Intent
+import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
@@ -305,15 +306,26 @@ class FloatBallSettingsActivity : Activity() {
             R.string.float_ball_background_color,
             R.string.float_ball_pick_background_color,
             AppPrefs.floatBallBackgroundColor(context),
-            { ctx, color -> AppPrefs.setFloatBallBackgroundColor(ctx, color) }
+            { ctx, color ->
+                val previous = AppPrefs.floatBallBackgroundColor(ctx)
+                AppPrefs.setFloatBallBackgroundColor(
+                    ctx,
+                    Color.argb(
+                        Color.alpha(previous),
+                        Color.red(color),
+                        Color.green(color),
+                        Color.blue(color)
+                    )
+                )
+            }
         )
         addIdleSlider(
             backgroundControls,
-            getString(R.string.float_ball_background_opacity),
-            { getString(R.string.float_ball_background_opacity_value, it) },
+            getString(R.string.radial_menu_background_opacity),
+            { getString(R.string.idle_opacity_value, it) },
             0,
             100,
-            AppPrefs.floatBallBackgroundOpacity(context)
+            Color.alpha(AppPrefs.floatBallBackgroundColor(context)) * 100 / 255
         ) { value ->
             AppPrefs.setFloatBallBackgroundOpacity(context, value)
             updateFloatBall()
@@ -359,13 +371,13 @@ class FloatBallSettingsActivity : Activity() {
         }
         addIdleSlider(
             blurControls,
-            getString(R.string.float_ball_blur_radius),
-            { getString(R.string.float_ball_blur_radius_value, it) },
+            getString(R.string.blur_intensity),
+            { getString(R.string.float_ball_border_width_value, it) },
             1,
             80,
-            AppPrefs.floatBallBlurRadius(context)
+            AppPrefs.popupBlurRadius(context).coerceIn(1, 80)
         ) { value ->
-            AppPrefs.setFloatBallBlurRadius(context, value)
+            AppPrefs.setPopupBlurRadius(context, value)
             updateFloatBall()
         }
         addView(GlassUi.switch(context, AppPrefs.floatBallBlurEnabled(context)) { enabled ->

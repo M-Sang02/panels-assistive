@@ -609,7 +609,7 @@ class FloatBallService : Service() {
     private fun updateFloatBallBlurSurface(params: WindowManager.LayoutParams): Boolean {
         val radius = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
             AppPrefs.floatBallBlurEnabled(this) && WindowBlur.enabled(this)
-        ) AppPrefs.floatBallBlurRadius(this) else 0
+        ) AppPrefs.popupBlurRadius(this).coerceIn(1, 80) else 0
         if (radius <= 0) {
             removeFloatBallBlurSurface()
             return false
@@ -658,6 +658,20 @@ class FloatBallService : Service() {
                 window.decorView.setOnApplyWindowInsetsListener { _, insets ->
                     insets.consumeSystemWindowInsets()
                 }
+            }
+        }
+        // The idle peek can move half of the ball outside the display. Keep
+        // the blur window's layout limits identical or WindowManager clamps
+        // the backdrop at the edge while the ball itself continues inward.
+        val allowOutsideDisplay = params.flags and
+            WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS != 0
+        val blurWindowAllowsOutside = window.attributes.flags and
+            WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS != 0
+        if (allowOutsideDisplay != blurWindowAllowsOutside) {
+            if (allowOutsideDisplay) {
+                window.addFlags(WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS)
+            } else {
+                window.clearFlags(WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS)
             }
         }
         if (created || params.width != floatBallBlurWidth ||
@@ -5040,7 +5054,6 @@ class FloatBallService : Service() {
         // buttons; defaults keep the plain transparent default icon.
         private var backgroundEnabled = false
         private var backgroundColor = Color.TRANSPARENT
-        private var backgroundOpacity = 100
         private var borderEnabled = false
         private var borderWidthPx = 0
         // True while a panel/menu is open: the default ball swaps its ring for
@@ -5113,7 +5126,6 @@ class FloatBallService : Service() {
             }
             backgroundEnabled = AppPrefs.floatBallBackgroundEnabled(context)
             backgroundColor = AppPrefs.floatBallBackgroundColor(context)
-            backgroundOpacity = AppPrefs.floatBallBackgroundOpacity(context)
             borderEnabled = AppPrefs.floatBallBorderEnabled(context)
             borderWidthPx = (AppPrefs.floatBallBorderWidth(context) *
                 resources.displayMetrics.density).roundToInt().coerceAtLeast(1)
@@ -5391,12 +5403,7 @@ class FloatBallService : Service() {
             canvas.clipPath(clipPath)
             if (backgroundEnabled) {
                 backgroundPaint.style = Paint.Style.FILL
-                backgroundPaint.color = Color.argb(
-                    Color.alpha(backgroundColor) * backgroundOpacity / 100,
-                    Color.red(backgroundColor),
-                    Color.green(backgroundColor),
-                    Color.blue(backgroundColor)
-                )
+                backgroundPaint.color = backgroundColor
                 canvas.drawPath(clipPath, backgroundPaint)
             }
             // The default ring becomes a close glyph while an overlay is open;
