@@ -412,6 +412,11 @@ class FloatBallService : Service() {
                 applyEnvironment()
                 return START_STICKY
             }
+            ACTION_REFRESH_FLOAT_BALL_ICON -> {
+                val view = floatBall
+                if (view != null) view.setIconSources(this) else applyEnvironment()
+                return START_STICKY
+            }
             ACTION_UPDATE_IDLE_MODE -> {
                 applyIdleConfiguration()
                 return START_STICKY
@@ -879,6 +884,12 @@ class FloatBallService : Service() {
     }
 
     private fun handleTap() {
+        if (popupDialog?.isShowing == true &&
+            outsidePanelMode(overlaySurface) == AppPrefs.OUTSIDE_PANEL_CLOSE_ON_BALL
+        ) {
+            removePopup()
+            return
+        }
         if (isRadialMenuShowing()) {
             removeRadialMenu()
             return
@@ -1194,8 +1205,7 @@ class FloatBallService : Service() {
         params.height = size
         setPeekWindowLimits(params, allowOutside = false)
         view.alpha = AppPrefs.floatBallOpacity(this) / 100f
-        view.setIconSources(this)
-        view.setCornerPercent(AppPrefs.floatBallCorner(this))
+        view.updateAppearance(this)
         params.x = (position.first * maxX(size)).toInt()
         params.y = safeTop() + (position.second * maxY(size)).toInt()
         clampPosition(params, size)
@@ -3760,6 +3770,12 @@ class FloatBallService : Service() {
         allowFullScreen: Boolean = false,
         blurRadiusOverride: Int? = null
     ) {
+        val outsideMode = outsidePanelMode(surface)
+        val effectiveTouchModal = when (outsideMode) {
+            AppPrefs.OUTSIDE_PANEL_DIRECT, AppPrefs.OUTSIDE_PANEL_CLOSE_ON_BALL -> false
+            AppPrefs.OUTSIDE_PANEL_CLOSE_FIRST -> true
+            else -> touchModal
+        }
         val screenWidth = resources.displayMetrics.widthPixels
         val screenHeight = resources.displayMetrics.heightPixels
         val maxWidth = if (allowFullScreen) screenWidth else (screenWidth - dp(32)).coerceAtLeast(dp(1))
@@ -3815,7 +3831,7 @@ class FloatBallService : Service() {
             }
         }
         dialog.setContentView(freeformContainer)
-        dialog.setCanceledOnTouchOutside(true)
+        dialog.setCanceledOnTouchOutside(outsideMode != AppPrefs.OUTSIDE_PANEL_CLOSE_ON_BALL)
         val window = dialog.window
         try {
             if (window == null) {
@@ -3835,7 +3851,7 @@ class FloatBallService : Service() {
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
                 WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or
                 WindowManager.LayoutParams.FLAG_DIM_BEHIND
-            if (touchModal) {
+            if (effectiveTouchModal) {
                 window.clearFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL)
             } else {
                 windowFlags = windowFlags or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
@@ -4016,6 +4032,7 @@ class FloatBallService : Service() {
             popup = view
             overlaySurface = surface
             refreshFloatBallCloseState()
+            if (outsideMode == AppPrefs.OUTSIDE_PANEL_CLOSE_ON_BALL) bringFloatBallToFront()
             // Default mode keeps the denser glass when the system blur is off
             // and asks once instead of swapping in screenshots on its own.
             if (fallbackRadius > 0 && !WindowBlur.enabled(this) &&
@@ -4064,6 +4081,18 @@ class FloatBallService : Service() {
      * Radius the user asked for on this surface; 0 means blur is off. Widget
      * pages keep their own setting, everything else follows "Hiệu ứng".
      */
+    private fun outsidePanelMode(surface: OverlaySurface): Int? {
+        val target = when (surface) {
+            OverlaySurface.WIDGETS -> "widgets"
+            OverlaySurface.EXPANSION -> "expansion"
+            OverlaySurface.RADIAL -> "radial"
+            else -> return null
+        }
+        return if (AppPrefs.outsidePanelAppliesTo(this, target)) {
+            AppPrefs.outsidePanelAction(this, target)
+        } else null
+    }
+
     private fun requestedPopupBlurRadius(surface: OverlaySurface): Int {
         if (surface == OverlaySurface.RADIAL) {
             return if (AppPrefs.radialMenuBlurEnabled(this) &&
@@ -5124,11 +5153,7 @@ class FloatBallService : Service() {
                 AppPrefs.FloatBallIconMode.GIF -> listOfNotNull(AppPrefs.floatBallGifUri(context))
                 AppPrefs.FloatBallIconMode.STATIC -> AppPrefs.floatBallStaticUris(context)
             }
-            backgroundEnabled = AppPrefs.floatBallBackgroundEnabled(context)
-            backgroundColor = AppPrefs.floatBallBackgroundColor(context)
-            borderEnabled = AppPrefs.floatBallBorderEnabled(context)
-            borderWidthPx = (AppPrefs.floatBallBorderWidth(context) *
-                resources.displayMetrics.density).roundToInt().coerceAtLeast(1)
+            updateAppearance(context)
             arbitraryIcon = sourceUris.isNotEmpty()
             currentIndex = 0
             if (sourceMode == AppPrefs.FloatBallIconMode.GIF) {
@@ -5140,6 +5165,16 @@ class FloatBallService : Service() {
                     startSlideshowIfAllowed()
                 }
             }
+        }
+
+        fun updateAppearance(context: Context) {
+            setCornerPercent(AppPrefs.floatBallCorner(context))
+            backgroundEnabled = AppPrefs.floatBallBackgroundEnabled(context)
+            backgroundColor = AppPrefs.floatBallBackgroundColor(context)
+            borderEnabled = AppPrefs.floatBallBorderEnabled(context)
+            borderWidthPx = (AppPrefs.floatBallBorderWidth(context) *
+                resources.displayMetrics.density).roundToInt().coerceAtLeast(1)
+            invalidate()
         }
 
         fun onUserInteraction() {
@@ -5582,6 +5617,7 @@ class FloatBallService : Service() {
         }
 
         const val ACTION_SHOW_EXPANSION_PANEL = "com.manh.panelsassistive.action.SHOW_EXPANSION_PANEL"
+        const val ACTION_REFRESH_FLOAT_BALL_ICON = "com.manh.panelsassistive.action.REFRESH_FLOAT_BALL_ICON"
         const val ACTION_SCREEN_SEARCH = "com.manh.panelsassistive.action.SCREEN_SEARCH"
         const val EXTRA_PANEL_ID = "com.manh.panelsassistive.extra.PANEL_ID"
         const val EXTRA_HIDE_MINUTES = "com.manh.panelsassistive.extra.HIDE_MINUTES"

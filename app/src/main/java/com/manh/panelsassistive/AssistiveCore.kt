@@ -266,6 +266,13 @@ object AppPrefs {
     private const val KEY_POPUP_BLUR_RADIUS = "popup_blur_radius"
     private const val KEY_POPUP_BLUR_SCOPE = "popup_blur_scope"
     private const val KEY_POPUP_BLUR_MODE = "popup_blur_mode"
+    private const val KEY_OUTSIDE_PANEL_ACTION = "outside_panel_action"
+    private const val KEY_OUTSIDE_PANEL_WIDGETS = "outside_panel_widgets"
+    private const val KEY_OUTSIDE_PANEL_EXPANSION = "outside_panel_expansion"
+    private const val KEY_OUTSIDE_PANEL_RADIAL = "outside_panel_radial"
+    private const val KEY_OUTSIDE_WIDGET_ACTION = "outside_widget_action"
+    private const val KEY_OUTSIDE_EXPANSION_ACTION = "outside_expansion_action"
+    private const val KEY_OUTSIDE_RADIAL_ACTION = "outside_radial_action"
     private const val KEY_WIDGET_PANEL_BLUR = "widget_panel_blur"
     private const val KEY_WIDGET_PANEL_BLUR_RADIUS = "widget_panel_blur_radius"
     private const val KEY_WIDGET_PANEL_BLUR_SCOPE = "widget_panel_blur_scope"
@@ -1981,6 +1988,61 @@ object AppPrefs {
 
     fun setPopupBlurRadius(context: Context, radius: Int) {
         store(context).edit().putInt(KEY_POPUP_BLUR_RADIUS, radius.coerceIn(0, 80)).apply()
+    }
+
+    const val OUTSIDE_PANEL_DIRECT = 0
+    const val OUTSIDE_PANEL_CLOSE_FIRST = 1
+    const val OUTSIDE_PANEL_CLOSE_ON_BALL = 2
+
+    fun outsidePanelAction(context: Context) =
+        store(context).getInt(KEY_OUTSIDE_PANEL_ACTION, OUTSIDE_PANEL_DIRECT)
+            .coerceIn(OUTSIDE_PANEL_DIRECT, OUTSIDE_PANEL_CLOSE_ON_BALL)
+
+    fun setOutsidePanelAction(context: Context, action: Int) {
+        store(context).edit().putInt(
+            KEY_OUTSIDE_PANEL_ACTION,
+            action.coerceIn(OUTSIDE_PANEL_DIRECT, OUTSIDE_PANEL_CLOSE_ON_BALL)
+        ).apply()
+    }
+
+    fun outsidePanelAction(context: Context, target: String): Int {
+        val key = when (target) {
+            "widgets" -> KEY_OUTSIDE_WIDGET_ACTION
+            "expansion" -> KEY_OUTSIDE_EXPANSION_ACTION
+            "radial" -> KEY_OUTSIDE_RADIAL_ACTION
+            else -> return OUTSIDE_PANEL_DIRECT
+        }
+        return store(context).getInt(key, outsidePanelAction(context))
+            .coerceIn(OUTSIDE_PANEL_DIRECT, OUTSIDE_PANEL_CLOSE_ON_BALL)
+    }
+
+    fun setOutsidePanelAction(context: Context, target: String, action: Int) {
+        val key = when (target) {
+            "widgets" -> KEY_OUTSIDE_WIDGET_ACTION
+            "expansion" -> KEY_OUTSIDE_EXPANSION_ACTION
+            "radial" -> KEY_OUTSIDE_RADIAL_ACTION
+            else -> return
+        }
+        store(context).edit().putInt(
+            key, action.coerceIn(OUTSIDE_PANEL_DIRECT, OUTSIDE_PANEL_CLOSE_ON_BALL)
+        ).apply()
+    }
+
+    fun outsidePanelAppliesTo(context: Context, target: String): Boolean = when (target) {
+        "widgets" -> store(context).getBoolean(KEY_OUTSIDE_PANEL_WIDGETS, true)
+        "expansion" -> store(context).getBoolean(KEY_OUTSIDE_PANEL_EXPANSION, true)
+        "radial" -> store(context).getBoolean(KEY_OUTSIDE_PANEL_RADIAL, true)
+        else -> false
+    }
+
+    fun setOutsidePanelAppliesTo(context: Context, target: String, enabled: Boolean) {
+        val key = when (target) {
+            "widgets" -> KEY_OUTSIDE_PANEL_WIDGETS
+            "expansion" -> KEY_OUTSIDE_PANEL_EXPANSION
+            "radial" -> KEY_OUTSIDE_PANEL_RADIAL
+            else -> return
+        }
+        store(context).edit().putBoolean(key, enabled).apply()
     }
 
     fun popupBlurScope(context: Context) =

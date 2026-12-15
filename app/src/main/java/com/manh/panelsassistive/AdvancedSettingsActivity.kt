@@ -14,6 +14,15 @@ import android.widget.Toast
 import rikka.shizuku.Shizuku
 
 class AdvancedSettingsActivity : Activity() {
+    private var outsideTouchPage = false
+
+    @Deprecated("Handles the in-page settings screen")
+    override fun onBackPressed() {
+        if (outsideTouchPage) {
+            outsideTouchPage = false
+            render()
+        } else super.onBackPressed()
+    }
     private val shizukuPermissionListener =
         Shizuku.OnRequestPermissionResultListener { _, _ -> runOnUiThread { render() } }
 
@@ -131,19 +140,30 @@ class AdvancedSettingsActivity : Activity() {
             setPadding(dp(18), dp(16), dp(18), dp(28))
             background = GlassUi.pageBackground()
         }
-        root.addView(GlassUi.backBar(this) { finish() })
-        root.addView(GlassUi.pageHeader(
-            this,
-            getString(R.string.advanced_settings_title),
-            "Lối tắt hệ thống, ô cài đặt nhanh, sao lưu và trạng thái dự án."
-        ))
-        root.addView(shortcutsCard())
-        root.addView(recentsCard())
-        root.addView(freeformCard())
-        root.addView(tilesCard())
-        root.addView(widgetPromptCard())
-        root.addView(backupCard())
-        root.addView(statusCard())
+        root.addView(GlassUi.backBar(this) {
+            if (outsideTouchPage) {
+                outsideTouchPage = false
+                render()
+            } else finish()
+        })
+        if (outsideTouchPage) {
+            root.addView(GlassUi.pageHeader(this, "Khi chạm ngoài bảng", "Chọn cách xử lý riêng cho từng bảng."))
+            root.addView(outsideTouchCard())
+        } else {
+            root.addView(GlassUi.pageHeader(
+                this,
+                getString(R.string.advanced_settings_title),
+                "Lối tắt hệ thống, ô cài đặt nhanh, sao lưu và trạng thái dự án."
+            ))
+            root.addView(shortcutsCard())
+            root.addView(recentsCard())
+            root.addView(outsideTouchEntryCard())
+            root.addView(freeformCard())
+            root.addView(tilesCard())
+            root.addView(widgetPromptCard())
+            root.addView(backupCard())
+            root.addView(statusCard())
+        }
         GlassUi.setPageContent(this, ScrollView(this).apply { addView(root) })
     }
 
@@ -188,6 +208,84 @@ class AdvancedSettingsActivity : Activity() {
             12,
             GlassUi.TEXT_MUTED
         ).apply { setPadding(0, dp(6), 0, 0) })
+    }
+
+    private fun outsideTouchEntryCard(): LinearLayout = GlassUi.glassCard(this).apply {
+        val activity = this@AdvancedSettingsActivity
+        addView(cardHeader("pointer", "Khi chạm ngoài bảng"))
+        addView(label("Cài cách đóng và thao tác ngoài cho từng bảng.", 13, GlassUi.TEXT_SECONDARY)
+            .apply { setPadding(0, dp(8), 0, dp(4)) })
+        addView(LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(10), 0, dp(2))
+            isClickable = true
+            isFocusable = true
+            addView(label("Mở cài đặt", 14, GlassUi.TEXT_PRIMARY),
+                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            addView(LucideGlyphView(activity, "chevron-right", GlassUi.TEXT_MUTED),
+                LinearLayout.LayoutParams(dp(18), dp(18)))
+            setOnClickListener { outsideTouchPage = true; render() }
+        })
+    }
+
+    private fun outsideTouchCard(): LinearLayout = GlassUi.glassCard(this).apply {
+        val activity = this@AdvancedSettingsActivity
+        val choices = listOf(
+            Triple(
+                AppPrefs.OUTSIDE_PANEL_DIRECT,
+                "Chạm ngoài để thao tác ngay",
+                "Giữ hành vi hiện tại: bảng đóng và thao tác được chuyển xuống ứng dụng bên dưới."
+            ),
+            Triple(
+                AppPrefs.OUTSIDE_PANEL_CLOSE_FIRST,
+                "Đóng bảng trước",
+                "Lần chạm hoặc vuốt ngoài chỉ đóng bảng. Cần chạm lần nữa để thao tác với ứng dụng."
+            ),
+            Triple(
+                AppPrefs.OUTSIDE_PANEL_CLOSE_ON_BALL,
+                "Đóng bằng nút bóng nổi",
+                "Chạm ngoài không đóng bảng; nhấn nút O/X trên bóng nổi để đóng."
+            )
+        )
+        listOf(
+            "widgets" to "Bảng tiện ích",
+            "expansion" to "Bảng mở rộng",
+            "radial" to "Menu vòng cung"
+        ).forEach { (target, title) ->
+            val enabled = AppPrefs.outsidePanelAppliesTo(activity, target)
+            addView(GlassUi.switch(activity, enabled) { value ->
+                AppPrefs.setOutsidePanelAppliesTo(activity, target, value)
+                render()
+            }.apply { text = title; setTextColor(GlassUi.TEXT_PRIMARY) })
+            if (enabled) {
+                val selected = AppPrefs.outsidePanelAction(activity, target)
+                choices.forEach { (value, choiceTitle, description) ->
+                    val active = selected == value
+                    addView(LinearLayout(activity).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                        setPadding(dp(8), dp(8), dp(4), dp(8))
+                        isClickable = true
+                        isFocusable = true
+                        addView(TextView(activity).apply {
+                            text = if (active) "●" else "○"
+                            textSize = 18f
+                            gravity = Gravity.CENTER
+                            setTextColor(if (active) GlassUi.ACCENT else GlassUi.TEXT_MUTED)
+                        }, LinearLayout.LayoutParams(dp(28), dp(28)))
+                        val copy = LinearLayout(activity).apply {
+                            orientation = LinearLayout.VERTICAL
+                            setPadding(dp(8), 0, 0, 0)
+                            addView(label(choiceTitle, 13, GlassUi.TEXT_PRIMARY, bold = active))
+                            addView(label(description, 11, GlassUi.TEXT_MUTED).apply { setPadding(0, dp(2), 0, 0) })
+                        }
+                        addView(copy, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                        setOnClickListener { AppPrefs.setOutsidePanelAction(activity, target, value); render() }
+                    }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+                }
+            }
+        }
     }
 
     private fun freeformCard(): LinearLayout = GlassUi.glassCard(this).apply {

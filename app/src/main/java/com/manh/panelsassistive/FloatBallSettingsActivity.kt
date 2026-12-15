@@ -125,7 +125,7 @@ class FloatBallSettingsActivity : Activity() {
                     iconTab(text, mode == key) {
                         AppPrefs.setFloatBallIconMode(context, key)
                         iconExpanded = false
-                        updateFloatBall()
+                        refreshFloatBallIcon()
                         render()
                     },
                     LinearLayout.LayoutParams(0, dp(40), 1f).apply {
@@ -158,7 +158,7 @@ class FloatBallSettingsActivity : Activity() {
                 getString(R.string.reset_float_ball_icon_confirmation)
             ) {
                 AppPrefs.clearFloatBallIcon(context)
-                updateFloatBall()
+                refreshFloatBallIcon()
                 render()
             }
         }, rowParams(top = 0))
@@ -938,14 +938,22 @@ class FloatBallSettingsActivity : Activity() {
         super.onActivityResult(requestCode, resultCode, data)
         HideFromRecents.endExternalResult()
         if (requestCode == REQUEST_CROP) {
-            updateFloatBall()
+            refreshFloatBallIcon()
             return
         }
         if ((requestCode != REQUEST_STATIC && requestCode != REQUEST_GIF) || resultCode != RESULT_OK) return
         val mode = FloatBallIconImport.apply(this, data, requestCode == REQUEST_GIF) ?: return
         openCrop(mode)
-        updateFloatBall()
+        refreshFloatBallIcon()
         render()
+    }
+
+    private fun refreshFloatBallIcon() {
+        if (FloatBallService.running) {
+            startService(Intent(this, FloatBallService::class.java).apply {
+                action = FloatBallService.ACTION_REFRESH_FLOAT_BALL_ICON
+            })
+        }
     }
 
     private fun updateFloatBall() {
