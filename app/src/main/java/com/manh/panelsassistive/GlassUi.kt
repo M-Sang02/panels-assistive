@@ -548,17 +548,22 @@ object GlassUi {
         }
     }
 
-    /** Circular icon swatch at the end of a colour strip; opens the HSV picker. */
+    /** Current colour swatch that opens the shared preset and custom picker. */
     fun paletteButton(
         context: Context,
         initial: Int,
         title: String,
         onPick: (Int) -> Unit,
-        highlighted: Boolean = false
+        highlighted: Boolean = false,
+        palette: IntArray = AppPrefs.panelPalette,
+        opacityPercent: Int? = null,
+        opacityMinimum: Int = 0,
+        opacityTitle: String? = null,
+        onOpacityChanged: ((Int) -> Unit)? = null
     ): FrameLayout = FrameLayout(context).apply {
         background = GradientDrawable().apply {
             shape = GradientDrawable.OVAL
-            setColor(withAlpha(ACCENT, if (highlighted) 0.24f else 0.13f))
+            setColor(initial)
             setStroke(
                 dp(context, if (highlighted) 2 else 1).coerceAtLeast(1),
                 if (highlighted) ACCENT else Color.argb(90, 255, 255, 255)
@@ -568,7 +573,12 @@ object GlassUi {
         isClickable = true
         isFocusable = true
         addView(
-            LucideGlyphView(context, "palette", if (highlighted) ACCENT else ICON_COLOR),
+            LucideGlyphView(
+                context,
+                "palette",
+                if ((Color.red(initial) * 299 + Color.green(initial) * 587 + Color.blue(initial) * 114) / 1000 < 115)
+                    Color.WHITE else Color.BLACK
+            ),
             FrameLayout.LayoutParams(
                 dp(context, 17),
                 dp(context, 17),
@@ -577,13 +587,39 @@ object GlassUi {
         )
         setOnClickListener {
             val activity = context as? Activity ?: return@setOnClickListener
-            PanelColorPicker.show(activity, initial, title, onPick)
+            var previewColor = initial
+            var previewOpacity = opacityPercent
+            fun updatePreview() {
+                val color = previewOpacity?.let { opacity ->
+                    Color.argb(opacity.coerceIn(0, 100) * 255 / 100,
+                        Color.red(previewColor), Color.green(previewColor), Color.blue(previewColor))
+                } ?: previewColor
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(color)
+                    setStroke(dp(context, if (highlighted) 2 else 1).coerceAtLeast(1), ACCENT)
+                }
+            }
+            PanelColorPicker.show(
+                activity, initial, title, palette, opacityPercent, opacityMinimum,
+                opacityTitle,
+                onOpacityChanged?.let { changed -> { opacity: Int ->
+                    previewOpacity = opacity
+                    changed(opacity)
+                    updatePreview()
+                } },
+                { color ->
+                    previewColor = color
+                    onPick(color)
+                    updatePreview()
+                }
+            )
         }
     }
 
     /**
-     * One unified colour strip: scrollable swatches plus a pinned icon
-     * swatch, so the custom picker is always reachable beyond the presets.
+     * Compact colour selector. Presets and recent colours live inside the
+     * picker so settings pages keep a single, uncluttered colour control.
      */
     fun paletteRow(
         context: Context,
@@ -592,30 +628,20 @@ object GlassUi {
         title: String,
         chips: MutableList<Pair<Int, View>>? = null,
         initial: Int = selected,
+        opacityPercent: Int? = null,
+        opacityTitle: String? = null,
+        opacityMinimum: Int = 0,
+        onOpacityChanged: ((Int) -> Unit)? = null,
         onPick: (Int) -> Unit
     ): LinearLayout = LinearLayout(context).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
-        val row = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, dp(context, 4), dp(context, 4), dp(context, 4))
-            palette.forEach { color ->
-                val swatch = paletteSwatch(context, color, color == selected).apply {
-                    setOnClickListener { onPick(color) }
-                }
-                chips?.add(color to swatch)
-                addView(swatch, LinearLayout.LayoutParams(dp(context, 32), dp(context, 32)).apply {
-                    marginEnd = dp(context, 7)
-                })
-            }
-        }
-        addView(HorizontalScrollView(context).apply {
-            isHorizontalScrollBarEnabled = false
-            addView(row)
-        }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        addView(View(context), LinearLayout.LayoutParams(0, dp(context, 1), 1f))
         addView(
-            paletteButton(context, initial, title, onPick, selected !in palette),
+            paletteButton(
+                context, initial, title, onPick, selected !in palette, palette,
+                opacityPercent, opacityMinimum, opacityTitle, onOpacityChanged
+            ),
             LinearLayout.LayoutParams(dp(context, 32), dp(context, 32)).apply {
                 marginStart = dp(context, 4)
             }

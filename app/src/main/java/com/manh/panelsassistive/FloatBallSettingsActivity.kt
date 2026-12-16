@@ -8,6 +8,8 @@ import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
+import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.SeekBar
@@ -16,9 +18,8 @@ import android.widget.Toast
 import kotlin.math.abs
 
 class FloatBallSettingsActivity : Activity() {
-    /** The Ảnh/GIF chooser stays folded behind the chevron until asked for. */
-    private var iconExpanded = false
     private var selectedSettingsTab = SETTINGS_TAB_BALL
+    private var reopenIconManagerAfterCrop: AppPrefs.FloatBallIconMode? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -77,134 +78,319 @@ class FloatBallSettingsActivity : Activity() {
     }
 
     private fun iconCard(): LinearLayout = GlassUi.glassCard(this).apply {
-        val context = this@FloatBallSettingsActivity
-        val mode = AppPrefs.floatBallIconMode(context)
         addView(cardTitle("Biểu tượng"))
-        // One collapsed header like the blur chooser: chevron reveals Ảnh/GIF,
-        // picking one folds the chooser again and shows only that tab's rows.
-        val header = LinearLayout(context).apply {
+        val mode = AppPrefs.floatBallIconMode(this@FloatBallSettingsActivity)
+        addView(LinearLayout(this@FloatBallSettingsActivity).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            isClickable = true
-            isFocusable = true
-            setPadding(0, dp(6), 0, dp(6))
-            addView(label("Loại biểu tượng", 14, GlassUi.TEXT_PRIMARY))
-            addView(View(context), LinearLayout.LayoutParams(0, dp(1), 1f))
-            addView(label(
-                if (mode == AppPrefs.FloatBallIconMode.GIF) "GIF" else "Ảnh",
-                13,
-                GlassUi.ACCENT,
-                true
-            ).apply { setPadding(0, 0, dp(6), 0) })
-            addView(
-                LucideGlyphView(
-                    context,
-                    if (iconExpanded) "chevron-up" else "chevron-down",
-                    GlassUi.TEXT_SECONDARY
-                ),
-                LinearLayout.LayoutParams(dp(18), dp(18))
-            )
-            setOnClickListener {
-                iconExpanded = !iconExpanded
-                render()
-            }
-        }
-        addView(header)
-        addView(hint(currentIconSummary()))
-        if (iconExpanded) {
-            val tabs = LinearLayout(context).apply {
+            val typeChoices = LinearLayout(this@FloatBallSettingsActivity).apply {
                 orientation = LinearLayout.HORIZONTAL
-                setPadding(0, dp(4), 0, dp(8))
+                addView(iconTab("Ảnh", mode == AppPrefs.FloatBallIconMode.STATIC) {
+                    AppPrefs.setFloatBallIconMode(this@FloatBallSettingsActivity, AppPrefs.FloatBallIconMode.STATIC)
+                    refreshFloatBallIcon()
+                    render()
+                }, LinearLayout.LayoutParams(0, dp(58), 1f).apply { marginEnd = dp(4) })
+                addView(iconTab("GIF", mode == AppPrefs.FloatBallIconMode.GIF) {
+                    AppPrefs.setFloatBallIconMode(this@FloatBallSettingsActivity, AppPrefs.FloatBallIconMode.GIF)
+                    refreshFloatBallIcon()
+                    render()
+                }, LinearLayout.LayoutParams(0, dp(58), 1f).apply { marginStart = dp(4) })
             }
-            val options = listOf(
-                AppPrefs.FloatBallIconMode.STATIC to "Ảnh",
-                AppPrefs.FloatBallIconMode.GIF to "GIF"
-            )
-            options.forEachIndexed { index, (key, text) ->
-                tabs.addView(
-                    iconTab(text, mode == key) {
-                        AppPrefs.setFloatBallIconMode(context, key)
-                        iconExpanded = false
-                        refreshFloatBallIcon()
-                        render()
-                    },
-                    LinearLayout.LayoutParams(0, dp(40), 1f).apply {
-                        if (index != 0) marginStart = dp(6)
-                    }
-                )
-            }
-            addView(tabs)
-        }
-        if (mode == AppPrefs.FloatBallIconMode.GIF) {
-            addView(gifTabContent())
-        } else {
-            addView(staticTabContent())
-        }
+            addView(typeChoices, LinearLayout.LayoutParams(0, dp(58), 1f).apply { marginEnd = dp(6) })
+            val chosenUri = if (AppPrefs.floatBallUsesDefaultIcon(this@FloatBallSettingsActivity)) null
+                else if (mode == AppPrefs.FloatBallIconMode.GIF) AppPrefs.floatBallGifUri(this@FloatBallSettingsActivity)
+                else AppPrefs.floatBallStaticUris(this@FloatBallSettingsActivity).firstOrNull()
+            addView(FrameLayout(this@FloatBallSettingsActivity).apply {
+                background = GlassUi.tabSurface(this@FloatBallSettingsActivity, selected = true)
+                isClickable = true
+                isFocusable = true
+                contentDescription = "Mở danh sách biểu tượng ${if (mode == AppPrefs.FloatBallIconMode.GIF) "GIF" else "ảnh"}"
+                val icon = ImageView(this@FloatBallSettingsActivity).apply {
+                    scaleType = ImageView.ScaleType.FIT_CENTER
+                    if (chosenUri == null) setImageResource(R.drawable.panels_assistive_ball)
+                    else runCatching { setImageURI(android.net.Uri.parse(chosenUri)) }
+                }
+                addView(icon, FrameLayout.LayoutParams(dp(46), dp(46), Gravity.CENTER))
+                addView(LucideGlyphView(this@FloatBallSettingsActivity, "chevron-down", GlassUi.TEXT_SECONDARY),
+                    FrameLayout.LayoutParams(dp(16), dp(16), Gravity.BOTTOM or Gravity.END).apply {
+                        setMargins(0, 0, dp(5), dp(5))
+                    })
+                setOnClickListener { showIconManager(mode) }
+            }, LinearLayout.LayoutParams(0, dp(58), 1f).apply { marginStart = dp(6) })
+        }, rowParams(top = 4))
     }
 
-    /** Ảnh tab: default icon first, replacement image right below it. */
-    private fun staticTabContent(): LinearLayout {
-        val context = this@FloatBallSettingsActivity
-        val controls = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        val hasImage = AppPrefs.floatBallStaticUris(context).isNotEmpty()
-        controls.addView(GlassUi.actionButton(
-            context,
-            "Dùng ảnh mặc định",
-            prominent = !hasImage
-        ) {
-            GlassDialogs.confirm(
-                context,
-                getString(R.string.reset_float_ball_icon),
-                getString(R.string.reset_float_ball_icon_confirmation)
-            ) {
-                AppPrefs.clearFloatBallIcon(context)
+    private fun showIconManager(mode: AppPrefs.FloatBallIconMode) {
+        var editing = false
+        val isGif = mode == AppPrefs.FloatBallIconMode.GIF
+        val sheet = GlassDialogs.sheet(
+            this,
+            if (isGif) "Biểu tượng GIF" else "Biểu tượng ảnh",
+            "Biểu tượng mặc định luôn ở đầu danh sách và không thể xóa.",
+            null
+        )
+        val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val scroll = ScrollView(this).apply {
+            isVerticalScrollBarEnabled = false
+            addView(body)
+        }
+        sheet.content.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(label("Chọn biểu tượng", 13, GlassUi.TEXT_SECONDARY, true),
+                LinearLayout.LayoutParams(0, dp(40), 1f))
+            addView(managerIconButton("pencil", "Sửa danh sách") {
+                editing = !editing
+                renderIconGrid(body, mode, editing, sheet)
+            }, LinearLayout.LayoutParams(dp(40), dp(40)))
+        })
+        sheet.content.addView(scroll, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            (resources.displayMetrics.heightPixels * 0.48f).toInt().coerceAtLeast(dp(240))
+        ))
+        if (isGif && AppPrefs.floatBallGifUris(this).isNotEmpty()) {
+            sheet.content.addView(GlassUi.glassCard(this).apply {
+                addView(cardTitle("Chạy GIF"))
+                addView(gifAnimationControls())
+            }, rowParams())
+        } else if (!isGif && AppPrefs.floatBallStaticUris(this).size > 1) {
+            sheet.content.addView(GlassUi.glassCard(this).apply {
+                addView(cardTitle("Trình chiếu ảnh"))
+                addView(slideshowControls())
+            }, rowParams())
+        }
+        if (customIconCount(mode) > 0) {
+            sheet.content.addView(GlassUi.actionButton(this, getString(R.string.crop_float_ball_icon)) {
+                reopenIconManagerAfterCrop = mode
+                sheet.dismiss()
+                openCrop(mode)
+            }, rowParams())
+        }
+        renderIconGrid(body, mode, editing, sheet)
+        sheet.show()
+    }
+
+    private fun renderIconGrid(
+        body: LinearLayout,
+        mode: AppPrefs.FloatBallIconMode,
+        editing: Boolean,
+        sheet: GlassDialogs.Sheet
+    ) {
+        body.removeAllViews()
+        val isGif = mode == AppPrefs.FloatBallIconMode.GIF
+        val customUris = if (isGif) AppPrefs.floatBallGifUris(this)
+            else AppPrefs.floatBallStaticUris(this)
+        val useDefault = AppPrefs.floatBallUsesDefaultIcon(this)
+        val cells = mutableListOf<View>()
+        cells += iconGridCell(null, "Mặc định", selected = useDefault, editing = false) {
+            AppPrefs.setFloatBallUsesDefaultIcon(this, true)
+            AppPrefs.setFloatBallIconMode(this, AppPrefs.FloatBallIconMode.STATIC)
+            refreshFloatBallIcon()
+            render()
+            sheet.dismiss()
+        }
+        customUris.forEachIndexed { index, uri ->
+            val selected = !useDefault && AppPrefs.floatBallIconMode(this) == mode &&
+                index == 0
+            cells += iconGridCell(uri, if (isGif) "GIF" else "Ảnh ${index + 1}", selected, editing) {
+                AppPrefs.setFloatBallUsesDefaultIcon(this, false)
+                AppPrefs.setFloatBallIconMode(this, mode)
+                if (index > 0) {
+                    val reordered = customUris.toMutableList().apply {
+                        add(0, removeAt(index))
+                    }
+                    if (isGif) AppPrefs.setFloatBallGifUris(this, reordered)
+                    else {
+                        AppPrefs.setFloatBallStaticUris(this, reordered)
+                        AppPrefs.setFloatBallSlideshowEnabled(this, false)
+                    }
+                }
                 refreshFloatBallIcon()
                 render()
+                sheet.dismiss()
+            }.also { cell ->
+                if (editing) {
+                    addCornerAction(cell, "x", "Xóa biểu tượng") {
+                        if (isGif) {
+                            val previousMode = AppPrefs.floatBallIconMode(this)
+                            val remainingGifs = customUris.filterIndexed { i, _ -> i != index }
+                            saveManagedGifList(remainingGifs)
+                            if (previousMode == AppPrefs.FloatBallIconMode.GIF && remainingGifs.isEmpty()) {
+                                val remainingImages = AppPrefs.floatBallStaticUris(this)
+                                AppPrefs.setFloatBallIconMode(this, AppPrefs.FloatBallIconMode.STATIC)
+                                AppPrefs.setFloatBallUsesDefaultIcon(
+                                    this,
+                                    remainingImages.isEmpty()
+                                )
+                            }
+                        } else {
+                            saveManagedImageList(customUris.filterIndexed { i, _ -> i != index })
+                        }
+                        refreshFloatBallIcon()
+                        renderIconGrid(body, mode, editing = true, sheet = sheet)
+                    }
+                    addCornerAction(cell, "move", "Di chuyển biểu tượng") {
+                        showIconMoveControls(mode, index, customUris.size) {
+                            renderIconGrid(body, mode, editing = true, sheet = sheet)
+                        }
+                    }
+                }
             }
-        }, rowParams(top = 0))
-        controls.addView(hint("Bóng nổi dùng biểu tượng có sẵn của Panels."))
-        controls.addView(GlassUi.actionButton(
-            context,
-            "Dùng ảnh thay thế",
-            prominent = hasImage
-        ) {
-            pickStaticImage()
-        }, rowParams())
-        controls.addView(hint(getString(R.string.float_ball_static_image_hint)))
-        if (hasImage) {
-            controls.addView(GlassUi.actionButton(
-                context,
-                getString(R.string.crop_float_ball_icon)
-            ) { openCrop(AppPrefs.FloatBallIconMode.STATIC) }, rowParams())
         }
-        if (AppPrefs.floatBallStaticUris(context).size >= 2) {
-            controls.addView(slideshowControls())
+        cells += iconGridCell(null, if (isGif) "＋ GIF" else "＋ Ảnh", false, false) {
+            sheet.dismiss()
+            val request = if (isGif) REQUEST_MANAGER_GIF else REQUEST_MANAGER_STATIC
+            val mime = if (isGif) "image/gif" else "image/*"
+            if (!ImagePicker.start(this, request, mime = mime, multiple = !isGif)) {
+                Toast.makeText(this, R.string.image_picker_unavailable, Toast.LENGTH_LONG).show()
+            }
         }
-        return controls
+        cells.chunked(3).forEach { rowCells ->
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER
+            }
+            rowCells.forEach { cell ->
+                row.addView(cell, LinearLayout.LayoutParams(0, dp(104), 1f).apply {
+                    setMargins(dp(3), dp(3), dp(3), dp(3))
+                })
+            }
+            repeat(3 - rowCells.size) {
+                row.addView(View(this), LinearLayout.LayoutParams(0, dp(104), 1f))
+            }
+            body.addView(row)
+        }
     }
 
-    /** GIF tab: replace the GIF here, with its playback and freeze options. */
-    private fun gifTabContent(): LinearLayout {
-        val context = this@FloatBallSettingsActivity
-        val controls = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        val hasGif = AppPrefs.floatBallGifUri(context) != null
-        controls.addView(GlassUi.actionButton(
-            context,
-            if (hasGif) "Thay ảnh GIF" else "Dùng ảnh GIF",
-            prominent = !hasGif
-        ) {
-            pickGifImage()
-        }, rowParams(top = 0))
-        controls.addView(hint(getString(R.string.float_ball_gif_hint)))
-        if (hasGif) {
-            controls.addView(GlassUi.actionButton(
-                context,
-                getString(R.string.crop_float_ball_icon)
-            ) { openCrop(AppPrefs.FloatBallIconMode.GIF) }, rowParams())
+    private fun iconGridCell(
+        uri: String?,
+        title: String,
+        selected: Boolean,
+        editing: Boolean,
+        onClick: () -> Unit
+    ): FrameLayout = FrameLayout(this).apply {
+        background = GradientDrawable().apply {
+            cornerRadius = dp(15).toFloat()
+            setColor(if (selected) GlassUi.withAlpha(GlassUi.ACCENT, 0.22f) else 0x332B4053)
+            setStroke(dp(if (selected) 2 else 1), if (selected) GlassUi.ACCENT else 0x557F98AF)
         }
-        controls.addView(gifAnimationControls(), rowParams())
-        return controls
+        isClickable = true
+        isFocusable = true
+        setOnClickListener { onClick() }
+        if (title.startsWith("＋")) {
+            addView(LucideGlyphView(this@FloatBallSettingsActivity, "plus", GlassUi.ACCENT),
+                FrameLayout.LayoutParams(dp(34), dp(34), Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply {
+                    topMargin = dp(18)
+                })
+        } else {
+            val preview = ImageView(this@FloatBallSettingsActivity).apply {
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                if (uri == null) setImageResource(R.drawable.panels_assistive_ball)
+                else runCatching { setImageURI(android.net.Uri.parse(uri)) }
+            }
+            addView(preview, FrameLayout.LayoutParams(dp(54), dp(54), Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply {
+                topMargin = dp(8)
+            })
+        }
+        addView(label(title, 11, if (selected) GlassUi.ACCENT else GlassUi.TEXT_PRIMARY, selected).apply {
+            gravity = Gravity.CENTER
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+        }, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, dp(24), Gravity.BOTTOM).apply {
+            setMargins(dp(3), 0, dp(3), dp(4))
+        })
     }
+
+    private fun addCornerAction(cell: View, glyph: String, description: String, onClick: () -> Unit) {
+        val frame = cell as? FrameLayout ?: return
+        val action = managerIconButton(glyph, description, onClick)
+        val gravity = if (glyph == "x") Gravity.TOP or Gravity.END else Gravity.BOTTOM or Gravity.END
+        frame.addView(action, FrameLayout.LayoutParams(dp(28), dp(28), gravity).apply {
+            setMargins(dp(2), dp(2), dp(2), dp(2))
+        })
+    }
+
+    private fun managerIconButton(glyph: String, description: String, onClick: () -> Unit): FrameLayout =
+        FrameLayout(this).apply {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(0xCC24384B.toInt())
+                setStroke(dp(1), 0x667FA0BB)
+            }
+            contentDescription = description
+            isClickable = true
+            isFocusable = true
+            addView(LucideGlyphView(this@FloatBallSettingsActivity, glyph, GlassUi.TEXT_PRIMARY),
+                FrameLayout.LayoutParams(dp(16), dp(16), Gravity.CENTER))
+            setOnClickListener { onClick() }
+        }
+
+    private fun showIconMoveControls(
+        mode: AppPrefs.FloatBallIconMode,
+        index: Int,
+        count: Int,
+        onMoved: () -> Unit
+    ) {
+        val sheet = GlassDialogs.sheet(this, "Di chuyển biểu tượng", "Chọn vị trí trong danh sách.", null)
+        val canUp = index > 0
+        val canDown = index < count - 1
+        val controls = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            addView(GlassUi.actionButton(this@FloatBallSettingsActivity, "↑", prominent = canUp) {
+                moveManagedIcon(mode, index, index - 1)
+                sheet.dismiss()
+                onMoved()
+            }.apply { isEnabled = canUp; alpha = if (canUp) 1f else 0.38f },
+                LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginEnd = dp(6) })
+            addView(GlassUi.actionButton(this@FloatBallSettingsActivity, "↓", prominent = canDown) {
+                moveManagedIcon(mode, index, index + 1)
+                sheet.dismiss()
+                onMoved()
+            }.apply { isEnabled = canDown; alpha = if (canDown) 1f else 0.38f },
+                LinearLayout.LayoutParams(0, dp(48), 1f))
+        }
+        sheet.content.addView(controls)
+        sheet.show()
+    }
+
+    private fun moveManagedIcon(mode: AppPrefs.FloatBallIconMode, from: Int, to: Int) {
+        val icons = (if (mode == AppPrefs.FloatBallIconMode.GIF) AppPrefs.floatBallGifUris(this)
+            else AppPrefs.floatBallStaticUris(this)).toMutableList()
+        if (from !in icons.indices || to !in icons.indices) return
+        icons.add(to, icons.removeAt(from))
+        if (mode == AppPrefs.FloatBallIconMode.GIF) saveManagedGifList(icons)
+        else saveManagedImageList(icons)
+        refreshFloatBallIcon()
+    }
+
+    private fun saveManagedImageList(uris: List<String>) {
+        val previousMode = AppPrefs.floatBallIconMode(this)
+        val wasDefault = AppPrefs.floatBallUsesDefaultIcon(this)
+        AppPrefs.setFloatBallStaticUris(this, uris)
+        AppPrefs.setFloatBallIconMode(this, previousMode)
+        AppPrefs.setFloatBallUsesDefaultIcon(
+            this,
+            if (wasDefault) true
+            else previousMode == AppPrefs.FloatBallIconMode.STATIC && uris.isEmpty()
+        )
+    }
+
+    private fun saveManagedGifList(uris: List<String>) {
+        val previousMode = AppPrefs.floatBallIconMode(this)
+        val wasDefault = AppPrefs.floatBallUsesDefaultIcon(this)
+        AppPrefs.setFloatBallGifUris(this, uris)
+        AppPrefs.setFloatBallIconMode(this, previousMode)
+        AppPrefs.setFloatBallUsesDefaultIcon(
+            this,
+            wasDefault || (previousMode == AppPrefs.FloatBallIconMode.GIF && uris.isEmpty() &&
+                AppPrefs.floatBallStaticUris(this).isEmpty())
+        )
+    }
+
+    private fun customIconCount(mode: AppPrefs.FloatBallIconMode): Int =
+        if (mode == AppPrefs.FloatBallIconMode.GIF) AppPrefs.floatBallGifUris(this).size
+        else AppPrefs.floatBallStaticUris(this).size
 
     private fun iconTab(text: String, selected: Boolean, onClick: () -> Unit): TextView =
         TextView(this).apply {
@@ -223,19 +409,6 @@ class FloatBallSettingsActivity : Activity() {
             LinearLayout.LayoutParams.MATCH_PARENT,
             LinearLayout.LayoutParams.WRAP_CONTENT
         ).apply { topMargin = dp(top) }
-
-    private fun currentIconSummary(): String = when (AppPrefs.floatBallIconMode(this)) {
-        AppPrefs.FloatBallIconMode.GIF ->
-            if (AppPrefs.floatBallGifUri(this) != null) "Đang dùng ảnh GIF động." else "Chưa chọn ảnh GIF."
-        AppPrefs.FloatBallIconMode.STATIC -> {
-            val count = AppPrefs.floatBallStaticUris(this).size
-            when {
-                count > 1 -> "Đang dùng $count ảnh tĩnh (có thể bật trình chiếu)."
-                count == 1 -> "Đang dùng 1 ảnh tĩnh."
-                else -> "Đang dùng biểu tượng mặc định."
-            }
-        }
-    }
 
     private fun displayCard(): LinearLayout = GlassUi.glassCard(this).apply {
         addView(cardTitle(getString(R.string.float_ball_size).replaceFirstChar { it.uppercase() }))
@@ -301,35 +474,24 @@ class FloatBallSettingsActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             visibility = if (AppPrefs.floatBallBackgroundEnabled(context)) View.VISIBLE else View.GONE
         }
-        addColorPickerRow(
-            backgroundControls,
-            R.string.float_ball_background_color,
-            R.string.float_ball_pick_background_color,
+        backgroundControls.addView(GlassUi.paletteRow(
+            context,
+            AppPrefs.panelPalette,
             AppPrefs.floatBallBackgroundColor(context),
-            { ctx, color ->
-                val previous = AppPrefs.floatBallBackgroundColor(ctx)
-                AppPrefs.setFloatBallBackgroundColor(
-                    ctx,
-                    Color.argb(
-                        Color.alpha(previous),
-                        Color.red(color),
-                        Color.green(color),
-                        Color.blue(color)
-                    )
-                )
-            }, refreshAppearance = true
-        )
-        addIdleSlider(
-            backgroundControls,
-            getString(R.string.radial_menu_background_opacity),
-            { getString(R.string.idle_opacity_value, it) },
-            0,
-            100,
-            Color.alpha(AppPrefs.floatBallBackgroundColor(context)) * 100 / 255
-        ) { value ->
-            AppPrefs.setFloatBallBackgroundOpacity(context, value)
+            getString(R.string.float_ball_background_color),
+            opacityPercent = AppPrefs.floatBallBackgroundOpacity(context),
+            opacityTitle = getString(R.string.radial_menu_background_opacity),
+            onOpacityChanged = { value ->
+                AppPrefs.setFloatBallBackgroundOpacity(context, value)
+                updateFloatBallAppearance()
+            }
+        ) { color ->
+            val previous = AppPrefs.floatBallBackgroundColor(context)
+            AppPrefs.setFloatBallBackgroundColor(context, Color.argb(
+                Color.alpha(previous), Color.red(color), Color.green(color), Color.blue(color)
+            ))
             updateFloatBallAppearance()
-        }
+        })
         addView(GlassUi.switch(context, AppPrefs.floatBallBackgroundEnabled(context)) { enabled ->
             AppPrefs.setFloatBallBackgroundEnabled(context, enabled)
             backgroundControls.visibility = if (enabled) View.VISIBLE else View.GONE
@@ -486,7 +648,7 @@ class FloatBallSettingsActivity : Activity() {
                 getString(R.string.idle_opacity),
                 { getString(R.string.idle_opacity_value, it) },
                 5,
-                80,
+                100,
                 AppPrefs.idleOpacity(this@FloatBallSettingsActivity)
             ) { opacity ->
                 AppPrefs.setIdleOpacity(this@FloatBallSettingsActivity, opacity)
@@ -529,7 +691,7 @@ class FloatBallSettingsActivity : Activity() {
             getString(R.string.idle_opacity),
             { getString(R.string.idle_opacity_value, it) },
             5,
-            80,
+            100,
             AppPrefs.idlePeekOpacity(this)
         ) { opacity ->
             AppPrefs.setIdlePeekOpacity(this, opacity)
@@ -909,18 +1071,6 @@ class FloatBallSettingsActivity : Activity() {
         override fun onStopTrackingTouch(bar: SeekBar?) = Unit
     }
 
-    private fun pickStaticImage() {
-        if (!ImagePicker.start(this, REQUEST_STATIC, multiple = true)) {
-            Toast.makeText(this, R.string.image_picker_unavailable, Toast.LENGTH_LONG).show()
-        }
-    }
-
-    private fun pickGifImage() {
-        if (!ImagePicker.start(this, REQUEST_GIF, mime = "image/gif")) {
-            Toast.makeText(this, R.string.image_picker_unavailable, Toast.LENGTH_LONG).show()
-        }
-    }
-
     private fun openCrop(mode: AppPrefs.FloatBallIconMode) {
         val uri = if (mode == AppPrefs.FloatBallIconMode.GIF) AppPrefs.floatBallGifUri(this)
         else AppPrefs.floatBallStaticUris(this).firstOrNull()
@@ -940,13 +1090,25 @@ class FloatBallSettingsActivity : Activity() {
         HideFromRecents.endExternalResult()
         if (requestCode == REQUEST_CROP) {
             refreshFloatBallIcon()
+            render()
+            reopenIconManagerAfterCrop?.let { mode ->
+                reopenIconManagerAfterCrop = null
+                showIconManager(mode)
+            }
             return
         }
-        if ((requestCode != REQUEST_STATIC && requestCode != REQUEST_GIF) || resultCode != RESULT_OK) return
-        val mode = FloatBallIconImport.apply(this, data, requestCode == REQUEST_GIF) ?: return
-        openCrop(mode)
+        val managedPicker = requestCode == REQUEST_MANAGER_STATIC || requestCode == REQUEST_MANAGER_GIF
+        if (!managedPicker || resultCode != RESULT_OK) return
+        val isGif = requestCode == REQUEST_MANAGER_GIF
+        val mode = FloatBallIconImport.apply(
+            this,
+            data,
+            isGif,
+            append = requestCode == REQUEST_MANAGER_STATIC
+        ) ?: return
         refreshFloatBallIcon()
         render()
+        if (managedPicker) showIconManager(mode)
     }
 
     private fun refreshFloatBallIcon() {
@@ -1013,8 +1175,8 @@ class FloatBallSettingsActivity : Activity() {
     companion object {
         private const val SETTINGS_TAB_BALL = "ball"
         private const val SETTINGS_TAB_IDLE = "idle"
-        private const val REQUEST_STATIC = 101
-        private const val REQUEST_GIF = 102
         private const val REQUEST_CROP = 103
+        private const val REQUEST_MANAGER_STATIC = 104
+        private const val REQUEST_MANAGER_GIF = 105
     }
 }

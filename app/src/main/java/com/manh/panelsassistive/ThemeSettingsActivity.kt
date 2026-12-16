@@ -14,9 +14,6 @@ import android.widget.TextView
 import android.widget.Toast
 
 class ThemeSettingsActivity : Activity() {
-    /** Keeps the transparency block open while the screen re-renders. */
-    private var sliderAlphaOpen = false
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.statusBarColor = GlassUi.PAGE_COLOR
@@ -144,95 +141,23 @@ class ThemeSettingsActivity : Activity() {
 
     private fun sliderColorCard(): LinearLayout = GlassUi.glassCard(this).apply {
         val activity = this@ThemeSettingsActivity
-        addView(LinearLayout(activity).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            isClickable = true
-            isFocusable = true
-            addView(GlassUi.iconTile(activity, "sliders-horizontal", sizeDp = 36, glyphDp = 20))
-            addView(
-                GlassUi.cardTitle(activity, "Màu thanh trượt").apply {
-                    setPadding(dp(12), 0, 0, 0)
-                },
-                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-            )
-            addView(
-                LucideGlyphView(
-                    activity,
-                    if (sliderAlphaOpen) "chevron-up" else "chevron-down",
-                    GlassUi.TEXT_MUTED
-                ),
-                LinearLayout.LayoutParams(dp(18), dp(18))
-            )
-            setOnClickListener {
-                sliderAlphaOpen = !sliderAlphaOpen
-                render()
-            }
-        })
+        addView(cardHeader("sliders-horizontal", "Màu thanh trượt"))
         addView(hint("Thanh trượt trong ứng dụng, bảng mở rộng và thanh độ sáng nổi."))
         addView(GlassUi.paletteRow(
             activity,
             SLIDER_PALETTE,
             GlassUi.SLIDER_COLOR,
-            "Màu thanh trượt"
-        ) { color -> applyDetail(color, AppPrefs::setThemeSliderColor) })
-        if (sliderAlphaOpen) addView(sliderOpacityRow())
-    }
-
-    /** Transparency slider revealed by the chevron on the card header. */
-    private fun sliderOpacityRow(): LinearLayout {
-        val activity = this
-        val valueLabel = TextView(activity).apply {
-            textSize = 13f
-            setTextColor(GlassUi.TEXT_SECONDARY)
-            includeFontPadding = false
-        }
-        val bar = GlassUi.slider(activity).apply {
-            max = 80 // 20%..100%
-            progress = (AppPrefs.themeSliderOpacity(activity) - 20).coerceIn(0, 80)
-            GlassUi.setSliderValueRange(this, 20.0, unit = "%")
-        }
-        valueLabel.text = "${bar.progress + 20}%"
-        bar.setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(
-                seekBar: android.widget.SeekBar?,
-                progress: Int,
-                fromUser: Boolean
-            ) {
-                valueLabel.text = "${progress + 20}%"
-            }
-
-            override fun onStartTrackingTouch(seekBar: android.widget.SeekBar?) {}
-
-            override fun onStopTrackingTouch(seekBar: android.widget.SeekBar?) {
-                val value = (seekBar?.progress ?: 0) + 20
-                AppPrefs.setThemeSliderOpacity(activity, value)
+            "Màu thanh trượt",
+            opacityPercent = AppPrefs.themeSliderOpacity(activity),
+            opacityTitle = "Độ trong suốt thanh trượt",
+            opacityMinimum = 20,
+            onOpacityChanged = { value ->
+                AppPrefs.setThemeSliderOpacity(activity, value.coerceIn(20, 100))
                 GlassUi.applyTheme(activity)
                 FloatBallService.refreshPopupAppearance(activity)
                 GlassWidgets.refreshAll(activity)
             }
-        })
-        return LinearLayout(activity).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(0, dp(10), 0, dp(2))
-            addView(LinearLayout(activity).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                addView(
-                    label("Độ trong suốt thanh trượt", 14, GlassUi.TEXT_PRIMARY),
-                    LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-                )
-                addView(valueLabel)
-            })
-            addView(bar, LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(44)
-            ))
-            addView(label(
-                "Càng thấp thanh trượt càng trong như lớp kính mờ.",
-                11,
-                GlassUi.TEXT_MUTED
-            ))
-        }
+        ) { color -> applyDetail(color, AppPrefs::setThemeSliderColor) })
     }
 
     private fun textColorCard(): LinearLayout = GlassUi.glassCard(this).apply {

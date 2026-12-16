@@ -15,7 +15,6 @@ import android.widget.TextView
 /** Shared appearance defaults for the brightness slider and expansion panel. */
 class BackgroundSettingsActivity : Activity() {
     private lateinit var preview: TextView
-    private lateinit var opacityValue: TextView
     private lateinit var cornerValue: TextView
     private lateinit var borderAlphaValue: TextView
     private lateinit var borderWidthValue: TextView
@@ -49,23 +48,19 @@ class BackgroundSettingsActivity : Activity() {
                 AppPrefs.panelPalette,
                 AppPrefs.sharedPanelColor(this@BackgroundSettingsActivity),
                 "Màu nền",
-                colorChips
+                colorChips,
+                opacityPercent = AppPrefs.sharedPanelOpacity(this@BackgroundSettingsActivity),
+                opacityTitle = "Độ trong suốt nền",
+                onOpacityChanged = { opacity ->
+                    AppPrefs.setSharedPanelOpacity(this@BackgroundSettingsActivity, opacity)
+                    renderPreview()
+                    refreshPanels()
+                }
             ) { color ->
                 AppPrefs.setSharedPanelColor(this@BackgroundSettingsActivity, color)
                 renderPreview()
                 refreshPanels()
             })
-        })
-
-        root.addView(GlassUi.glassCard(this).apply {
-            val header = valueRow("Độ trong suốt")
-            opacityValue = header.second
-            addView(header.first)
-            addView(slider(AppPrefs.sharedPanelOpacity(this@BackgroundSettingsActivity), 0, 100, { opacity ->
-                AppPrefs.setSharedPanelOpacity(this@BackgroundSettingsActivity, opacity)
-                opacityValue.text = "$opacity%"
-                renderPreview()
-            }, ::refreshPanels))
         })
 
         root.addView(GlassUi.glassCard(this).apply {
@@ -189,7 +184,6 @@ class BackgroundSettingsActivity : Activity() {
     }
 
     private fun updateValues() {
-        opacityValue.text = "${AppPrefs.sharedPanelOpacity(this)}%"
         cornerValue.text = "${AppPrefs.sharedPanelCorner(this)}dp"
         borderAlphaValue.text = "${borderAlphaPercent()}%"
         borderWidthValue.text = widthLabel(AppPrefs.panelBorderWidth(this))

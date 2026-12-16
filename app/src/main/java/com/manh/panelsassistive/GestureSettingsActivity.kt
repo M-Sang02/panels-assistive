@@ -234,7 +234,13 @@ class GestureSettingsActivity : Activity() {
             this,
             AppPrefs.panelPalette,
             AppPrefs.radialMenuBackgroundColor(this),
-            getString(R.string.radial_menu_background_color)
+            getString(R.string.radial_menu_background_color),
+            opacityPercent = AppPrefs.radialMenuBackgroundOpacity(this),
+            opacityTitle = getString(R.string.radial_menu_background_opacity),
+            onOpacityChanged = { opacity ->
+                AppPrefs.setRadialMenuBackgroundOpacity(this, opacity)
+                FloatBallService.refreshPopupAppearance(this)
+            }
         ) { color ->
             AppPrefs.setRadialMenuBackgroundColor(this, color)
             renderRadialMenuSettings()
@@ -322,12 +328,15 @@ class GestureSettingsActivity : Activity() {
             })
         }
         addRadialSlider(
-            R.string.radial_menu_background_opacity,
-            0,
-            100,
-            AppPrefs.radialMenuBackgroundOpacity(this),
-            "%"
-        ) { AppPrefs.setRadialMenuBackgroundOpacity(this, it) }
+            R.string.blur_intensity,
+            1,
+            80,
+            AppPrefs.radialMenuBlurRadius(this),
+            "px"
+        ) {
+            AppPrefs.setRadialMenuBlurRadius(this, it)
+            FloatBallService.refreshPopupAppearance(this)
+        }
         addRadialSlider(
             R.string.radial_menu_action_distance,
             70,

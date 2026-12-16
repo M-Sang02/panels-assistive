@@ -24,6 +24,7 @@ import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.SeekBar
+import android.widget.ScrollView
 import android.widget.TextView
 import java.util.Locale
 
@@ -36,14 +37,31 @@ object PanelColorPicker {
     fun show(activity: Activity, initial: Int, onColor: (Int) -> Unit) =
         show(activity, initial, "Màu nền tùy chỉnh", onColor)
 
-    fun show(activity: Activity, initial: Int, title: String, onColor: (Int) -> Unit) {
+    fun show(activity: Activity, initial: Int, title: String, onColor: (Int) -> Unit) =
+        show(activity, initial, title, AppPrefs.panelPalette, null, 0, null, null, onColor)
+
+    fun show(
+        activity: Activity,
+        initial: Int,
+        title: String,
+        palette: IntArray,
+        opacityPercent: Int? = null,
+        opacityMinimum: Int = 0,
+        opacityTitle: String? = null,
+        onOpacityChanged: ((Int) -> Unit)? = null,
+        onColor: (Int) -> Unit
+    ) {
         val sheet = GlassDialogs.sheet(
             activity,
             title,
             "Kéo trên bảng, kéo thanh sắc độ hoặc nhập mã màu bằng tay.",
             cancelLabel = null
         )
-        PickerUi(activity, initial, onColor).build(sheet.content)
+        val picker = PickerUi(
+            activity, initial, palette, opacityPercent, opacityMinimum,
+            opacityTitle, onOpacityChanged, onColor
+        )
+        picker.build(sheet.content)
         // Huỷ and OK share one footer row; OK confirms the picked colour.
         sheet.content.addView(LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -54,7 +72,10 @@ object PanelColorPicker {
                 LinearLayout.LayoutParams(0, GlassUi.dp(activity, 44), 1f)
             )
             addView(
-                GlassUi.actionButton(activity, "OK", prominent = true) { sheet.dismiss() },
+                GlassUi.actionButton(activity, "OK", prominent = true) {
+                    remember(activity, picker.currentColor())
+                    sheet.dismiss()
+                },
                 LinearLayout.LayoutParams(0, GlassUi.dp(activity, 44), 1f).apply {
                     marginStart = GlassUi.dp(activity, 10)
                 }
@@ -66,9 +87,15 @@ object PanelColorPicker {
     private class PickerUi(
         private val activity: Activity,
         initial: Int,
+        private val palette: IntArray,
+        opacityPercent: Int?,
+        private val opacityMinimum: Int,
+        private val opacityTitle: String?,
+        private val onOpacityChanged: ((Int) -> Unit)?,
         private val onColor: (Int) -> Unit
     ) {
         private var alpha = Color.alpha(initial)
+        private var opacity = opacityPercent ?: (alpha * 100 / 255)
         private val hsv = FloatArray(3).also { Color.colorToHSV(initial, it) }
         private var syncing = false
 
@@ -131,6 +158,15 @@ object PanelColorPicker {
         }
 
         fun build(content: LinearLayout) {
+            val body = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+            val maxBodyHeight = (activity.resources.displayMetrics.heightPixels * 0.62f).toInt()
+            content.addView(ScrollView(activity).apply {
+                isVerticalScrollBarEnabled = false
+                addView(body)
+            }, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                maxBodyHeight.coerceAtLeast(dp(260))
+            ))
             val row = LinearLayout(activity).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
@@ -143,10 +179,53 @@ object PanelColorPicker {
                     dp(46)
                 ))
             }, LinearLayout.LayoutParams(0, dp(46), 1f).apply { marginStart = dp(12) })
-            content.addView(row, LinearLayout.LayoutParams(
+            body.addView(row, LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ))
+
+            body.addView(caption("Màu mặc định"), LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(12) })
+            body.addView(colorSwatchRow(palette.toList()))
+            body.addView(caption("Màu đã chọn gần đây"), LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(10) })
+            body.addView(colorSwatchRow(recent(activity)))
+
+            if (onOpacityChanged != null) {
+                val minimum = opacityMinimum.coerceIn(0, 99)
+                val valueLabel = caption("${opacity}%")
+                body.addView(LinearLayout(activity).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    addView(caption(opacityTitle ?: "Độ trong suốt"),
+                        LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                    addView(valueLabel)
+                }, LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = dp(12) })
+                body.addView(GlassUi.slider(activity).apply {
+                    max = 100 - minimum
+                    progress = (opacity - minimum).coerceIn(0, max)
+                    GlassUi.setSliderValueRange(this, minimum.toDouble(), 1.0, "%")
+                    setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                        override fun onProgressChanged(bar: SeekBar?, progress: Int, fromUser: Boolean) {
+                            if (!fromUser) return
+                            opacity = minimum + progress
+                            valueLabel.text = "${opacity}%"
+                            onOpacityChanged.invoke(opacity)
+                        }
+                        override fun onStartTrackingTouch(bar: SeekBar?) = Unit
+                        override fun onStopTrackingTouch(bar: SeekBar?) = Unit
+                    })
+                }, LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, dp(42)
+                ))
+            }
 
             val frame = FrameLayout(activity)
             frame.addView(plane, FrameLayout.LayoutParams(
@@ -159,26 +238,59 @@ object PanelColorPicker {
                     outline.setRoundRect(0, 0, view.width, view.height, dp(16).toFloat())
                 }
             }
-            content.addView(frame, LinearLayout.LayoutParams(
+            body.addView(frame, LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 dp(200)
             ).apply { topMargin = dp(14) })
 
-            content.addView(caption("Sắc độ"), LinearLayout.LayoutParams(
+            body.addView(caption("Sắc độ"), LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { topMargin = dp(12) })
-            content.addView(hueBar, LinearLayout.LayoutParams(
+            body.addView(hueBar, LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 dp(40)
             ))
-            content.addView(caption(
+            body.addView(caption(
                 "Mã màu nhận #RRGGBB hoặc #AARRGGBB. Thay đổi được áp dụng ngay."
             ), LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { topMargin = dp(2) })
         }
+
+        fun currentColor(): Int =
+            (Color.HSVToColor(hsv) and 0x00FFFFFF) or (alpha shl 24)
+
+        private fun colorSwatchRow(colors: List<Int>): View =
+            android.widget.HorizontalScrollView(activity).apply {
+                isHorizontalScrollBarEnabled = false
+                addView(LinearLayout(activity).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(0, dp(4), 0, dp(2))
+                    colors.forEach { color ->
+                        val swatch = View(activity).apply {
+                            background = GradientDrawable().apply {
+                                shape = GradientDrawable.OVAL
+                                setColor(color)
+                                setStroke(dp(1), Color.argb(120, 255, 255, 255))
+                            }
+                            isClickable = true
+                            isFocusable = true
+                            contentDescription = String.format(Locale.US, "#%08X", color)
+                            setOnClickListener {
+                                alpha = Color.alpha(color)
+                                Color.colorToHSV(color, hsv)
+                                push(syncPlane = true, syncHex = true)
+                            }
+                        }
+                        addView(swatch, LinearLayout.LayoutParams(dp(32), dp(32)).apply {
+                            marginEnd = dp(8)
+                        })
+                    }
+                })
+            }
 
         private fun caption(text: String): TextView = TextView(activity).apply {
             this.text = text
@@ -227,6 +339,17 @@ object PanelColorPicker {
         }
 
         private fun dp(value: Int): Int = GlassUi.dp(activity, value)
+    }
+
+    private fun recent(activity: Activity): List<Int> = activity
+        .getSharedPreferences("panel_color_history", Context.MODE_PRIVATE)
+        .getString("recent", "")!!.split(',').mapNotNull { it.toLongOrNull(16)?.toInt() }
+
+    private fun remember(activity: Activity, color: Int) {
+        val values = (listOf(color) + recent(activity)).distinct().take(8)
+        activity.getSharedPreferences("panel_color_history", Context.MODE_PRIVATE).edit()
+            .putString("recent", values.joinToString(",") { "%08X".format(Locale.US, it) })
+            .apply()
     }
 
     /** Hue bar track: a static rainbow, independent of the current value. */

@@ -260,7 +260,7 @@
     <string name="radial_menu_blur_scope_buttons">Khu vực nút</string>
     <string name="radial_menu_blur_scope_screen">Toàn bộ màn hình</string>
     <string name="radial_menu_show_labels">Hiện tên hành động</string>
-    <string name="radial_menu_background_opacity">Độ mờ nền nút</string>
+    <string name="radial_menu_background_opacity">Độ trong suốt nền</string>
     <string name="radial_menu_action_distance">Khoảng cách giữa các mục</string>
     <string name="radial_menu_item_size">Kích thước nút hành động</string>
     <string name="slider_manual_entry_title">Nhập giá trị thanh trượt</string>

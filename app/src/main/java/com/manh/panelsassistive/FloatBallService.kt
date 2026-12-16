@@ -77,6 +77,8 @@ class FloatBallService : Service() {
     private var floatBallBlurWidth = 0
     private var floatBallBlurHeight = 0
     private var floatBallBlurCorner = -1
+    private var floatBallBlurCaptureGeneration = 0
+    private var floatBallBlurCaptureRunnable: Runnable? = null
     private var idleBarView: IdleEdgeBarView? = null
     private var idleBarParams: WindowManager.LayoutParams? = null
     private var idleBarLeftSide = false
@@ -616,9 +618,12 @@ class FloatBallService : Service() {
      * The regular Float Ball window is brought above this surface.
      */
     private fun updateFloatBallBlurSurface(params: WindowManager.LayoutParams): Boolean {
-        val radius = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
-            AppPrefs.floatBallBlurEnabled(this) && WindowBlur.enabled(this)
-        ) AppPrefs.popupBlurRadius(this).coerceIn(1, 80) else 0
+        val screenshotBlur = blurScreenshotFallbackNeeded()
+        val nativeBlur = AppPrefs.popupBlurMode(this) != AppPrefs.BLUR_MODE_ACCESSIBILITY &&
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && WindowBlur.enabled(this)
+        val radius = if (AppPrefs.floatBallBlurEnabled(this) && (screenshotBlur || nativeBlur)) {
+            AppPrefs.popupBlurRadius(this).coerceIn(1, 80)
+        } else 0
         if (radius <= 0) {
             removeFloatBallBlurSurface()
             return false
@@ -683,14 +688,14 @@ class FloatBallService : Service() {
                 window.clearFlags(WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS)
             }
         }
-        if (created || params.width != floatBallBlurWidth ||
+        val geometryChanged = created || params.width != floatBallBlurWidth ||
             params.height != floatBallBlurHeight || cornerPercent != floatBallBlurCorner
-        ) {
+        if (geometryChanged) {
             window.setBackgroundDrawable(GradientDrawable().apply {
                 cornerRadius = params.width.coerceAtLeast(1) * 0.5f * cornerPercent / 100f
-                // Keep a faint translucent surface so system blur is visible even
-                // when the user leaves the Float Ball's color fill disabled.
-                setColor(Color.argb(14, 255, 255, 255))
+                // In screenshot mode the sampled crop supplies the glass; native
+                // blur uses a faint translucent surface to reveal the compositor.
+                setColor(if (screenshotBlur) Color.TRANSPARENT else Color.argb(14, 255, 255, 255))
             })
             floatBallBlurWidth = params.width
             floatBallBlurHeight = params.height
@@ -714,21 +719,81 @@ class FloatBallService : Service() {
                 dimAmount = 0f
             }
             shown.decorView.setPadding(0, 0, 0, 0)
-            if (radius != floatBallBlurRadiusApplied) {
-                shown.setBackgroundBlurRadius(radius)
-                floatBallBlurRadiusApplied = radius
+            val nativeRadius = if (screenshotBlur) 0 else radius
+            if (nativeRadius != floatBallBlurRadiusApplied) {
+                shown.setBackgroundBlurRadius(nativeRadius)
+                floatBallBlurRadiusApplied = nativeRadius
+            }
+            if (screenshotBlur && radius > 0) {
+                scheduleFloatBallScreenshotBackdrop(params, shown, radius, cornerPercent)
             }
         }
         return created
     }
 
     private fun removeFloatBallBlurSurface() {
+        floatBallBlurCaptureGeneration++
+        floatBallBlurCaptureRunnable?.let(handler::removeCallbacks)
+        floatBallBlurCaptureRunnable = null
         floatBallBlurDialog?.dismiss()
         floatBallBlurDialog = null
         floatBallBlurRadiusApplied = 0
         floatBallBlurWidth = 0
         floatBallBlurHeight = 0
         floatBallBlurCorner = -1
+    }
+
+    private fun scheduleFloatBallScreenshotBackdrop(
+        params: WindowManager.LayoutParams,
+        window: android.view.Window,
+        radius: Int,
+        cornerPercent: Int
+    ) {
+        val generation = ++floatBallBlurCaptureGeneration
+        floatBallBlurCaptureRunnable?.let(handler::removeCallbacks)
+        val capture = Runnable {
+            floatBallBlurCaptureRunnable = null
+            if (generation != floatBallBlurCaptureGeneration || !blurScreenshotFallbackNeeded()) return@Runnable
+            val x = params.x
+            val y = params.y
+            val width = params.width
+            val height = params.height
+            val ball = floatBall
+            val oldAlpha = ball?.alpha
+            if (ball?.isAttachedToWindow == true) ball.alpha = 0f
+            val restoreBall = Runnable {
+                if (ball?.isAttachedToWindow == true && oldAlpha != null) ball.alpha = oldAlpha
+            }
+            handler.postDelayed(restoreBall, 420L)
+            handler.postDelayed({
+                AccessibilityActionService.captureScreen { frame ->
+                    handler.post {
+                        handler.removeCallbacks(restoreBall)
+                        restoreBall.run()
+                        if (generation != floatBallBlurCaptureGeneration) return@post
+                        val activeDialog = floatBallBlurDialog
+                        val backdrop = frame?.let {
+                            val cornerDp = (width / resources.displayMetrics.density *
+                                0.5f * cornerPercent / 100f).roundToInt()
+                            radialButtonBackdrop(it, x, y, width, radius, cornerDp)
+                        }
+                        if (backdrop != null && activeDialog?.isShowing == true) {
+                            activeDialog.window?.let { activeWindow ->
+                                activeWindow.setBackgroundDrawable(backdrop)
+                                activeWindow.decorView.setPadding(0, 0, 0, 0)
+                            }
+                        } else if (activeDialog?.isShowing == true &&
+                            Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && WindowBlur.enabled(this)
+                        ) {
+                            activeDialog.window?.setBackgroundBlurRadius(radius)
+                            floatBallBlurRadiusApplied = radius
+                        }
+                    }
+                }
+            }, 32L)
+        }
+        floatBallBlurCaptureRunnable = capture
+        handler.postDelayed(capture, 90L)
     }
 
     /** True while the blacklist asks for no ball. */
@@ -2279,15 +2344,14 @@ class FloatBallService : Service() {
         val opensRight = rightSpace >= leftSpace
         val availableHorizontal = if (opensRight) rightSpace else leftSpace
         val halfSpan = Math.toRadians(74.0)
-        val availableVertical = (
-            (screenHeight - dp(80) - itemSize - dp(16)).coerceAtLeast(0) / 2f
-        ) / kotlin.math.sin(halfSpan).toFloat()
-        val radiusScale = (
-            minOf(availableHorizontal.toFloat(), availableVertical) / maxRadius
-        ).coerceIn(0f, 1f)
         val minCenterY = dp(24) + itemSize / 2
         val maxCenterY = (screenHeight - dp(24) - itemSize / 2).coerceAtLeast(minCenterY)
         val centerY = anchorY.coerceIn(minCenterY, maxCenterY)
+        val verticalRoom = minOf(centerY - minCenterY, maxCenterY - centerY).coerceAtLeast(0)
+        val availableVertical = verticalRoom / kotlin.math.sin(halfSpan).toFloat()
+        val radiusScale = (
+            minOf(availableHorizontal.toFloat(), availableVertical) / maxRadius
+        ).coerceIn(0f, 1f)
         val arcSpan = Math.toRadians(148.0)
         val placements = ArrayList<Triple<RadialMenuItem, Int, Int>>(items.size)
         fun placeItem(item: RadialMenuItem, index: Int, ringIndex: Int, ringItems: List<RadialMenuItem>) {
@@ -4123,7 +4187,7 @@ class FloatBallService : Service() {
             return if (AppPrefs.radialMenuBlurEnabled(this) &&
                 AppPrefs.popupBlurEnabled(this)
             ) {
-                AppPrefs.popupBlurRadius(this).coerceIn(0, 80)
+                AppPrefs.radialMenuBlurRadius(this).coerceIn(1, 80)
             } else {
                 0
             }
@@ -5168,14 +5232,16 @@ class FloatBallService : Service() {
 
         fun setIconSources(context: Context) {
             stopAllPlayback()
-            sourceMode = AppPrefs.floatBallIconMode(context)
+            sourceMode = if (AppPrefs.floatBallUsesDefaultIcon(context)) {
+                AppPrefs.FloatBallIconMode.STATIC
+            } else AppPrefs.floatBallIconMode(context)
             val crop = AppPrefs.floatBallCrop(context, sourceMode)
             cropScale = crop.scale
             cropOffsetX = crop.x
             cropOffsetY = crop.y
             cropCorner = crop.corner
             setCornerPercent(cropCorner)
-            sourceUris = when (sourceMode) {
+            sourceUris = if (AppPrefs.floatBallUsesDefaultIcon(context)) emptyList() else when (sourceMode) {
                 AppPrefs.FloatBallIconMode.GIF -> listOfNotNull(AppPrefs.floatBallGifUri(context))
                 AppPrefs.FloatBallIconMode.STATIC -> AppPrefs.floatBallStaticUris(context)
             }

@@ -262,7 +262,7 @@
     <string name="radial_menu_blur_scope_buttons">Action area</string>
     <string name="radial_menu_blur_scope_screen">Entire screen</string>
     <string name="radial_menu_show_labels">Show action names</string>
-    <string name="radial_menu_background_opacity">Action background opacity</string>
+    <string name="radial_menu_background_opacity">Background transparency</string>
     <string name="radial_menu_action_distance">Distance between actions</string>
     <string name="radial_menu_item_size">Action button size</string>
     <string name="slider_manual_entry_title">Enter slider value</string>

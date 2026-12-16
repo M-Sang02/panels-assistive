@@ -238,6 +238,7 @@ object AppPrefs {
     private const val KEY_RADIAL_MENU_PILLS = "radial_menu_pills"
     private const val KEY_RADIAL_MENU_BLUR = "radial_menu_blur"
     private const val KEY_RADIAL_MENU_BLUR_SCOPE = "radial_menu_blur_scope"
+    private const val KEY_RADIAL_MENU_BLUR_RADIUS = "radial_menu_blur_radius"
     private const val KEY_RADIAL_MENU_BACKGROUND = "radial_menu_background"
     private const val KEY_RADIAL_MENU_OPACITY = "radial_menu_opacity"
     private const val KEY_RADIAL_MENU_LABELS = "radial_menu_labels"
@@ -329,8 +330,10 @@ object AppPrefs {
     private const val KEY_CLOSE_PANEL_AFTER_TAP = "close_panel_after_tap"
     private const val KEY_FLOAT_BALL_ICON_URI = "float_ball_icon_uri"
     private const val KEY_FLOAT_BALL_ICON_MODE = "float_ball_icon_mode"
+    private const val KEY_FLOAT_BALL_USE_DEFAULT = "float_ball_use_default"
     private const val KEY_FLOAT_BALL_STATIC_URIS = "float_ball_static_uris"
     private const val KEY_FLOAT_BALL_GIF_URI = "float_ball_gif_uri"
+    private const val KEY_FLOAT_BALL_GIF_URIS = "float_ball_gif_uris"
     private const val KEY_FLOAT_BALL_GIF_PLAY = "float_ball_gif_play"
     private const val KEY_FLOAT_BALL_GIF_PAUSE_IDLE = "float_ball_gif_pause_idle"
     private const val KEY_FLOAT_BALL_GIF_IDLE_SECONDS = "float_ball_gif_idle_seconds"
@@ -494,10 +497,10 @@ object AppPrefs {
     }
 
     fun idlePeekOpacity(context: Context) =
-        store(context).getInt(KEY_IDLE_PEEK_OPACITY, 25).coerceIn(5, 80)
+        store(context).getInt(KEY_IDLE_PEEK_OPACITY, 25).coerceIn(5, 100)
 
     fun setIdlePeekOpacity(context: Context, opacity: Int) {
-        store(context).edit().putInt(KEY_IDLE_PEEK_OPACITY, opacity.coerceIn(5, 80)).apply()
+        store(context).edit().putInt(KEY_IDLE_PEEK_OPACITY, opacity.coerceIn(5, 100)).apply()
     }
 
     fun idleBarBackgroundColor(context: Context) =
@@ -743,6 +746,13 @@ object AppPrefs {
 
     fun setRadialMenuBlurEnabled(context: Context, enabled: Boolean) {
         store(context).edit().putBoolean(KEY_RADIAL_MENU_BLUR, enabled).apply()
+    }
+
+    fun radialMenuBlurRadius(context: Context) =
+        store(context).getInt(KEY_RADIAL_MENU_BLUR_RADIUS, 24).coerceIn(1, 80)
+
+    fun setRadialMenuBlurRadius(context: Context, radius: Int) {
+        store(context).edit().putInt(KEY_RADIAL_MENU_BLUR_RADIUS, radius.coerceIn(1, 80)).apply()
     }
 
     fun radialMenuBlurScope(context: Context) =
@@ -2983,6 +2993,18 @@ object AppPrefs {
         ).apply()
     }
 
+    fun floatBallUsesDefaultIcon(context: Context): Boolean {
+        val prefs = store(context)
+        return prefs.getBoolean(
+            KEY_FLOAT_BALL_USE_DEFAULT,
+            floatBallStaticUris(context).isEmpty() && floatBallGifUris(context).isEmpty()
+        )
+    }
+
+    fun setFloatBallUsesDefaultIcon(context: Context, enabled: Boolean) {
+        store(context).edit().putBoolean(KEY_FLOAT_BALL_USE_DEFAULT, enabled).apply()
+    }
+
     fun floatBallStaticUris(context: Context): List<String> {
         val saved = store(context).getString(KEY_FLOAT_BALL_STATIC_URIS, null)
         if (!saved.isNullOrBlank()) {
@@ -3007,17 +3029,38 @@ object AppPrefs {
             .putString(KEY_FLOAT_BALL_STATIC_URIS, array.toString())
             .putString(KEY_FLOAT_BALL_ICON_MODE, "static")
             .putString(KEY_FLOAT_BALL_ICON_URI, uris.firstOrNull())
+            .putBoolean(KEY_FLOAT_BALL_USE_DEFAULT, uris.isEmpty())
             .apply()
     }
 
-    fun floatBallGifUri(context: Context): String? =
-        store(context).getString(KEY_FLOAT_BALL_GIF_URI, null)
+    fun floatBallGifUris(context: Context): List<String> {
+        val prefs = store(context)
+        val saved = prefs.getString(KEY_FLOAT_BALL_GIF_URIS, null)
+        if (!saved.isNullOrBlank()) return try {
+            JSONArray(saved).let { array ->
+                (0 until array.length()).mapNotNull { index ->
+                    array.optString(index).takeIf { it.isNotBlank() }
+                }
+            }
+        } catch (_: JSONException) { emptyList() }
+        return prefs.getString(KEY_FLOAT_BALL_GIF_URI, null)?.let(::listOf).orEmpty()
+    }
+
+    fun floatBallGifUri(context: Context): String? = floatBallGifUris(context).firstOrNull()
+
+    fun setFloatBallGifUris(context: Context, uris: List<String>) {
+        val normalized = uris.distinct().take(20)
+        val array = JSONArray().apply { normalized.forEach(::put) }
+        store(context).edit()
+            .putString(KEY_FLOAT_BALL_GIF_URIS, array.toString())
+            .putString(KEY_FLOAT_BALL_GIF_URI, normalized.firstOrNull())
+            .putString(KEY_FLOAT_BALL_ICON_MODE, if (normalized.isEmpty()) "static" else "gif")
+            .putBoolean(KEY_FLOAT_BALL_USE_DEFAULT, normalized.isEmpty())
+            .apply()
+    }
 
     fun setFloatBallGifUri(context: Context, uri: String?) {
-        store(context).edit()
-            .putString(KEY_FLOAT_BALL_GIF_URI, uri)
-            .putString(KEY_FLOAT_BALL_ICON_MODE, if (uri == null) "static" else "gif")
-            .apply()
+        setFloatBallGifUris(context, listOfNotNull(uri))
     }
 
     data class FloatBallCrop(val scale: Float, val x: Float, val y: Float, val corner: Int)
@@ -3048,6 +3091,7 @@ object AppPrefs {
             .remove(KEY_FLOAT_BALL_ICON_URI)
             .remove(KEY_FLOAT_BALL_STATIC_URIS)
             .remove(KEY_FLOAT_BALL_GIF_URI)
+            .remove(KEY_FLOAT_BALL_GIF_URIS)
             .remove(KEY_FLOAT_BALL_CROP_STATIC_SCALE)
             .remove(KEY_FLOAT_BALL_CROP_STATIC_X)
             .remove(KEY_FLOAT_BALL_CROP_STATIC_Y)
@@ -3057,6 +3101,7 @@ object AppPrefs {
             .remove(KEY_FLOAT_BALL_CROP_GIF_Y)
             .remove(KEY_FLOAT_BALL_CROP_GIF_CORNER)
             .putString(KEY_FLOAT_BALL_ICON_MODE, "static")
+            .putBoolean(KEY_FLOAT_BALL_USE_DEFAULT, true)
             .putBoolean(KEY_FLOAT_BALL_GIF_PLAY, false)
             .putBoolean(KEY_FLOAT_BALL_SLIDESHOW, false)
             .apply()
@@ -3137,6 +3182,9 @@ object AppPrefs {
 
     fun floatBallBackgroundColor(context: Context) =
         store(context).getInt(KEY_FLOAT_BALL_BG_COLOR, sharedPanelColor(context))
+
+    fun floatBallBackgroundOpacity(context: Context): Int =
+        Color.alpha(floatBallBackgroundColor(context)) * 100 / 255
 
     fun setFloatBallBackgroundColor(context: Context, color: Int) {
         store(context).edit().putInt(KEY_FLOAT_BALL_BG_COLOR, color).apply()
@@ -3270,10 +3318,10 @@ object AppPrefs {
     }
 
     fun idleOpacity(context: Context) =
-        store(context).getInt(KEY_IDLE_OPACITY, 25).coerceIn(5, 80)
+        store(context).getInt(KEY_IDLE_OPACITY, 25).coerceIn(5, 100)
 
     fun setIdleOpacity(context: Context, opacity: Int) {
-        store(context).edit().putInt(KEY_IDLE_OPACITY, opacity.coerceIn(5, 80)).apply()
+        store(context).edit().putInt(KEY_IDLE_OPACITY, opacity.coerceIn(5, 100)).apply()
     }
 
     fun idleDelaySeconds(context: Context) =
@@ -4764,7 +4812,12 @@ object FloatBallIconFiles {
 
 /** Applies a float-ball picker result, then reports which mode to crop. */
 object FloatBallIconImport {
-    fun apply(context: Context, data: Intent?, gif: Boolean): AppPrefs.FloatBallIconMode? {
+    fun apply(
+        context: Context,
+        data: Intent?,
+        gif: Boolean,
+        append: Boolean = false
+    ): AppPrefs.FloatBallIconMode? {
         try {
             val uris = buildList {
                 data?.data?.let(::add)
@@ -4786,8 +4839,10 @@ object FloatBallIconImport {
                 // picks some ROM galleries cannot type reliably.
                 val uri = uris.firstOrNull() ?: return null
                 val saved = FloatBallIconFiles.importGif(context, uri) ?: uri.toString()
-                AppPrefs.setFloatBallGifUri(context, saved)
-                AppPrefs.setFloatBallGifPlayEnabled(context, false)
+                AppPrefs.setFloatBallGifUris(context, if (append) {
+                    (AppPrefs.floatBallGifUris(context) + saved).distinct().take(20)
+                } else listOf(saved))
+                if (!append) AppPrefs.setFloatBallGifPlayEnabled(context, false)
                 return AppPrefs.FloatBallIconMode.GIF
             }
             val images = uris.filterNot { isGif(context, it) }
@@ -4798,10 +4853,10 @@ object FloatBallIconImport {
             val saved = FloatBallIconFiles.importStatic(context, images)
             // Copying into app storage is an upgrade; the picker URI still
             // works for this session, so never fail the pick over it.
-            AppPrefs.setFloatBallStaticUris(
-                context,
-                saved.ifEmpty { images.map(Uri::toString) }
-            )
+            val imported = saved.ifEmpty { images.map(Uri::toString) }
+            AppPrefs.setFloatBallStaticUris(context, if (append) {
+                (AppPrefs.floatBallStaticUris(context) + imported).distinct().take(20)
+            } else imported)
             AppPrefs.setFloatBallSlideshowEnabled(context, false)
             return AppPrefs.FloatBallIconMode.STATIC
         } catch (error: Exception) {

@@ -397,34 +397,16 @@ class WidgetPanelSettingsActivity : Activity() {
             AppPrefs.panelPalette,
             page.backgroundColor,
             "Nền bảng",
-            popupChips
+            popupChips,
+            opacityPercent = page.backgroundOpacity,
+            opacityTitle = "Độ trong suốt nền",
+            onOpacityChanged = { opacity ->
+                updatePage { it.copy(backgroundOpacity = opacity) }
+                refreshPopupSurface()
+            }
         ) { color ->
             updatePage { it.copy(backgroundColor = color) }
             refreshPopupSurface()
-        })
-        val opacityValue = text(
-            "${page.backgroundOpacity}%",
-            13,
-            GlassUi.ACCENT,
-            true
-        )
-        addView(text("Độ trong suốt", 13, secondary, true).apply { setPadding(0, dp(12), 0, 0) })
-        addView(opacityValue)
-        addView(GlassUi.slider(this@WidgetPanelSettingsActivity).apply {
-            max = 100
-            progress = page.backgroundOpacity
-            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(bar: SeekBar?, progress: Int, fromUser: Boolean) {
-                    if (!fromUser) return
-                    val opacity = progress
-                    opacityValue.text = "$opacity%"
-                    updatePage { it.copy(backgroundOpacity = opacity) }
-                    refreshPopupSurface()
-                }
-
-                override fun onStartTrackingTouch(bar: SeekBar?) = Unit
-                override fun onStopTrackingTouch(bar: SeekBar?) = Unit
-            })
         })
         val cornerValue = text(
             "${page.cornerDp}dp",
