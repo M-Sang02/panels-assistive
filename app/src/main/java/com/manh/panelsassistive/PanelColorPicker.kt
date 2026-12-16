@@ -280,7 +280,7 @@ object PanelColorPicker {
                             isFocusable = true
                             contentDescription = String.format(Locale.US, "#%08X", color)
                             setOnClickListener {
-                                alpha = Color.alpha(color)
+                                this@PickerUi.alpha = Color.alpha(color)
                                 Color.colorToHSV(color, hsv)
                                 push(syncPlane = true, syncHex = true)
                             }
