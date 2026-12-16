@@ -161,24 +161,18 @@ object FloatingApps {
     }
 
     /**
-     * Launches a saved shortcut (launcher shortcut or intent URI) in a freeform
-     * window when "freeform for shortcuts" is on. Returns false when the switch
-     * is off or the platform refused, so the caller falls back to a normal launch.
+     * Shortcut freeform is disabled because Android's LauncherApps/shortcut
+     * trampoline ignores freeform windowing options across supported ROMs.
      */
-    fun openShortcut(context: Context, value: String, trigger: PointF? = null): Boolean {
-        if (!AppPrefs.freeformShortcuts(context)) return false
-        val options = optionsBundle(context, mode(context), trigger)
-        if (LauncherShortcut.isLauncherShortcut(value)) {
-            return LauncherShortcut.launchWithOptions(context, value, options)
-        }
-        return runCatching {
-            val intent = Intent.parseUri(value, 0).addFlags(
-                Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK
-            )
-            context.startActivity(intent, options)
-            true
-        }.getOrDefault(false)
-    }
+    fun openShortcut(context: Context, value: String, trigger: PointF? = null): Boolean = false
+
+    /** Kept for caller compatibility; shortcuts launch normally. */
+    fun openPanelShortcut(
+        context: Context,
+        value: String,
+        longPress: Boolean = false,
+        trigger: PointF? = null
+    ): Boolean = false
 
     private fun launchIntent(component: ComponentName): Intent = Intent(Intent.ACTION_MAIN)
         .addCategory(Intent.CATEGORY_LAUNCHER)

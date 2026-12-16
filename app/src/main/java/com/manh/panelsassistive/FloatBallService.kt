@@ -1788,33 +1788,15 @@ class FloatBallService : Service() {
                         shortcutView.setOnClickListener {
                             launchExpansionShortcut(panelItem)
                         }
-                        // Long press forces a freeform window; removing shortcuts
-                        // stays in Cài đặt → Bảng mở rộng.
+                        // Long press mirrors the expansion/radial freeform policy.
                         shortcutView.setOnLongClickListener {
-                            if (shortcut.type == PanelItemType.APP) {
-                                val component = ComponentName.unflattenFromString(shortcut.value)
-                                val opened = component != null && FloatingApps.openFreeform(
-                                    this@FloatBallService,
-                                    component,
-                                    launchTriggerPoint()
-                                )
-                                if (opened) {
-                                    // Always close: the float window lives behind
-                                    // the panel, not inside it.
-                                    handler.postDelayed({ removePopup() }, 180)
-                                } else {
-                                    Toast.makeText(
-                                        this@FloatBallService,
-                                        R.string.expansion_freeform_disabled,
-                                        Toast.LENGTH_SHORT
-                                    ).show()
-                                }
-                            } else {
-                                Toast.makeText(
-                                    this@FloatBallService,
-                                    R.string.expansion_freeform_apps_only,
-                                    Toast.LENGTH_SHORT
-                                ).show()
+                            launchLongPressPanelItem(
+                                panelItem,
+                                pauseAccessibility = false
+                            ) {
+                                // Always close: the float window lives behind
+                                // the panel, not inside it.
+                                handler.postDelayed({ removePopup() }, 180)
                             }
                             true
                         }
@@ -2184,8 +2166,7 @@ class FloatBallService : Service() {
                         dp(20)
                     ))
                 }
-                val opensOverlay = item.type == ActionDispatcher.OPEN_SELECTED_SHORTCUT ||
-                    item.type == ActionDispatcher.WIDGET_POPUP ||
+                val opensOverlay = item.type == ActionDispatcher.WIDGET_POPUP ||
                     item.type == ActionDispatcher.EXPANSION_PANEL ||
                     item.type == ActionDispatcher.RADIAL_MENU ||
                     item.type == ActionDispatcher.BRIGHTNESS_SLIDER
@@ -2199,35 +2180,43 @@ class FloatBallService : Service() {
                         )
                         return@setOnClickListener
                     }
+                    if (panelItemType != null) {
+                        ActionDispatcher.dispatch(
+                            this@FloatBallService,
+                            action,
+                            usePanelWindowing = true,
+                            trigger = launchTriggerPoint()
+                        )
+                        handler.postDelayed({ removeRadialMenu() }, 180L)
+                        return@setOnClickListener
+                    }
                     removeRadialMenu(restoreFloatBall = !opensOverlay)
                     val dispatchAction = {
                         when (item.type) {
-                            ActionDispatcher.OPEN_SELECTED_SHORTCUT -> {
-                                val shortcut = PanelItem(
-                                    PanelItemType.SHORTCUT,
-                                    item.value,
-                                    item.label
-                                )
-                                if (!FloatingApps.openShortcut(
-                                        this@FloatBallService,
-                                        item.value,
-                                        launchTriggerPoint()
-                                    )
-                                ) {
-                                    launchExpansionShortcut(shortcut)
-                                }
-                            }
                             ActionDispatcher.RADIAL_MENU ->
                                 ActionDispatcher.dispatch(this@FloatBallService, action)
                             else -> ActionDispatcher.dispatch(
                                 this@FloatBallService,
                                 action,
-                                usePanelWindowing = true
+                                usePanelWindowing = true,
+                                trigger = launchTriggerPoint()
                             )
                         }
                     }
                     if (opensOverlay) handler.postDelayed({ dispatchAction() }, 120L)
                     else dispatchAction()
+                }
+                if (panelItemType != null) {
+                    val panelItem = PanelItem(panelItemType, item.value, item.label)
+                    setOnLongClickListener {
+                        launchLongPressPanelItem(
+                            panelItem,
+                            pauseAccessibility = item.pauseAccessibilityBeforeLaunch
+                        ) {
+                            handler.postDelayed({ removeRadialMenu() }, 180L)
+                        }
+                        true
+                    }
                 }
             }
             val buttonLeft = itemCenterX - itemSize / 2
@@ -2331,39 +2320,75 @@ class FloatBallService : Service() {
         val screenWidth = resources.displayMetrics.widthPixels
         val screenHeight = resources.displayMetrics.heightPixels
         val itemSize = dp(AppPrefs.radialMenuItemSize(this))
-        val safeLeft = itemSize / 2 + dp(16)
+        val safeLeft = itemSize / 2 + dp(8)
         val safeRight = (screenWidth - safeLeft).coerceAtLeast(safeLeft)
         val centerX = anchorX.coerceIn(safeLeft, safeRight)
         val firstRing = items.take(5)
         val outerRing = items.drop(5)
         val innerRadius = dp(AppPrefs.radialMenuActionDistance(this))
         val outerRadius = innerRadius + dp(74)
-        val maxRadius = if (outerRing.isEmpty()) innerRadius else outerRadius
+        val maxRadius = (if (outerRing.isEmpty()) innerRadius else outerRadius).coerceAtLeast(1)
         val leftSpace = centerX - safeLeft
         val rightSpace = safeRight - centerX
         val opensRight = rightSpace >= leftSpace
-        val availableHorizontal = if (opensRight) rightSpace else leftSpace
+        val availableHorizontal = (if (opensRight) rightSpace else leftSpace).toFloat()
+        val backSpace = (if (opensRight) leftSpace else rightSpace).toFloat()
         val halfSpan = Math.toRadians(74.0)
-        val minCenterY = dp(24) + itemSize / 2
-        val maxCenterY = (screenHeight - dp(24) - itemSize / 2).coerceAtLeast(minCenterY)
+        val minCenterY = dp(8) + itemSize / 2
+        val maxCenterY = (screenHeight - dp(8) - itemSize / 2).coerceAtLeast(minCenterY)
         val centerY = anchorY.coerceIn(minCenterY, maxCenterY)
-        val verticalRoom = minOf(centerY - minCenterY, maxCenterY - centerY).coerceAtLeast(0)
-        val availableVertical = verticalRoom / kotlin.math.sin(halfSpan).toFloat()
+        // Base the radius scale on the screen's full vertical capacity so dragging
+        // the ball toward the top or bottom never collapses the arc inward.
+        val availableVertical = ((maxCenterY - minCenterY).coerceAtLeast(0) / 2f) /
+            kotlin.math.sin(halfSpan).toFloat()
         val radiusScale = (
-            minOf(availableHorizontal.toFloat(), availableVertical) / maxRadius
+            minOf(availableHorizontal, availableVertical) / maxRadius
         ).coerceIn(0f, 1f)
+        val effectiveMaxRadius = (maxRadius * radiusScale).coerceAtLeast(1f)
+        val roomAbove = (centerY - minCenterY).coerceAtLeast(0).toDouble()
+        val roomBelow = (maxCenterY - centerY).coerceAtLeast(0).toDouble()
         val arcSpan = Math.toRadians(148.0)
+        val maxBackAngle = kotlin.math.asin(
+            (backSpace / effectiveMaxRadius).toDouble().coerceIn(0.0, 1.0)
+        )
+        val topLimitForward = -kotlin.math.asin(
+            (roomAbove / effectiveMaxRadius).coerceIn(0.0, 1.0)
+        )
+        val bottomLimitForward = kotlin.math.asin(
+            (roomBelow / effectiveMaxRadius).coerceIn(0.0, 1.0)
+        )
+        val minAllowedTop = if (roomAbove >= effectiveMaxRadius) {
+            -Math.PI / 2.0 - maxBackAngle
+        } else {
+            topLimitForward
+        }
+        val maxAllowedBottom = if (roomBelow >= effectiveMaxRadius) {
+            Math.PI / 2.0 + maxBackAngle
+        } else {
+            bottomLimitForward
+        }
+        var minAngle = -halfSpan
+        var maxAngle = halfSpan
+        if (maxAngle > bottomLimitForward) {
+            maxAngle = bottomLimitForward
+            minAngle = (maxAngle - arcSpan).coerceAtLeast(minAllowedTop)
+        } else if (minAngle < topLimitForward) {
+            minAngle = topLimitForward
+            maxAngle = (minAngle + arcSpan).coerceAtMost(maxAllowedBottom)
+        }
         val placements = ArrayList<Triple<RadialMenuItem, Int, Int>>(items.size)
         fun placeItem(item: RadialMenuItem, index: Int, ringIndex: Int, ringItems: List<RadialMenuItem>) {
             val slot = index - if (ringIndex == 0) 0 else 5
             val fraction = if (ringItems.size <= 1) 0.5
                 else slot.toDouble() / (ringItems.size - 1).toDouble()
-            val topToBottomAngle = -arcSpan / 2.0 + arcSpan * fraction
+            val topToBottomAngle = minAngle + (maxAngle - minAngle) * fraction
             val angle = if (opensRight) topToBottomAngle else Math.PI - topToBottomAngle
             val baseRadius = if (ringIndex == 0) innerRadius else outerRadius
             val radius = (baseRadius * radiusScale).toDouble()
             val itemCenterX = (centerX.toDouble() + kotlin.math.cos(angle) * radius).toInt()
+                .coerceIn(safeLeft, safeRight)
             val itemCenterY = (centerY.toDouble() + kotlin.math.sin(angle) * radius).toInt()
+                .coerceIn(minCenterY, maxCenterY)
             placements.add(Triple(item, itemCenterX, itemCenterY))
         }
         firstRing.forEachIndexed { index, item -> placeItem(item, index, 0, firstRing) }
@@ -2385,19 +2410,20 @@ class FloatBallService : Service() {
             rootHeight = screenHeight
         } else {
             val padding = dp(10)
+            val edgeMargin = dp(4)
             windowLeft = (placements.minOf { it.second } - itemSize / 2 - padding)
-                .coerceIn(dp(16), (screenWidth - dp(16)).coerceAtLeast(dp(16)))
+                .coerceIn(edgeMargin, (screenWidth - edgeMargin).coerceAtLeast(edgeMargin))
             windowTop = (placements.minOf { it.third } - itemSize / 2 - padding)
-                .coerceIn(dp(24), (screenHeight - dp(24)).coerceAtLeast(dp(24)))
+                .coerceIn(edgeMargin, (screenHeight - edgeMargin).coerceAtLeast(edgeMargin))
             val windowRight = (placements.maxOf { it.second } + itemSize / 2 + padding)
-                .coerceIn(windowLeft + 1, (screenWidth - dp(16)).coerceAtLeast(windowLeft + 1))
+                .coerceIn(windowLeft + 1, (screenWidth - edgeMargin).coerceAtLeast(windowLeft + 1))
             val windowBottom = (placements.maxOf { it.third } + itemSize / 2 + padding)
-                .coerceIn(windowTop + 1, (screenHeight - dp(24)).coerceAtLeast(windowTop + 1))
+                .coerceIn(windowTop + 1, (screenHeight - edgeMargin).coerceAtLeast(windowTop + 1))
             rootWidth = (windowRight - windowLeft).coerceAtMost(
-                (screenWidth - dp(32)).coerceAtLeast(dp(1))
+                (screenWidth - edgeMargin * 2).coerceAtLeast(dp(1))
             )
             rootHeight = (windowBottom - windowTop).coerceAtMost(
-                (screenHeight - dp(48)).coerceAtLeast(dp(1))
+                (screenHeight - edgeMargin * 2).coerceAtLeast(dp(1))
             )
         }
         return RadialLayout(
@@ -3531,7 +3557,9 @@ class FloatBallService : Service() {
         }
         // Long press only matters to panels that ask for it: "…, long-press
         // freeform/fullscreen" launch policies.
-        if (item.type == PanelItemType.APP && FloatingApps.longPressLaunchEnabled(this)) {
+        if ((item.type == PanelItemType.APP || item.type == PanelItemType.SHORTCUT) &&
+            FloatingApps.longPressLaunchEnabled(this)
+        ) {
             cell.setOnLongClickListener {
                 launchPanelItem(item, longPress = true)
                 scheduleCloseAfterTap()
@@ -3578,6 +3606,13 @@ class FloatBallService : Service() {
             if (item.type == PanelItemType.SHORTCUT &&
                 LauncherShortcut.isLauncherShortcut(item.value)
             ) {
+                if (FloatingApps.openPanelShortcut(
+                        this,
+                        item.value,
+                        longPress,
+                        launchTriggerPoint()
+                    )
+                ) return
                 if (!LauncherShortcut.launch(this, item.value)) {
                     // Assistant/launcher role was revoked: open the owning app.
                     val packageName = LauncherShortcut.decode(item.value)?.first
@@ -3598,6 +3633,7 @@ class FloatBallService : Service() {
                 }
                 else -> return
             }
+            if (FloatingApps.openPanelShortcut(this, item.value, longPress, launchTriggerPoint())) return
             startActivity(intent)
         } catch (error: Exception) {
             Log.e(TAG, "Unable to launch panel item", error)
@@ -3614,6 +3650,74 @@ class FloatBallService : Service() {
     }
 
 
+
+    /**
+     * Shared long-press handler for Expansion Panel and Radial Menu app/shortcut
+     * tiles: opens apps in a floating window (or fullscreen when the policy
+     * explicitly swaps long-press to fullscreen) while keeping the overlay active
+     * until the launch runs.
+     */
+    private fun launchLongPressPanelItem(
+        item: PanelItem,
+        pauseAccessibility: Boolean = false,
+        closeAfterLaunch: () -> Unit
+    ) {
+        if (item.type != PanelItemType.APP) {
+            Toast.makeText(
+                this,
+                R.string.expansion_freeform_apps_only,
+                Toast.LENGTH_SHORT
+            ).show()
+            return
+        }
+        val component = ComponentName.unflattenFromString(item.value)
+        if (component == null) {
+            Toast.makeText(this, R.string.panel_item_launch_failed, Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (!AppPrefs.freeformApps(this)) {
+            Toast.makeText(
+                this,
+                R.string.expansion_freeform_disabled,
+                Toast.LENGTH_SHORT
+            ).show()
+            return
+        }
+        val trigger = launchTriggerPoint()
+        val longPressFullscreen =
+            FloatingApps.policy(this) == FloatingApps.Policy.FREE_WINDOW_LONG_FULLSCREEN
+        if (pauseAccessibility) {
+            ActionDispatcher.dispatch(
+                this,
+                ActionDispatcher.encodeSelectedAction(
+                    ActionDispatcher.OPEN_SELECTED_APP,
+                    item.value,
+                    item.label,
+                    true
+                ),
+                usePanelWindowing = true,
+                longPress = longPressFullscreen,
+                trigger = trigger,
+                forceFreeform = !longPressFullscreen
+            )
+            closeAfterLaunch()
+            return
+        }
+        val launched = if (longPressFullscreen) {
+            FloatingApps.open(this, component, longPress = true, trigger = trigger)
+        } else {
+            FloatingApps.openFreeform(this, component, trigger)
+        }
+        if (launched) {
+            closeAfterLaunch()
+        } else {
+            Toast.makeText(
+                this,
+                R.string.expansion_freeform_disabled,
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+    }
 
     /** Centre of the floating ball: the anchor for "follow trigger position". */
     private fun launchTriggerPoint(): PointF? {

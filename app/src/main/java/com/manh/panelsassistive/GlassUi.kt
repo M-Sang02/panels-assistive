@@ -560,66 +560,80 @@ object GlassUi {
         opacityMinimum: Int = 0,
         opacityTitle: String? = null,
         onOpacityChanged: ((Int) -> Unit)? = null
-    ): FrameLayout = FrameLayout(context).apply {
-        background = GradientDrawable().apply {
-            shape = GradientDrawable.OVAL
-            setColor(initial)
-            setStroke(
-                dp(context, if (highlighted) 2 else 1).coerceAtLeast(1),
-                if (highlighted) ACCENT else Color.argb(90, 255, 255, 255)
+    ): FrameLayout {
+        val glyph = LucideGlyphView(context, "palette", contrastIconColor(initial))
+        var currentColor = initial
+        var currentOpacity = opacityPercent
+        val button = FrameLayout(context).apply {
+            contentDescription = "Bảng màu tùy chỉnh"
+            isClickable = true
+            isFocusable = true
+            addView(
+                glyph,
+                FrameLayout.LayoutParams(
+                    dp(context, 18),
+                    dp(context, 18),
+                    Gravity.CENTER
+                )
             )
         }
-        contentDescription = "Bảng màu tùy chỉnh"
-        isClickable = true
-        isFocusable = true
-        addView(
-            LucideGlyphView(
-                context,
-                "palette",
-                if ((Color.red(initial) * 299 + Color.green(initial) * 587 + Color.blue(initial) * 114) / 1000 < 115)
-                    Color.WHITE else Color.BLACK
-            ),
-            FrameLayout.LayoutParams(
-                dp(context, 17),
-                dp(context, 17),
-                Gravity.CENTER
-            )
-        )
-        setOnClickListener {
-            val activity = context as? Activity ?: return@setOnClickListener
-            var previewColor = initial
-            var previewOpacity = opacityPercent
-            fun updatePreview() {
-                val color = previewOpacity?.let { opacity ->
-                    Color.argb(opacity.coerceIn(0, 100) * 255 / 100,
-                        Color.red(previewColor), Color.green(previewColor), Color.blue(previewColor))
-                } ?: previewColor
-                background = GradientDrawable().apply {
-                    shape = GradientDrawable.OVAL
-                    setColor(color)
-                    setStroke(dp(context, if (highlighted) 2 else 1).coerceAtLeast(1), ACCENT)
-                }
+        fun paintCircle(activeStroke: Boolean) {
+            val preview = currentOpacity?.let { opacity ->
+                Color.argb(
+                    opacity.coerceIn(0, 100) * 255 / 100,
+                    Color.red(currentColor),
+                    Color.green(currentColor),
+                    Color.blue(currentColor)
+                )
+            } ?: currentColor
+            button.background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(preview)
+                setStroke(
+                    dp(context, if (highlighted || activeStroke) 2 else 1).coerceAtLeast(1),
+                    if (highlighted || activeStroke) ACCENT else Color.argb(90, 255, 255, 255)
+                )
             }
+            glyph.setIconColor(contrastIconColor(currentColor))
+        }
+        paintCircle(activeStroke = false)
+        button.setOnClickListener {
+            val activity = context as? Activity ?: return@setOnClickListener
             PanelColorPicker.show(
-                activity, initial, title, palette, opacityPercent, opacityMinimum,
+                activity,
+                currentColor,
+                title,
+                palette,
+                currentOpacity,
+                opacityMinimum,
                 opacityTitle,
-                onOpacityChanged?.let { changed -> { opacity: Int ->
-                    previewOpacity = opacity
-                    changed(opacity)
-                    updatePreview()
-                } },
+                onOpacityChanged?.let { changed ->
+                    { opacity: Int ->
+                        currentOpacity = opacity
+                        changed(opacity)
+                        paintCircle(activeStroke = true)
+                    }
+                },
                 { color ->
-                    previewColor = color
+                    currentColor = color
                     onPick(color)
-                    updatePreview()
+                    paintCircle(activeStroke = true)
                 }
             )
         }
+        return button
     }
 
+    private fun contrastIconColor(color: Int): Int =
+        if ((Color.red(color) * 299 + Color.green(color) * 587 + Color.blue(color) * 114) / 1000 < 115) {
+            Color.WHITE
+        } else {
+            Color.BLACK
+        }
+
     /**
-     * Compact colour selector. Presets and recent colours live inside the
-     * picker so settings pages keep a single, uncluttered colour control.
+     * Full-width colour selector row with the colour icon centred so every
+     * panel colour control aligns evenly and is easy to tap across the whole row.
      */
     fun paletteRow(
         context: Context,
@@ -633,23 +647,30 @@ object GlassUi {
         opacityMinimum: Int = 0,
         onOpacityChanged: ((Int) -> Unit)? = null,
         onPick: (Int) -> Unit
-    ): LinearLayout = LinearLayout(context).apply {
-        orientation = LinearLayout.HORIZONTAL
-        gravity = Gravity.CENTER_VERTICAL
-        addView(View(context), LinearLayout.LayoutParams(0, dp(context, 1), 1f))
-        addView(
-            paletteButton(
-                context, initial, title, onPick, selected !in palette, palette,
-                opacityPercent, opacityMinimum, opacityTitle, onOpacityChanged
-            ),
-            LinearLayout.LayoutParams(dp(context, 32), dp(context, 32)).apply {
-                marginStart = dp(context, 4)
-            }
-        )
-        layoutParams = LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT,
-            LinearLayout.LayoutParams.WRAP_CONTENT
-        ).apply { topMargin = dp(context, 6) }
+    ): LinearLayout {
+        val button = paletteButton(
+            context, initial, title, onPick, selected !in palette, palette,
+            opacityPercent, opacityMinimum, opacityTitle, onOpacityChanged
+        ).apply {
+            isClickable = false
+            isFocusable = false
+        }
+        return LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            background = fieldBackground(context, 14)
+            minimumHeight = dp(context, 48)
+            setPadding(dp(context, 12), dp(context, 7), dp(context, 12), dp(context, 7))
+            contentDescription = title
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { button.callOnClick() }
+            addView(button, LinearLayout.LayoutParams(dp(context, 34), dp(context, 34)))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(context, 6) }
+        }
     }
 
     fun iconTile(

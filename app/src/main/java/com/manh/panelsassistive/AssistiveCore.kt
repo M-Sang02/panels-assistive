@@ -19,6 +19,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.PixelFormat
+import android.graphics.PointF
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
@@ -3005,13 +3006,17 @@ object AppPrefs {
         store(context).edit().putBoolean(KEY_FLOAT_BALL_USE_DEFAULT, enabled).apply()
     }
 
+    private const val MAX_FLOAT_BALL_ICONS = 50
+
     fun floatBallStaticUris(context: Context): List<String> {
         val saved = store(context).getString(KEY_FLOAT_BALL_STATIC_URIS, null)
         if (!saved.isNullOrBlank()) {
             return try {
                 JSONArray(saved).let { array ->
                     (0 until array.length()).mapNotNull { index ->
-                        array.optString(index).takeIf { it.isNotBlank() }
+                        array.optString(index).takeIf {
+                            it.isNotBlank() && FloatBallIconFiles.isAvailable(context, it)
+                        }
                     }
                 }
             } catch (_: JSONException) {
@@ -3019,18 +3024,21 @@ object AppPrefs {
             }
         }
         val legacy = floatBallIconUri(context)
-        return legacy?.let { listOf(it) } ?: emptyList()
+        return legacy?.takeIf { FloatBallIconFiles.isAvailable(context, it) }?.let { listOf(it) }
+            ?: emptyList()
     }
 
     fun setFloatBallStaticUris(context: Context, uris: List<String>) {
+        val normalized = uris.distinct().take(MAX_FLOAT_BALL_ICONS)
         val array = JSONArray()
-        uris.distinct().take(20).forEach(array::put)
+        normalized.forEach(array::put)
         store(context).edit()
             .putString(KEY_FLOAT_BALL_STATIC_URIS, array.toString())
             .putString(KEY_FLOAT_BALL_ICON_MODE, "static")
-            .putString(KEY_FLOAT_BALL_ICON_URI, uris.firstOrNull())
-            .putBoolean(KEY_FLOAT_BALL_USE_DEFAULT, uris.isEmpty())
+            .putString(KEY_FLOAT_BALL_ICON_URI, normalized.firstOrNull())
+            .putBoolean(KEY_FLOAT_BALL_USE_DEFAULT, normalized.isEmpty())
             .apply()
+        FloatBallIconFiles.pruneUnused(context, normalized, floatBallGifUris(context))
     }
 
     fun floatBallGifUris(context: Context): List<String> {
@@ -3039,17 +3047,22 @@ object AppPrefs {
         if (!saved.isNullOrBlank()) return try {
             JSONArray(saved).let { array ->
                 (0 until array.length()).mapNotNull { index ->
-                    array.optString(index).takeIf { it.isNotBlank() }
+                    array.optString(index).takeIf {
+                        it.isNotBlank() && FloatBallIconFiles.isAvailable(context, it)
+                    }
                 }
             }
         } catch (_: JSONException) { emptyList() }
-        return prefs.getString(KEY_FLOAT_BALL_GIF_URI, null)?.let(::listOf).orEmpty()
+        return prefs.getString(KEY_FLOAT_BALL_GIF_URI, null)
+            ?.takeIf { FloatBallIconFiles.isAvailable(context, it) }
+            ?.let(::listOf)
+            .orEmpty()
     }
 
     fun floatBallGifUri(context: Context): String? = floatBallGifUris(context).firstOrNull()
 
     fun setFloatBallGifUris(context: Context, uris: List<String>) {
-        val normalized = uris.distinct().take(20)
+        val normalized = uris.distinct().take(MAX_FLOAT_BALL_ICONS)
         val array = JSONArray().apply { normalized.forEach(::put) }
         store(context).edit()
             .putString(KEY_FLOAT_BALL_GIF_URIS, array.toString())
@@ -3057,6 +3070,7 @@ object AppPrefs {
             .putString(KEY_FLOAT_BALL_ICON_MODE, if (normalized.isEmpty()) "static" else "gif")
             .putBoolean(KEY_FLOAT_BALL_USE_DEFAULT, normalized.isEmpty())
             .apply()
+        FloatBallIconFiles.pruneUnused(context, floatBallStaticUris(context), normalized)
     }
 
     fun setFloatBallGifUri(context: Context, uri: String?) {
@@ -3105,6 +3119,7 @@ object AppPrefs {
             .putBoolean(KEY_FLOAT_BALL_GIF_PLAY, false)
             .putBoolean(KEY_FLOAT_BALL_SLIDESHOW, false)
             .apply()
+        FloatBallIconFiles.pruneUnused(context, emptyList(), emptyList())
     }
 
     fun floatBallGifPlayEnabled(context: Context) =
@@ -3809,7 +3824,10 @@ object ActionDispatcher {
     private fun dispatchSelectedApp(
         context: Context,
         action: String,
-        usePanelWindowing: Boolean
+        usePanelWindowing: Boolean,
+        longPress: Boolean,
+        trigger: PointF? = null,
+        forceFreeform: Boolean = false
     ) {
         var launchReserved = false
         try {
@@ -3817,8 +3835,19 @@ object ActionDispatcher {
                 ?: throw IllegalArgumentException("Invalid selected app action")
             val component = ComponentName.unflattenFromString(selected.componentName)
                 ?: throw IllegalArgumentException("Invalid selected app component")
+            if (forceFreeform && !AppPrefs.freeformApps(context)) {
+                Toast.makeText(context, R.string.expansion_freeform_disabled, Toast.LENGTH_SHORT).show()
+                return
+            }
             if (!selected.pauseAccessibilityBeforeLaunch) {
-                openSelectedAppSafely(context, component, usePanelWindowing)
+                openSelectedAppSafely(
+                    context,
+                    component,
+                    usePanelWindowing,
+                    longPress,
+                    trigger,
+                    forceFreeform
+                )
                 return
             }
             if (!reserveSelectedAppLaunch()) return
@@ -3827,12 +3856,22 @@ object ActionDispatcher {
                 scheduleSelectedAppLaunch(
                     context.applicationContext,
                     component,
-                    usePanelWindowing
+                    usePanelWindowing,
+                    longPress,
+                    trigger,
+                    forceFreeform
                 )
                 launchReserved = false
                 return
             }
-            openSelectedAppSafely(context, component, usePanelWindowing)
+            openSelectedAppSafely(
+                context,
+                component,
+                usePanelWindowing,
+                longPress,
+                trigger,
+                forceFreeform
+            )
             releaseSelectedAppLaunchAfter(250L)
             launchReserved = false
         } catch (error: Exception) {
@@ -3851,14 +3890,31 @@ object ActionDispatcher {
     private fun scheduleSelectedAppLaunch(
         context: Context,
         component: ComponentName,
-        usePanelWindowing: Boolean
+        usePanelWindowing: Boolean,
+        longPress: Boolean,
+        trigger: PointF? = null,
+        forceFreeform: Boolean = false
     ) {
         val launch = Runnable {
-            openSelectedAppSafely(context, component, usePanelWindowing)
+            openSelectedAppSafely(
+                context,
+                component,
+                usePanelWindowing,
+                longPress,
+                trigger,
+                forceFreeform
+            )
             releaseSelectedAppLaunchAfter(250L)
         }
         if (!appLaunchHandler.postDelayed(launch, 200L)) {
-            openSelectedAppSafely(context, component, usePanelWindowing)
+            openSelectedAppSafely(
+                context,
+                component,
+                usePanelWindowing,
+                longPress,
+                trigger,
+                forceFreeform
+            )
             releaseSelectedAppLaunchAfter(250L)
         }
     }
@@ -3866,13 +3922,24 @@ object ActionDispatcher {
     private fun openSelectedAppSafely(
         context: Context,
         component: ComponentName,
-        usePanelWindowing: Boolean
+        usePanelWindowing: Boolean,
+        longPress: Boolean,
+        trigger: PointF? = null,
+        forceFreeform: Boolean = false
     ) {
         try {
-            if (usePanelWindowing) {
-                FloatingApps.open(context, component)
+            if (forceFreeform) {
+                if (!FloatingApps.openFreeform(context, component, trigger)) {
+                    Toast.makeText(
+                        context,
+                        R.string.expansion_freeform_disabled,
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+            } else if (usePanelWindowing) {
+                FloatingApps.open(context, component, longPress, trigger)
             } else {
-                FloatingApps.openActionApp(context, component)
+                FloatingApps.openActionApp(context, component, trigger)
             }
         } catch (error: Exception) {
             Log.e("PanelsAssistive", "Unable to open the selected app", error)
@@ -3890,11 +3957,17 @@ object ActionDispatcher {
         synchronized(appLaunchLock) { selectedAppLaunchPending = false }
     }
 
-    private fun dispatchSelectedShortcut(context: Context, action: String) {
+    private fun dispatchSelectedShortcut(
+        context: Context,
+        action: String,
+        usePanelWindowing: Boolean,
+        longPress: Boolean
+    ) {
         try {
             val value = Uri.decode(action.split(':', limit = 3).getOrNull(1).orEmpty())
-            // Gesture/assistant shortcuts get their own freeform switch.
-            if (FloatingApps.openShortcut(context, value)) return
+            if (usePanelWindowing && longPress) {
+                if (FloatingApps.openPanelShortcut(context, value, longPress)) return
+            } else if (FloatingApps.openShortcut(context, value)) return
             if (LauncherShortcut.isLauncherShortcut(value)) {
                 if (LauncherShortcut.launch(context, value)) return
                 // The assistant/launcher role was revoked since the shortcut
@@ -3927,15 +4000,25 @@ object ActionDispatcher {
     fun dispatch(
         context: Context,
         action: String,
-        usePanelWindowing: Boolean = false
+        usePanelWindowing: Boolean = false,
+        longPress: Boolean = false,
+        trigger: PointF? = null,
+        forceFreeform: Boolean = false
     ) {
         performHapticFeedback(context)
         if (action.startsWith("$OPEN_SELECTED_APP:")) {
-            dispatchSelectedApp(context, action, usePanelWindowing)
+            dispatchSelectedApp(
+                context,
+                action,
+                usePanelWindowing,
+                longPress,
+                trigger,
+                forceFreeform
+            )
             return
         }
         if (action.startsWith("$OPEN_SELECTED_SHORTCUT:")) {
-            dispatchSelectedShortcut(context, action)
+            dispatchSelectedShortcut(context, action, usePanelWindowing, longPress)
             return
         }
         if (action.startsWith("$HIDE_FLOAT_BALL:")) {
@@ -4767,18 +4850,43 @@ object FloatBallIconFiles {
     fun importStatic(context: Context, uris: List<Uri>): List<String> {
         val dir = directory(context)
         val stamp = System.currentTimeMillis()
-        val saved = uris.mapIndexedNotNull { index, uri ->
+        return uris.mapIndexedNotNull { index, uri ->
             copy(context, uri, dir, "static-$stamp-$index")
         }
-        if (saved.isNotEmpty()) prune(dir, saved, "static-")
-        return saved
     }
 
     fun importGif(context: Context, uri: Uri): String? {
         val dir = directory(context)
-        val saved = copy(context, uri, dir, "gif-" + System.currentTimeMillis())
-        if (saved != null) prune(dir, listOf(saved), "gif-")
-        return saved
+        return copy(context, uri, dir, "gif-" + System.currentTimeMillis())
+    }
+
+    /** True unless [uriString] points to an internal icon file that was already deleted. */
+    fun isAvailable(context: Context, uriString: String): Boolean {
+        val uri = runCatching { Uri.parse(uriString) }.getOrNull() ?: return false
+        if (uri.scheme == "content" &&
+            uri.authority == "${context.packageName}.files" &&
+            uri.pathSegments.size >= 2 &&
+            uri.pathSegments[0] == "float_ball"
+        ) {
+            val name = uri.lastPathSegment ?: return false
+            val file = File(directory(context), name)
+            return file.exists() && file.length() > 0L
+        }
+        return true
+    }
+
+    fun pruneUnused(context: Context, staticUris: List<String>, gifUris: List<String>) {
+        val dir = directory(context)
+        val keepNames = (staticUris + gifUris)
+            .mapNotNull { runCatching { Uri.parse(it).lastPathSegment }.getOrNull() }
+            .toSet()
+        dir.listFiles()?.forEach { file ->
+            if ((file.name.startsWith("static-") || file.name.startsWith("gif-")) &&
+                file.name !in keepNames
+            ) {
+                file.delete()
+            }
+        }
     }
 
     private fun directory(context: Context): File =
@@ -4801,13 +4909,6 @@ object FloatBallIconFiles {
                 ).toString()
             }
         }.getOrNull()
-
-    private fun prune(dir: File, keep: List<String>, prefix: String) {
-        val names = keep.mapNotNull { Uri.parse(it).lastPathSegment }.toSet()
-        dir.listFiles()?.forEach { file ->
-            if (file.name.startsWith(prefix) && file.name !in names) file.delete()
-        }
-    }
 }
 
 /** Applies a float-ball picker result, then reports which mode to crop. */
@@ -4840,7 +4941,7 @@ object FloatBallIconImport {
                 val uri = uris.firstOrNull() ?: return null
                 val saved = FloatBallIconFiles.importGif(context, uri) ?: uri.toString()
                 AppPrefs.setFloatBallGifUris(context, if (append) {
-                    (AppPrefs.floatBallGifUris(context) + saved).distinct().take(20)
+                    (listOf(saved) + AppPrefs.floatBallGifUris(context)).distinct()
                 } else listOf(saved))
                 if (!append) AppPrefs.setFloatBallGifPlayEnabled(context, false)
                 return AppPrefs.FloatBallIconMode.GIF
@@ -4855,7 +4956,7 @@ object FloatBallIconImport {
             // works for this session, so never fail the pick over it.
             val imported = saved.ifEmpty { images.map(Uri::toString) }
             AppPrefs.setFloatBallStaticUris(context, if (append) {
-                (AppPrefs.floatBallStaticUris(context) + imported).distinct().take(20)
+                (imported + AppPrefs.floatBallStaticUris(context)).distinct()
             } else imported)
             AppPrefs.setFloatBallSlideshowEnabled(context, false)
             return AppPrefs.FloatBallIconMode.STATIC

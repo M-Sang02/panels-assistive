@@ -305,7 +305,8 @@ class MainActivity : Activity() {
             val mode = FloatBallIconImport.apply(
                 this,
                 data,
-                requestCode == REQUEST_FLOAT_ICON_GIF
+                requestCode == REQUEST_FLOAT_ICON_GIF,
+                append = true
             ) ?: return
             openFloatBallIconCrop(mode)
             updateFloatBall()

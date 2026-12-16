@@ -458,21 +458,14 @@ class GestureSettingsActivity : Activity() {
         collapsed = true
     ) {
         addView(hint(
-            "Chỉ áp dụng cho app/lối tắt được chọn cho thao tác bóng nổi hoặc thay trợ lý. " +
-                "Độc lập với cửa sổ tự do của bảng tiện ích/bảng mở rộng."
+            "Chỉ áp dụng cho app được chọn cho thao tác bóng nổi hoặc thay trợ lý. " +
+                "Độc lập với cửa sổ tự do của bảng tiện ích/bảng mở rộng/menu vòng cung."
         ))
         addView(actionFreeformSwitch(
             "App mở bằng thao tác",
             AppPrefs.freeformActionApps(this@GestureSettingsActivity)
         ) { enabled ->
             AppPrefs.setFreeformActionApps(this@GestureSettingsActivity, enabled)
-            if (enabled) prepareFreeformSupport()
-        })
-        addView(actionFreeformSwitch(
-            "Lối tắt mở bằng thao tác",
-            AppPrefs.freeformShortcuts(this@GestureSettingsActivity)
-        ) { enabled ->
-            AppPrefs.setFreeformShortcuts(this@GestureSettingsActivity, enabled)
             if (enabled) prepareFreeformSupport()
         })
     }

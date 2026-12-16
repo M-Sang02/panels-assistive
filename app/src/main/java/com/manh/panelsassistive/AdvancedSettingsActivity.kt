@@ -292,8 +292,8 @@ class AdvancedSettingsActivity : Activity() {
         val activity = this@AdvancedSettingsActivity
         addView(cardHeader("app-window", "Cửa sổ tự do"))
         addView(label(
-            "Mở app trên bảng tiện ích/bảng mở rộng trong cửa sổ nổi. Bật là áp dụng ngay. " +
-                "Cửa sổ tự do cho app/lối tắt của thao tác được bật riêng trong Thao tác và cử chỉ.",
+            "Mở app trên bảng tiện ích/bảng mở rộng/menu vòng cung trong cửa sổ nổi. Bật là áp dụng ngay. " +
+                "Cửa sổ tự do cho app của thao tác được bật riêng trong Thao tác và cử chỉ.",
             13,
             GlassUi.TEXT_SECONDARY
         ).apply { setPadding(0, dp(8), 0, dp(6)) })

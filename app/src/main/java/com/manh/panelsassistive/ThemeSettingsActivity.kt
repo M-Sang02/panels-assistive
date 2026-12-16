@@ -130,7 +130,7 @@ class ThemeSettingsActivity : Activity() {
 
     private fun accentCard(): LinearLayout = GlassUi.glassCard(this).apply {
         addView(cardHeader("palette", "Màu nhấn"))
-        addView(hint("Màu của nút, lựa chọn và điểm nhấn. Chạm biểu tượng bảng màu cuối dãy để chọn màu tùy ý."))
+        addView(hint("Màu của nút, lựa chọn và điểm nhấn. Chạm vào dòng bảng màu bên dưới để chọn màu tùy ý."))
         addView(GlassUi.paletteRow(
             this@ThemeSettingsActivity,
             AppThemes.ACCENT_PALETTE,

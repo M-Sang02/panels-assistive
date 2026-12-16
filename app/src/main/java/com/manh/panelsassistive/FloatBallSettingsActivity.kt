@@ -192,7 +192,12 @@ class FloatBallSettingsActivity : Activity() {
         customUris.forEachIndexed { index, uri ->
             val selected = !useDefault && AppPrefs.floatBallIconMode(this) == mode &&
                 index == 0
-            cells += iconGridCell(uri, if (isGif) "GIF" else "Ảnh ${index + 1}", selected, editing) {
+            cells += iconGridCell(
+                uri,
+                if (isGif) (if (customUris.size > 1) "GIF ${index + 1}" else "GIF") else "Ảnh ${index + 1}",
+                selected,
+                editing
+            ) {
                 AppPrefs.setFloatBallUsesDefaultIcon(this, false)
                 AppPrefs.setFloatBallIconMode(this, mode)
                 if (index > 0) {
@@ -828,30 +833,38 @@ class FloatBallSettingsActivity : Activity() {
         onColor: (android.content.Context, Int) -> Unit,
         refreshAppearance: Boolean = false
     ) {
+        var currentColor = initialColor
+        val swatch = View(this).apply {
+            background = colorSwatch(initialColor)
+        }
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, dp(4), 0, dp(4))
-        }
-        row.addView(label(getString(titleRes), 13, GlassUi.TEXT_SECONDARY))
-        row.addView(View(this), LinearLayout.LayoutParams(0, dp(1), 1f))
-        val swatch = View(this).apply {
+            background = GlassUi.fieldBackground(this@FloatBallSettingsActivity, 14)
+            minimumHeight = dp(46)
+            setPadding(dp(12), dp(6), dp(12), dp(6))
             isClickable = true
             isFocusable = true
             contentDescription = getString(pickerTitleRes)
-            background = colorSwatch(initialColor)
-        }
-        swatch.setOnClickListener {
-            PanelColorPicker.show(this@FloatBallSettingsActivity, initialColor, getString(pickerTitleRes)) { color ->
-                onColor(this@FloatBallSettingsActivity, color)
-                swatch.background = colorSwatch(color)
-                if (refreshAppearance) updateFloatBallAppearance() else updateFloatBall()
+            setOnClickListener {
+                PanelColorPicker.show(
+                    this@FloatBallSettingsActivity,
+                    currentColor,
+                    getString(pickerTitleRes)
+                ) { color ->
+                    currentColor = color
+                    onColor(this@FloatBallSettingsActivity, color)
+                    swatch.background = colorSwatch(color)
+                    if (refreshAppearance) updateFloatBallAppearance() else updateFloatBall()
+                }
             }
         }
+        row.addView(label(getString(titleRes), 13, GlassUi.TEXT_SECONDARY),
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         row.addView(swatch, LinearLayout.LayoutParams(dp(42), dp(32)).apply {
             marginStart = dp(10)
         })
-        parent.addView(row)
+        parent.addView(row, rowParams())
     }
 
     private fun colorSwatch(color: Int) = GradientDrawable().apply {
@@ -1104,7 +1117,7 @@ class FloatBallSettingsActivity : Activity() {
             this,
             data,
             isGif,
-            append = requestCode == REQUEST_MANAGER_STATIC
+            append = true
         ) ?: return
         refreshFloatBallIcon()
         render()
