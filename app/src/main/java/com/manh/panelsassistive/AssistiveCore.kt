@@ -1,6 +1,7 @@
 package com.manh.panelsassistive
 
 import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.Activity
 import android.app.PendingIntent
 import android.appwidget.AppWidgetHost
@@ -42,13 +43,13 @@ import android.service.voice.VoiceInteractionSession
 import android.service.voice.VoiceInteractionSessionService
 import android.service.voice.VoiceInteractionService
 import android.text.InputType
-import android.text.TextUtils
 import android.util.Log
 import android.view.Gravity
 import android.view.Surface
 import android.view.View
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityManager
 import android.view.accessibility.AccessibilityWindowInfo
 import android.widget.EditText
 import android.widget.FrameLayout
@@ -230,6 +231,8 @@ internal object PanelViewportMetrics {
 object AppPrefs {
     private const val FILE_NAME = "panels_assistive"
     private const val KEY_FLOAT_BALL_ENABLED = "float_ball_enabled"
+    private const val KEY_FLOAT_BALL_ACCESSIBILITY_MODE = "float_ball_accessibility_mode"
+    private const val KEY_FLOAT_BALL_DISPLAY_MODE = "float_ball_display_mode"
     private const val KEY_FLOAT_BALL_HIDDEN_UNTIL = "float_ball_hidden_until"
     private const val KEY_START_ON_BOOT = "start_on_boot"
     private const val KEY_CIRCLE_SEARCH_DELAY = "circle_search_delay"
@@ -628,6 +631,40 @@ object AppPrefs {
 
     fun setFloatBallEnabled(context: Context, enabled: Boolean) {
         store(context).edit().putBoolean(KEY_FLOAT_BALL_ENABLED, enabled).apply()
+    }
+
+    /** Display level of the Float Ball: normal overlay, Accessibility, or auto follow. */
+    const val FLOAT_BALL_DISPLAY_NORMAL = "normal"
+    const val FLOAT_BALL_DISPLAY_ACCESSIBILITY = "accessibility"
+    const val FLOAT_BALL_DISPLAY_AUTO = "auto"
+
+    fun floatBallDisplayMode(context: Context): String {
+        val prefs = store(context)
+        val saved = prefs.getString(KEY_FLOAT_BALL_DISPLAY_MODE, null)
+        if (saved == FLOAT_BALL_DISPLAY_NORMAL ||
+            saved == FLOAT_BALL_DISPLAY_ACCESSIBILITY ||
+            saved == FLOAT_BALL_DISPLAY_AUTO
+        ) return saved
+        // Older builds stored a simple on/off flag for the Accessibility level.
+        return if (prefs.getBoolean(KEY_FLOAT_BALL_ACCESSIBILITY_MODE, false)) {
+            FLOAT_BALL_DISPLAY_ACCESSIBILITY
+        } else {
+            FLOAT_BALL_DISPLAY_NORMAL
+        }
+    }
+
+    fun setFloatBallDisplayMode(context: Context, mode: String) {
+        store(context).edit()
+            .putString(KEY_FLOAT_BALL_DISPLAY_MODE, mode)
+            .remove(KEY_FLOAT_BALL_ACCESSIBILITY_MODE)
+            .apply()
+    }
+
+    /** True when the ball should use the Accessibility overlay window type right now. */
+    fun floatBallUsesAccessibilityOverlay(context: Context): Boolean {
+        val mode = floatBallDisplayMode(context)
+        if (mode == FLOAT_BALL_DISPLAY_NORMAL) return false
+        return AccessibilityActionService.isEnabled(context)
     }
 
     /** Wall-clock end of a temporary hide; 0 when the Float Ball is not hidden. */
@@ -5065,6 +5102,26 @@ class AccessibilityActionService : AccessibilityService() {
         accessibilityPauseRequested.set(false)
         PanelsAccessibilityEnvironment.attach(this)
         QuickSettingsTiles.updateListeningServices(this)
+        when (AppPrefs.floatBallDisplayMode(this)) {
+            AppPrefs.FLOAT_BALL_DISPLAY_ACCESSIBILITY -> {
+                if (Settings.canDrawOverlays(this)) {
+                    runCatching {
+                        if (FloatBallService.running) FloatBallService.refreshOverlayLevel(this)
+                        else FloatBallService.start(this)
+                    }
+                } else {
+                    AppPrefs.setFloatBallDisplayMode(this, AppPrefs.FLOAT_BALL_DISPLAY_NORMAL)
+                }
+            }
+            AppPrefs.FLOAT_BALL_DISPLAY_AUTO -> {
+                if (FloatBallService.running) FloatBallService.refreshOverlayLevel(this)
+            }
+        }
+    }
+
+    override fun onUnbind(intent: Intent?): Boolean {
+        clearAccessibilityFloatBall()
+        return super.onUnbind(intent)
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
@@ -5076,9 +5133,20 @@ class AccessibilityActionService : AccessibilityService() {
     }
 
     override fun onDestroy() {
+        clearAccessibilityFloatBall()
         PanelsAccessibilityEnvironment.detach(this)
         disconnect()
         super.onDestroy()
+    }
+
+    /** Drops the Accessibility display level so the ball falls back to a normal overlay. */
+    private fun clearAccessibilityFloatBall() {
+        val mode = AppPrefs.floatBallDisplayMode(this)
+        if (mode == AppPrefs.FLOAT_BALL_DISPLAY_NORMAL) return
+        if (mode == AppPrefs.FLOAT_BALL_DISPLAY_ACCESSIBILITY) {
+            AppPrefs.setFloatBallDisplayMode(this, AppPrefs.FLOAT_BALL_DISPLAY_NORMAL)
+        }
+        if (FloatBallService.running) FloatBallService.refreshOverlayLevel(this)
     }
 
     private fun disconnect() {
@@ -5141,19 +5209,21 @@ class AccessibilityActionService : AccessibilityService() {
             ActionDispatcher.openAccessibilitySettings(context)
         }
 
+        /** Reads the real enabled state from AccessibilityManager, not a cached setting. */
         fun isEnabled(context: Context): Boolean {
-            val enabledServices = Settings.Secure.getString(
-                context.contentResolver,
-                Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
-            ) ?: return false
+            val manager = context.getSystemService(Context.ACCESSIBILITY_SERVICE)
+                as? AccessibilityManager ?: return false
             val expected = ComponentName(context, AccessibilityActionService::class.java)
-                .flattenToString()
-            val splitter = TextUtils.SimpleStringSplitter(':')
-            splitter.setString(enabledServices)
-            while (splitter.hasNext()) {
-                if (splitter.next().equals(expected, ignoreCase = true)) return true
+            val enabled = runCatching {
+                manager.getEnabledAccessibilityServiceList(
+                    AccessibilityServiceInfo.FEEDBACK_ALL_MASK
+                )
+            }.getOrNull().orEmpty()
+            return enabled.any { info ->
+                val serviceInfo = info.resolveInfo?.serviceInfo ?: return@any false
+                val name = serviceInfo.name ?: return@any false
+                ComponentName.createRelative(serviceInfo.packageName, name) == expected
             }
-            return false
         }
 
         /**

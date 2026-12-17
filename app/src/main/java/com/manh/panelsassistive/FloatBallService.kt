@@ -5187,13 +5187,17 @@ class FloatBallService : Service() {
 
 
 
-    private fun overlayWindowType(): Int =
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+    private fun overlayWindowType(): Int {
+        if (AppPrefs.floatBallUsesAccessibilityOverlay(this)) {
+            return WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY
+        }
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
         } else {
             @Suppress("DEPRECATION")
             WindowManager.LayoutParams.TYPE_PHONE
         }
+    }
 
     private inner class IdleEdgeBarView(context: Context) : View(context) {
         private val backgroundPaint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -5905,6 +5909,20 @@ class FloatBallService : Service() {
         fun stop(context: Context) {
             AppPrefs.setFloatBallEnabled(context, false)
             context.stopService(Intent(context, FloatBallService::class.java))
+        }
+
+        /** Rebuilds the ball when the Accessibility display level changes. */
+        fun refreshOverlayLevel(context: Context) {
+            if (!running) return
+            try {
+                context.startService(
+                    Intent(context, FloatBallService::class.java).apply {
+                        action = ACTION_UPDATE_FLOAT_BALL
+                    }
+                )
+            } catch (error: Exception) {
+                Log.w(TAG, "Unable to refresh float ball overlay level", error)
+            }
         }
 
         fun setRecordingControlsVisible(context: Context, visible: Boolean) {
