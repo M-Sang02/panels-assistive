@@ -65,6 +65,8 @@ import kotlin.math.roundToInt
 
 class FloatBallService : Service() {
     private lateinit var windowManager: WindowManager
+    /** WindowManager that actually owns the Float Ball window (may be the AccessibilityService's). */
+    private var floatBallWindowManager: WindowManager? = null
     private lateinit var widgetHost: AppWidgetHost
     private val handler = Handler(Looper.getMainLooper())
     private val environmentListener: () -> Unit = { handler.post { applyEnvironment() } }
@@ -572,10 +574,11 @@ class FloatBallService : Service() {
             elevation = dp(8).toFloat()
             setOnTouchListener(floatBallTouchListener)
         }
+        val hostManager = floatBallHostWindowManager()
         val params = WindowManager.LayoutParams(
             size,
             size,
-            overlayWindowType(),
+            floatBallWindowType(),
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
@@ -592,7 +595,8 @@ class FloatBallService : Service() {
         rememberSnappedSide(params.x, size)
         try {
             updateFloatBallBlurSurface(params)
-            windowManager.addView(view, params)
+            hostManager.addView(view, params)
+            floatBallWindowManager = hostManager
             floatBall = view
             floatBallParams = params
             floatBallAttached = true
@@ -834,7 +838,7 @@ class FloatBallService : Service() {
 
     private fun applyEnvironment() {
         if (!AppPrefs.floatBallEnabled(this)) return
-        if (floatBall != null && floatBallParams?.type != overlayWindowType()) {
+        if (floatBall != null && floatBallParams?.type != floatBallWindowType()) {
             removeFloatBall()
         }
         if (floatBallSuppressed() || floatBallHidden()) {
@@ -4730,7 +4734,7 @@ class FloatBallService : Service() {
         removeIdleBarView()
         floatBall?.takeIf { floatBallAttached }?.let { view ->
             try {
-                windowManager.removeView(view)
+                (floatBallWindowManager ?: windowManager).removeView(view)
             } catch (error: IllegalArgumentException) {
                 Log.w(TAG, "Floating shortcut was already removed", error)
             }
@@ -4738,6 +4742,7 @@ class FloatBallService : Service() {
         floatBall?.dispose()
         removeFloatBallBlurSurface()
         floatBallAttached = false
+        floatBallWindowManager = null
         floatBall = null
         floatBallParams = null
         idleRestingX = null
@@ -5005,7 +5010,7 @@ class FloatBallService : Service() {
         val barParams = idleBarParams ?: WindowManager.LayoutParams(
             barWidth,
             barHeight,
-            overlayWindowType(),
+            floatBallParams?.type ?: floatBallWindowType(),
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
@@ -5038,16 +5043,17 @@ class FloatBallService : Service() {
             }
         }
         bar.updateAppearance()
+        val hostManager = floatBallWindowManager ?: windowManager
         if (idleBarView == null) {
             bar.alpha = if (animateIn) 0f else AppPrefs.idleBarOpacity(this) / 100f
             try {
-                windowManager.addView(bar, barParams)
+                hostManager.addView(bar, barParams)
                 idleBarView = bar
                 idleBarParams = barParams
                 if (floatBallAttached) {
                     try {
                         removeFloatBallBlurSurface()
-                        windowManager.removeView(view)
+                        hostManager.removeView(view)
                     } catch (error: IllegalArgumentException) {
                         Log.w(TAG, "Floating shortcut was already removed for its idle edge bar", error)
                     } finally {
@@ -5068,7 +5074,7 @@ class FloatBallService : Service() {
         } else {
             idleBarParams = barParams
             try {
-                windowManager.updateViewLayout(bar, barParams)
+                hostManager.updateViewLayout(bar, barParams)
             } catch (error: IllegalArgumentException) {
                 Log.w(TAG, "Idle edge bar was already removed", error)
             }
@@ -5129,7 +5135,7 @@ class FloatBallService : Service() {
         val bar = idleBarView ?: return
         bar.animate().cancel()
         try {
-            windowManager.removeView(bar)
+            (floatBallWindowManager ?: windowManager).removeView(bar)
         } catch (error: IllegalArgumentException) {
             Log.w(TAG, "Idle edge bar was already removed", error)
         }
@@ -5138,19 +5144,21 @@ class FloatBallService : Service() {
     }
 
     private fun attachOrUpdateFloatBall(view: FloatBallIconView, params: WindowManager.LayoutParams) {
+        val hostManager = floatBallWindowManager ?: windowManager
         try {
             val blurCreated = updateFloatBallBlurSurface(params)
             if (floatBallAttached) {
                 if (blurCreated) {
-                    windowManager.removeView(view)
+                    hostManager.removeView(view)
                     floatBallAttached = false
-                    windowManager.addView(view, params)
+                    hostManager.addView(view, params)
                     floatBallAttached = true
                 } else {
-                    windowManager.updateViewLayout(view, params)
+                    hostManager.updateViewLayout(view, params)
                 }
             } else {
-                windowManager.addView(view, params)
+                hostManager.addView(view, params)
+                floatBallWindowManager = hostManager
                 floatBallAttached = true
             }
         } catch (error: WindowManager.BadTokenException) {
@@ -5166,15 +5174,16 @@ class FloatBallService : Service() {
         val view = floatBall ?: return
         val params = floatBallParams ?: return
         if (!floatBallAttached) return
+        val hostManager = floatBallWindowManager ?: windowManager
         try {
             val blurCreated = updateFloatBallBlurSurface(params)
             if (blurCreated) {
-                windowManager.removeView(view)
+                hostManager.removeView(view)
                 floatBallAttached = false
-                windowManager.addView(view, params)
+                hostManager.addView(view, params)
                 floatBallAttached = true
             } else {
-                windowManager.updateViewLayout(view, params)
+                hostManager.updateViewLayout(view, params)
             }
         } catch (error: IllegalArgumentException) {
             Log.w(TAG, "Floating shortcut disappeared while updating its idle position", error)
@@ -5187,17 +5196,39 @@ class FloatBallService : Service() {
 
 
 
-    private fun overlayWindowType(): Int {
-        if (AppPrefs.floatBallUsesAccessibilityOverlay(this)) {
-            return WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY
-        }
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+    /**
+     * Type for ordinary overlay windows (dialogs, panels, sheets). They are
+     * created with this service's own WindowManager, so they always use the
+     * normal overlay permission type.
+     */
+    private fun overlayWindowType(): Int =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
         } else {
             @Suppress("DEPRECATION")
             WindowManager.LayoutParams.TYPE_PHONE
         }
+
+    /**
+     * The AccessibilityService's own WindowManager while the Accessibility
+     * display level is active. TYPE_ACCESSIBILITY_OVERLAY needs the token of
+     * that instance; this service's WindowManager throws BadTokenException.
+     */
+    private fun accessibilityOverlayWindowManager(): WindowManager? {
+        if (!AppPrefs.floatBallUsesAccessibilityOverlay(this)) return null
+        return AccessibilityActionService.overlayWindowManager()
     }
+
+    /** Window type for the Float Ball and its idle edge bar. */
+    private fun floatBallWindowType(): Int =
+        if (accessibilityOverlayWindowManager() != null) {
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY
+        } else {
+            overlayWindowType()
+        }
+
+    private fun floatBallHostWindowManager(): WindowManager =
+        accessibilityOverlayWindowManager() ?: windowManager
 
     private inner class IdleEdgeBarView(context: Context) : View(context) {
         private val backgroundPaint = Paint(Paint.ANTI_ALIAS_FLAG)

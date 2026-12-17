@@ -5210,6 +5210,18 @@ class AccessibilityActionService : AccessibilityService() {
 
         fun isConnected(): Boolean = activeService != null
 
+        /**
+         * WindowManager of the connected AccessibilityService. Only this
+         * instance carries the window token that TYPE_ACCESSIBILITY_OVERLAY
+         * needs; a foreground service's own WindowManager has no such token.
+         */
+        fun overlayWindowManager(): WindowManager? =
+            activeService?.let { service ->
+                runCatching {
+                    service.getSystemService(Context.WINDOW_SERVICE) as? WindowManager
+                }.getOrNull()
+            }
+
         fun disableIfConnected(
             context: Context,
             showPausedToast: Boolean = false
