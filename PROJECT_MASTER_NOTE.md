@@ -1,4 +1,47 @@
-# Panels Assistive v0.2.8
+# Panels Assistive v0.3.0
+
+## 2026-12-17 — v0.3.0: chạm ngoài bảng theo từng bảng, bóng nổi, menu vòng cung và danh sách ảnh/GIF
+
+### Yêu cầu
+- Tách riêng cách xử lý khi chạm ngoài cho từng loại bảng (bảng tiện ích, bảng mở rộng, menu vòng cung) và bật/tắt riêng cho mỗi bảng.
+- Ba chế độ chạm ngoài: thao tác ngay (mặc định), đóng bảng trước, hoặc chỉ đóng bằng nút O/X trên bóng nổi.
+- Đổi màu/viền/mờ của bóng nổi không được làm mất ảnh/GIF người dùng đã chọn; danh sách ảnh/GIF không bị tự xoá khi thêm ảnh mới.
+- Menu vòng cung không bị co cụm khi bóng nổi ở sát mép trên/dưới; nhấn giữ mở cửa sổ nổi thống nhất giữa menu vòng cung và bảng mở rộng.
+- Nút chọn màu mở rộng vùng bấm ra cả dòng.
+- Ẩn công tắc cửa sổ tự do cho lối tắt vì ROM thực tế không hỗ trợ.
+- Nâng phiên bản ứng dụng lên 0.3.0 (versionCode 30).
+
+### Thay đổi trong mã
+- `FloatBallService.kt`:
+  - Thay đổi màu/viền/mờ của bóng nổi chỉ gọi `updateAppearance`; chỉ nạp lại URI ảnh/GIF khi nguồn ảnh thực sự đổi, nên giữ nguyên ảnh thay thế khi bật mờ khu vực nút.
+  - Mỗi loại bảng lấy chế độ chạm ngoài và công tắc bật riêng. Ở chế độ “Đóng bảng trước”, bỏ `FLAG_NOT_FOCUSABLE` để cửa sổ bảng thực sự chặn sự kiện bên ngoài; “Thao tác ngay” giữ nguyên cờ touch-modal ban đầu của từng bảng.
+  - Khi tạo cửa sổ mờ làm `WindowManager` tháo/gắn lại View bóng nổi, `onDetachedFromWindow()` không recycle bitmap ngay; bitmap chỉ được giải phóng khi service bỏ View thật sự và GIF/slideshow được khởi động lại khi gắn lại.
+  - `computeRadialLayout`: tính `radiusScale` theo toàn bộ chiều cao khả dụng của màn hình nên khi kéo bóng nổi sát đáy hoặc sát đỉnh, các nút menu vòng cung không còn bị thu/co cụm vào tâm. Tăng phạm vi di chuyển (lề trên/dưới/cạnh còn `8dp`, lề cửa sổ `4dp`) và tự xoay/dịch cung nút vào khoảng trống phía trên/dưới khi bóng tiến sát mép màn hình.
+  - Đồng bộ nhấn giữ mở cửa sổ nổi giữa menu vòng cung và bảng mở rộng qua `launchLongPressPanelItem`: hỗ trợ app thêm từ tab Ứng dụng (kể cả tuỳ chọn tạm dừng trợ năng trước khi mở app), truyền `launchTriggerPoint()`, mở cửa sổ nổi trước khi đóng menu sau 180ms, báo thông báo tương ứng khi tắt Cửa sổ tự do hoặc khi nhấn giữ mục Lối tắt. Bỏ `OPEN_SELECTED_SHORTCUT` khỏi `opensOverlay` để khôi phục bóng nổi đúng sau khi chạm lối tắt.
+- `FloatBallSettingsActivity.kt`: đổi ảnh, GIF, đặt lại ảnh và cắt ảnh gửi hành động làm mới icon riêng; `addColorPickerRow` mở rộng vùng chạm ra cả dòng thay vì chỉ ô màu nhỏ.
+- `AdvancedSettingsActivity.kt`: mục “Khi chạm ngoài bảng” mở trang cài riêng; mỗi bảng có công tắc và ba chế độ: thao tác ngay (mặc định), đóng bảng trước, hoặc đóng bằng nút O/X.
+- `AssistiveCore.kt`: lưu chế độ theo từng bảng tiện ích, bảng mở rộng và menu vòng cung (`outside_panel_action`, `outside_panel_*`, `outside_*_action`); công tắc từng bảng mặc định bật.
+- `AssistiveCore.kt`, `FloatBallSettingsActivity.kt`, `MainActivity.kt`: `FloatBallIconFiles` bỏ `prune()` tự xoá ảnh/GIF cũ ngay khi nhập file mới; thêm `isAvailable` để lọc bỏ các URI nội bộ đã mất file từ lỗi cũ, và chỉ `pruneUnused` khi danh sách `floatBallStaticUris` / `floatBallGifUris` thực sự thay đổi (xoá/đặt lại). `FloatBallIconImport.apply` và màn hình cài đặt bóng nổi luôn thêm mới (`append = true`) cho cả tab Ảnh và tab GIF, đặt icon vừa thêm lên đầu để dùng ngay trong khi giữ nguyên toàn bộ icon cũ cho tới khi người dùng bấm xoá. `ActionDispatcher` thêm `trigger` và `forceFreeform` cho luồng mở app đã chọn từ menu vòng cung.
+- `GlassUi.kt`, `FloatBallSettingsActivity.kt`, `ThemeSettingsActivity.kt`: `GlassUi.paletteRow` và `paletteButton` đưa nút chọn màu ra chính giữa dòng, dùng nền trường kính (`fieldBackground`) và mở rộng vùng bấm ra toàn bộ 1 dòng; lưu trạng thái màu/độ mờ hiện tại cho các lần mở tiếp theo.
+- `FreeformSettingsActivity.kt`, `GestureSettingsActivity.kt`, `AdvancedSettingsActivity.kt`, `FloatingApps.kt`: Android `LauncherApps.startShortcut` / trampoline lối tắt không hỗ trợ mở cửa sổ tự do trên ROM thực tế nên ẩn các công tắc cửa sổ tự do áp dụng riêng cho lối tắt (`openShortcut` / `openPanelShortcut` trả về `false`), đồng thời cập nhật mô tả phạm vi áp dụng (bảng tiện ích, bảng mở rộng, menu vòng cung và app thao tác).
+- `app/build.gradle.kts`: `versionCode = 30`, `versionName = "0.3.0"`.
+
+### Tệp thay đổi
+- `app/src/main/java/com/manh/panelsassistive/FloatBallService.kt`
+- `app/src/main/java/com/manh/panelsassistive/AssistiveCore.kt`
+- `app/src/main/java/com/manh/panelsassistive/FloatBallSettingsActivity.kt`
+- `app/src/main/java/com/manh/panelsassistive/MainActivity.kt`
+- `app/src/main/java/com/manh/panelsassistive/AdvancedSettingsActivity.kt`
+- `app/src/main/java/com/manh/panelsassistive/GlassUi.kt`
+- `app/src/main/java/com/manh/panelsassistive/ThemeSettingsActivity.kt`
+- `app/src/main/java/com/manh/panelsassistive/FreeformSettingsActivity.kt`
+- `app/src/main/java/com/manh/panelsassistive/GestureSettingsActivity.kt`
+- `app/src/main/java/com/manh/panelsassistive/FloatingApps.kt`
+- `app/build.gradle.kts`
+
+### Kiểm chứng
+- Soát tĩnh: cân bằng ngoặc `{}`/`()`, kiểm tra toàn bộ caller của `ActionDispatcher.dispatch` và `FloatingApps`, parse toàn bộ file XML hợp lệ; máy không có JDK/Android SDK nên cần chạy GitHub Actions “Android build”.
+- Trên máy: bật mờ khu vực nút và kiểm tra ảnh thay thế còn nguyên; thử ba chế độ chạm ngoài trên cả ba loại bảng (bảng tiện ích, bảng mở rộng, menu vòng cung); kéo bóng nổi sát mép trên/dưới xem menu vòng cung không còn co cụm; nhấn giữ một mục trong menu vòng cung và bảng mở rộng để mở cửa sổ nổi; thêm nhiều ảnh/GIF mới và xác nhận ảnh cũ vẫn còn trong danh sách; chạm cả dòng để mở bảng chọn màu; kiểm tra không còn công tắc cửa sổ tự do riêng cho lối tắt.
 
 ## 2026-12-15 — Float Ball local blur and fill opacity
 
@@ -727,27 +770,3 @@
 ### Kiểm chứng
 - Toàn bộ XML parse hợp lệ; Kotlin chỉ soát tĩnh (không có JDK/SDK trên máy) — chạy GitHub Actions “Android build”.
 - Trên máy: ghim cả hai widget nhạc rồi phát một bài có ảnh bìa màu — thẻ mới phải mờ nền theo bìa, chữ trắng rõ, nút giữa đổi play/pause; thử tiêu đề dài (cắt “…”, không tràn), trạng thái chưa phát (kính mờ + gợi ý), chạm thân thẻ mở đúng app, gán app riêng cho từng widget và “Phát nhạc ngay”; kiểm tra hai thẻ cùng cập nhật khi bấm prev/next.
-
-## Ghi chú tiếp theo — bóng nổi và thao tác chạm ngoài bảng
-- `FloatBallService.kt`: thay đổi màu/viền/mờ của bóng nổi chỉ gọi `updateAppearance`; chỉ nạp lại URI ảnh/GIF khi nguồn ảnh thực sự đổi. Điều này giữ ảnh thay thế khi bật mờ khu vực nút. Mỗi loại bảng lấy chế độ chạm ngoài và công tắc bật riêng.
-- `FloatBallSettingsActivity.kt`: đổi ảnh, GIF, đặt lại ảnh và cắt ảnh gửi hành động làm mới icon riêng.
-- `AdvancedSettingsActivity.kt`: mục “Khi chạm ngoài bảng” mở trang cài riêng; mỗi bảng có công tắc và ba chế độ: thao tác ngay (mặc định), đóng bảng trước, hoặc đóng bằng nút O/X.
-- `AssistiveCore.kt`: lưu chế độ theo từng bảng tiện ích, bảng mở rộng và menu vòng cung; công tắc từng bảng mặc định bật.
-- Chưa chạy build Android; cần xác nhận trên máy sau khi build: ảnh thay thế còn nguyên khi bật mờ, và thử cả ba chế độ trên ba loại bảng.
-- Cập nhật tiếp: nút nền/viền/mờ gửi lệnh làm mới phần hiển thị riêng, không đi qua luồng bố trí/nạp ảnh. Chế độ “Thao tác ngay” giữ nguyên cờ touch-modal ban đầu của từng bảng. “Đóng bảng trước” giữ cửa sổ chặn chạm ngoài để lần chạm đầu chỉ đóng bảng, không chuyển xuống ứng dụng bên dưới.
-- Sửa bổ sung theo phản hồi thiết bị: việc tạo cửa sổ mờ làm WindowManager tháo/gắn lại View bóng nổi; `onDetachedFromWindow()` trước đây recycle bitmap khiến ảnh custom rơi về icon gốc. Giữ bitmap trong lần tháo tạm, chỉ giải phóng khi service bỏ View thật sự, và khởi động lại GIF/slideshow khi gắn lại. Ở chế độ “Đóng bảng trước”, bỏ `FLAG_NOT_FOCUSABLE` (cờ này ngầm tạo non-modal) để cửa sổ bảng thực sự chặn sự kiện ngoài.
-
-## Ghi chú tiếp theo — menu vòng cung, danh sách ảnh/GIF bóng nổi, dòng chọn màu và cửa sổ nổi
-- `FloatBallService.kt`:
-  - `computeRadialLayout`: tính `radiusScale` theo toàn bộ chiều cao khả dụng của màn hình thay vì `minOf(centerY - minCenterY, maxCenterY - centerY)` nên khi kéo bóng nổi sát đáy hoặc sát đỉnh, các nút menu vòng cung không còn bị thu/co cụm vào tâm. Tăng phạm vi di chuyển (thu gọn lề trên/dưới/cạnh còn `8dp`, lề cửa sổ `4dp`) và tự xoay/dịch cung nút vào khoảng trống phía trên/dưới khi bóng tiến sát mép màn hình.
-  - Đồng bộ nhấn giữ mở cửa sổ nổi giữa menu vòng cung và bảng mở rộng qua `launchLongPressPanelItem`: hỗ trợ app thêm từ tab Ứng dụng (kể cả tuỳ chọn tạm dừng trợ năng trước khi mở app), truyền `launchTriggerPoint()`, mở cửa sổ nổi trước khi đóng menu sau 180ms, báo thông báo tương ứng khi tắt Cửa sổ tự do hoặc khi nhấn giữ mục Lối tắt. Bỏ `OPEN_SELECTED_SHORTCUT` khỏi `opensOverlay` để khôi phục bóng nổi đúng sau khi chạm lối tắt.
-- `AssistiveCore.kt`, `FloatBallSettingsActivity.kt`, `MainActivity.kt`:
-  - `FloatBallIconFiles`: bỏ `prune()` tự xoá ảnh/GIF cũ ngay khi nhập file mới; thêm `isAvailable` để lọc bỏ các URI nội bộ đã mất file từ lỗi cũ, và chỉ `pruneUnused` khi danh sách `floatBallStaticUris` / `floatBallGifUris` thực sự thay đổi (xoá/đặt lại).
-  - `FloatBallIconImport.apply` & `FloatBallSettingsActivity`: luôn thêm mới (`append = true`) cho cả tab Ảnh và tab GIF, đặt icon vừa thêm lên đầu để dùng ngay trong khi giữ nguyên toàn bộ icon cũ cho tới khi người dùng bấm xoá.
-  - `ActionDispatcher`: thêm `trigger` và `forceFreeform` cho luồng mở app đã chọn từ menu vòng cung.
-- `GlassUi.kt`, `FloatBallSettingsActivity.kt`, `ThemeSettingsActivity.kt`:
-  - `GlassUi.paletteRow` & `paletteButton`: đưa nút chọn màu ra chính giữa dòng, dùng nền trường kính (`fieldBackground`) và mở rộng vùng bấm ra toàn bộ 1 dòng; lưu trạng thái màu/độ mờ hiện tại cho các lần mở tiếp theo.
-  - `FloatBallSettingsActivity.addColorPickerRow`: mở rộng vùng chạm ra cả dòng thay vì chỉ ô màu nhỏ.
-- `FreeformSettingsActivity.kt`, `GestureSettingsActivity.kt`, `AdvancedSettingsActivity.kt`, `FloatingApps.kt`:
-  - Android `LauncherApps.startShortcut` / trampoline lối tắt không hỗ trợ mở cửa sổ tự do trên ROM thực tế nên đã ẩn các công tắc bật/tắt cửa sổ tự do áp dụng riêng cho lối tắt (`openShortcut` / `openPanelShortcut` trả về `false`), đồng thời cập nhật mô tả phạm vi áp dụng (bảng tiện ích, bảng mở rộng, menu vòng cung và app thao tác).
-- Kiểm chứng: soát tĩnh (cân bằng ngoặc `{}`/`()`, kiểm tra toàn bộ caller của `ActionDispatcher.dispatch` và `FloatingApps`, parse toàn bộ file XML hợp lệ); máy không có JDK/Android SDK nên cần chạy GitHub Actions “Android build” và kiểm tra trực tiếp trên thiết bị.
