@@ -3040,7 +3040,12 @@ object AppPrefs {
             .putString(KEY_FLOAT_BALL_ICON_URI, normalized.firstOrNull())
             .putBoolean(KEY_FLOAT_BALL_USE_DEFAULT, normalized.isEmpty())
             .apply()
-        FloatBallIconFiles.pruneUnused(context, normalized, floatBallGifUris(context))
+        FloatBallIconFiles.pruneUnused(
+            context,
+            normalized,
+            floatBallGifUris(context),
+            floatBallSlideshowUris(context)
+        )
     }
 
     fun floatBallGifUris(context: Context): List<String> {
@@ -3072,7 +3077,12 @@ object AppPrefs {
             .putString(KEY_FLOAT_BALL_ICON_MODE, if (normalized.isEmpty()) "static" else "gif")
             .putBoolean(KEY_FLOAT_BALL_USE_DEFAULT, normalized.isEmpty())
             .apply()
-        FloatBallIconFiles.pruneUnused(context, floatBallStaticUris(context), normalized)
+        FloatBallIconFiles.pruneUnused(
+            context,
+            floatBallStaticUris(context),
+            normalized,
+            floatBallSlideshowUris(context)
+        )
     }
 
     fun setFloatBallGifUri(context: Context, uri: String?) {
@@ -3183,9 +3193,13 @@ object AppPrefs {
             .apply()
     }
 
-    /** Images chosen for the slideshow; null means "not configured, use every static image". */
-    fun floatBallSlideshowUris(context: Context): List<String>? {
-        val saved = store(context).getString(KEY_FLOAT_BALL_SLIDESHOW_URIS, null) ?: return null
+    /**
+     * Images chosen for the slideshow. This list is separate from the ball
+     * icons: adding or removing slideshow images never changes the icon menu.
+     */
+    fun floatBallSlideshowUris(context: Context): List<String> {
+        val saved = store(context).getString(KEY_FLOAT_BALL_SLIDESHOW_URIS, null)
+            ?: return emptyList()
         return try {
             JSONArray(saved).let { array ->
                 (0 until array.length()).mapNotNull { index ->
@@ -3200,10 +3214,17 @@ object AppPrefs {
     }
 
     fun setFloatBallSlideshowUris(context: Context, uris: List<String>) {
-        val array = JSONArray().apply { uris.distinct().forEach(::put) }
+        val normalized = uris.distinct()
+        val array = JSONArray().apply { normalized.forEach(::put) }
         store(context).edit()
             .putString(KEY_FLOAT_BALL_SLIDESHOW_URIS, array.toString())
             .apply()
+        FloatBallIconFiles.pruneUnused(
+            context,
+            floatBallStaticUris(context),
+            floatBallGifUris(context),
+            floatBallSlideshowUris(context)
+        )
     }
 
     fun floatBallSlideshowPauseWhenScreenOff(context: Context) =
@@ -4918,9 +4939,14 @@ object FloatBallIconFiles {
         return true
     }
 
-    fun pruneUnused(context: Context, staticUris: List<String>, gifUris: List<String>) {
+    fun pruneUnused(
+        context: Context,
+        staticUris: List<String>,
+        gifUris: List<String>,
+        slideshowUris: List<String> = emptyList()
+    ) {
         val dir = directory(context)
-        val keepNames = (staticUris + gifUris)
+        val keepNames = (staticUris + gifUris + slideshowUris)
             .mapNotNull { runCatching { Uri.parse(it).lastPathSegment }.getOrNull() }
             .toSet()
         dir.listFiles()?.forEach { file ->

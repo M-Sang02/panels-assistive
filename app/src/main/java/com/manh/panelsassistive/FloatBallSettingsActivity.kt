@@ -128,9 +128,13 @@ class FloatBallSettingsActivity : Activity() {
                 setOnClickListener { showIconManager(mode) }
             }, LinearLayout.LayoutParams(0, dp(58), 1f).apply { marginStart = dp(6) })
         }, rowParams(top = 4))
+        addView(GlassUi.actionButton(
+            this@FloatBallSettingsActivity,
+            getString(R.string.float_ball_slideshow_button)
+        ) { showSlideshowDialog() }, rowParams(top = 8))
     }
 
-    private fun showIconManager(mode: AppPrefs.FloatBallIconMode, openSlideshow: Boolean = false) {
+    private fun showIconManager(mode: AppPrefs.FloatBallIconMode) {
         var editing = false
         val isGif = mode == AppPrefs.FloatBallIconMode.GIF
         val sheet = GlassDialogs.sheet(
@@ -163,14 +167,6 @@ class FloatBallSettingsActivity : Activity() {
                 addView(cardTitle("Chạy GIF"))
                 addView(gifAnimationControls())
             }, rowParams())
-        } else if (!isGif) {
-            sheet.content.addView(GlassUi.actionButton(
-                this,
-                getString(R.string.float_ball_slideshow_button)
-            ) {
-                sheet.dismiss()
-                showSlideshowDialog()
-            }, rowParams())
         }
         if (customIconCount(mode) > 0) {
             sheet.content.addView(GlassUi.actionButton(this, getString(R.string.crop_float_ball_icon)) {
@@ -181,7 +177,6 @@ class FloatBallSettingsActivity : Activity() {
         }
         renderIconGrid(body, mode, editing, sheet)
         sheet.show()
-        if (openSlideshow) showSlideshowDialog()
     }
 
     private fun renderIconGrid(
@@ -428,10 +423,6 @@ class FloatBallSettingsActivity : Activity() {
             if (wasDefault) true
             else previousMode == AppPrefs.FloatBallIconMode.STATIC && uris.isEmpty()
         )
-        AppPrefs.floatBallSlideshowUris(this)?.let { selected ->
-            val kept = selected.filter { it in uris }
-            if (kept != selected) AppPrefs.setFloatBallSlideshowUris(this, kept)
-        }
     }
 
     private fun saveManagedGifList(uris: List<String>) {
@@ -1175,50 +1166,53 @@ class FloatBallSettingsActivity : Activity() {
         minutesField.onFocusChangeListener = focusCommit
         secondsField.onFocusChangeListener = focusCommit
 
-        val staticUris = AppPrefs.floatBallStaticUris(this)
-        val selected = (AppPrefs.floatBallSlideshowUris(this) ?: staticUris).toMutableSet()
-        content.addView(label(
-            getString(R.string.float_ball_slideshow_images, staticUris.size),
+        val imagesHeader = label(
+            getString(R.string.float_ball_slideshow_images, 0),
             13,
             GlassUi.TEXT_SECONDARY,
             true
-        ).apply { setPadding(0, dp(12), 0, dp(4)) })
-        if (staticUris.isEmpty()) {
-            addHint(content, getString(R.string.float_ball_slideshow_no_images))
-        } else {
-            val imageList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-            staticUris.forEachIndexed { index, uri ->
-                imageList.addView(slideshowImageRow(index, uri, uri in selected) { checked ->
-                    if (checked) selected.add(uri) else selected.remove(uri)
-                    AppPrefs.setFloatBallSlideshowUris(
-                        this,
-                        staticUris.filter { it in selected }
-                    )
-                    refreshFloatBallIcon()
-                })
-            }
-            val listHeight = minOf(
-                dp(212),
-                staticUris.size * dp(58) + dp(8)
-            )
-            content.addView(ScrollView(this).apply {
-                isVerticalScrollBarEnabled = false
-                addView(imageList)
-            }, LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                listHeight
-            ))
+        ).apply { setPadding(0, dp(12), 0, dp(4)) }
+        content.addView(imagesHeader)
+        val imageList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val imageScroll = ScrollView(this).apply {
+            isVerticalScrollBarEnabled = false
+            addView(imageList)
         }
+        val imageScrollParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        )
+        content.addView(imageScroll, imageScrollParams)
+        fun renderSlideshowImages() {
+            val current = AppPrefs.floatBallSlideshowUris(this)
+            imagesHeader.text = getString(R.string.float_ball_slideshow_images, current.size)
+            imageList.removeAllViews()
+            if (current.isEmpty()) {
+                addHint(imageList, getString(R.string.float_ball_slideshow_no_images))
+                imageScrollParams.height = LinearLayout.LayoutParams.WRAP_CONTENT
+            } else {
+                current.forEachIndexed { index, uri ->
+                    imageList.addView(slideshowImageRow(index, uri) {
+                        AppPrefs.setFloatBallSlideshowUris(
+                            this,
+                            AppPrefs.floatBallSlideshowUris(this).filter { it != uri }
+                        )
+                        refreshFloatBallIcon()
+                        renderSlideshowImages()
+                    })
+                }
+                imageScrollParams.height = minOf(dp(212), current.size * dp(58) + dp(8))
+            }
+            imageScroll.layoutParams = imageScrollParams
+        }
+        renderSlideshowImages()
 
         content.addView(GlassUi.actionButton(
             this,
             getString(R.string.float_ball_slideshow_add_images)
         ) {
             sheet.dismiss()
-            if (!ImagePicker.start(this, REQUEST_SLIDESHOW_PICK, multiple = true)) {
-                Toast.makeText(this, R.string.image_picker_unavailable, Toast.LENGTH_LONG).show()
-                showSlideshowDialog()
-            }
+            showSlideshowAddChooser()
         })
         content.addView(GlassUi.switch(
             this,
@@ -1237,11 +1231,95 @@ class FloatBallSettingsActivity : Activity() {
         sheet.show()
     }
 
+    private fun showSlideshowAddChooser() {
+        val sheet = GlassDialogs.sheet(
+            this,
+            getString(R.string.float_ball_slideshow_add_title),
+            null,
+            "Đóng"
+        )
+        sheet.content.addView(GlassUi.actionButton(
+            this,
+            getString(R.string.float_ball_slideshow_add_from_icon)
+        ) {
+            sheet.dismiss()
+            showSlideshowBallIconPicker()
+        })
+        sheet.content.addView(GlassUi.actionButton(
+            this,
+            getString(R.string.float_ball_slideshow_add_from_gallery)
+        ) {
+            sheet.dismiss()
+            if (!ImagePicker.start(this, REQUEST_SLIDESHOW_PICK, multiple = true)) {
+                Toast.makeText(this, R.string.image_picker_unavailable, Toast.LENGTH_LONG).show()
+                showSlideshowDialog()
+            }
+        })
+        sheet.show()
+    }
+
+    private fun showSlideshowBallIconPicker() {
+        val sheet = GlassDialogs.sheet(
+            this,
+            getString(R.string.float_ball_slideshow_ball_icons_title),
+            getString(R.string.float_ball_slideshow_ball_icons_hint),
+            "Đóng"
+        )
+        val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val icons = AppPrefs.floatBallStaticUris(this)
+        if (icons.isEmpty()) {
+            addHint(body, getString(R.string.float_ball_slideshow_no_ball_icons))
+        } else {
+            val current = AppPrefs.floatBallSlideshowUris(this)
+            val cells = icons.mapIndexed { index, uri ->
+                iconGridCell(uri, "Ảnh ${index + 1}", uri in current, editing = false) {
+                    if (uri in AppPrefs.floatBallSlideshowUris(this)) {
+                        Toast.makeText(
+                            this,
+                            R.string.float_ball_slideshow_already_added,
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    } else {
+                        AppPrefs.setFloatBallSlideshowUris(
+                            this,
+                            AppPrefs.floatBallSlideshowUris(this) + uri
+                        )
+                        refreshFloatBallIcon()
+                        sheet.dismiss()
+                        showSlideshowDialog()
+                    }
+                }
+            }
+            cells.chunked(3).forEach { rowCells ->
+                val row = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER
+                }
+                rowCells.forEach { cell ->
+                    row.addView(cell, LinearLayout.LayoutParams(0, dp(104), 1f).apply {
+                        setMargins(dp(3), dp(3), dp(3), dp(3))
+                    })
+                }
+                repeat(3 - rowCells.size) {
+                    row.addView(View(this), LinearLayout.LayoutParams(0, dp(104), 1f))
+                }
+                body.addView(row)
+            }
+        }
+        sheet.content.addView(ScrollView(this).apply {
+            isVerticalScrollBarEnabled = false
+            addView(body)
+        }, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            (resources.displayMetrics.heightPixels * 0.48f).toInt().coerceAtLeast(dp(240))
+        ))
+        sheet.show()
+    }
+
     private fun slideshowImageRow(
         index: Int,
         uri: String,
-        checked: Boolean,
-        onChecked: (Boolean) -> Unit
+        onRemove: () -> Unit
     ): LinearLayout = LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
@@ -1258,9 +1336,9 @@ class FloatBallSettingsActivity : Activity() {
         addView(label("Ảnh ${index + 1}", 13, GlassUi.TEXT_PRIMARY).apply {
             setPadding(dp(10), 0, dp(6), 0)
         }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        addView(GlassUi.switch(this@FloatBallSettingsActivity, checked) { enabled ->
-            onChecked(enabled)
-        })
+        addView(managerIconButton("x", getString(R.string.float_ball_slideshow_remove_image)) {
+            onRemove()
+        }, LinearLayout.LayoutParams(dp(34), dp(34)))
     }
 
     private fun intervalField(value: String, hintText: String): EditText =
@@ -1331,7 +1409,7 @@ class FloatBallSettingsActivity : Activity() {
         }
         if (requestCode == REQUEST_SLIDESHOW_PICK) {
             if (resultCode == RESULT_OK) importSlideshowPicked(data)
-            showIconManager(AppPrefs.FloatBallIconMode.STATIC, openSlideshow = true)
+            showSlideshowDialog()
             return
         }
         val managedPicker = requestCode == REQUEST_MANAGER_STATIC || requestCode == REQUEST_MANAGER_GIF
@@ -1348,7 +1426,7 @@ class FloatBallSettingsActivity : Activity() {
         if (managedPicker) showIconManager(mode)
     }
 
-    /** Adds gallery picks to the icon list and to the slideshow selection. */
+    /** Adds gallery picks to the slideshow only; the ball icon list stays unchanged. */
     private fun importSlideshowPicked(data: Intent?) {
         val picked = buildList {
             data?.data?.let(::add)
@@ -1372,11 +1450,8 @@ class FloatBallSettingsActivity : Activity() {
         // Copying into app storage is an upgrade; the picker URI still works
         // for this session, so never drop the pick if copying fails.
         val imported = saved.ifEmpty { picked.map(Uri::toString) }
-        val existingStatic = AppPrefs.floatBallStaticUris(this)
-        val existingSelection = AppPrefs.floatBallSlideshowUris(this) ?: existingStatic
-        AppPrefs.setFloatBallStaticUris(this, (existingStatic + imported).distinct())
-        AppPrefs.setFloatBallSlideshowUris(this, (existingSelection + imported).distinct())
-        AppPrefs.setFloatBallIconMode(this, AppPrefs.FloatBallIconMode.STATIC)
+        val existing = AppPrefs.floatBallSlideshowUris(this)
+        AppPrefs.setFloatBallSlideshowUris(this, (existing + imported).distinct())
         refreshFloatBallIcon()
         render()
     }

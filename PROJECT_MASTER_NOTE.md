@@ -43,6 +43,48 @@
 - Soát tĩnh: cân bằng ngoặc `{}`/`()`, kiểm tra toàn bộ caller của `ActionDispatcher.dispatch` và `FloatingApps`, parse toàn bộ file XML hợp lệ; máy không có JDK/Android SDK nên cần chạy GitHub Actions “Android build”.
 - Trên máy: bật mờ khu vực nút và kiểm tra ảnh thay thế còn nguyên; thử ba chế độ chạm ngoài trên cả ba loại bảng (bảng tiện ích, bảng mở rộng, menu vòng cung); kéo bóng nổi sát mép trên/dưới xem menu vòng cung không còn co cụm; nhấn giữ một mục trong menu vòng cung và bảng mở rộng để mở cửa sổ nổi; thêm nhiều ảnh/GIF mới và xác nhận ảnh cũ vẫn còn trong danh sách; chạm cả dòng để mở bảng chọn màu; kiểm tra không còn công tắc cửa sổ tự do riêng cho lối tắt.
 
+## 2026-12-17 — Kéo thả đổi thứ tự biểu tượng và bảng Trình chiếu ảnh
+
+### Yêu cầu
+- Chỗ chọn biểu tượng ảnh/GIF: bỏ nút "Di chuyển" (mở bảng ↑/↓), thay bằng nhấn giữ rồi kéo để đổi thứ tự giống danh sách menu vòng cung.
+- Mục trình chiếu ảnh: bên ngoài chỉ còn nút "Trình chiếu ảnh"; nhấn vào mới mở bảng trình chiếu.
+- Trong bảng trình chiếu: công tắc bật/tắt ở trên cùng; thời gian chuyển ảnh thay thanh trượt bằng hai ô nhập `[phút]` và `[giây]` (ví dụ 0 phút 0.5 giây); chọn ảnh đang có bằng công tắc từng ảnh hoặc thêm ảnh mới từ thư viện.
+- Tốc độ chuyển ảnh từ 0.1 giây đến tối đa 60 phút.
+
+### Thay đổi trong mã
+- `FloatBallSettingsActivity.kt`:
+  - `renderIconGrid`: mỗi ô biểu tượng ở chế độ sửa (bút chì) có nhãn kéo ở góc trên trái, nhấn giữ để bắt đầu kéo và thả lên ô khác để đổi thứ tự (`startIconItemDrag`, `onDragListener` giống `GestureSettingsActivity` của menu vòng cung). Bỏ `showIconMoveControls` (nút ↑/↓).
+  - Khi bật chế độ sửa có dòng gợi ý "Nhấn giữ biểu tượng rồi kéo đến vị trí mới."
+  - Bỏ việc tự tắt trình chiếu khi chọn hoặc thêm ảnh mới (trước đây chọn ảnh không ở đầu danh sách hoặc thêm ảnh là trình chiếu bị tắt).
+  - Thay `slideshowControls()` bằng `showSlideshowDialog()`: bảng kính gồm công tắc bật/tắt, hai ô nhập phút/giây, danh sách ảnh hiện có với công tắc chọn từng ảnh, nút "Thêm ảnh từ thư viện", công tắc tạm dừng khi tắt màn hình và nút "Đóng".
+  - Thời gian hợp lệ 100 ms đến 3.600.000 ms; nhập số lẻ bằng dấu chấm hoặc phẩy; khi rời ô hoặc đóng bảng sẽ chuẩn hoá lại giá trị trong khoảng cho phép.
+  - Ảnh thêm từ thư viện trong bảng trình chiếu được nhập vào kho ứng dụng, thêm vào danh sách biểu tượng ảnh và tự chọn vào trình chiếu; quay lại bảng trình chiếu sau khi chọn ảnh.
+  - Các công tắc/thời gian của trình chiếu và GIF gọi `refreshFloatBallIcon()` để bóng nổi tải lại nguồn ảnh ngay (trước đây gọi `updateFloatBall()` chỉ định vị lại bóng, không áp dụng thay đổi phát/dừng).
+  - Khi xoá ảnh, danh sách ảnh trình chiếu được lọc theo danh sách còn lại.
+- `AssistiveCore.kt`:
+  - Lưu thời gian chuyển ảnh theo mili giây (`float_ball_slideshow_interval_ms`), đọc tương thích giá trị giây cũ (`float_ball_slideshow_interval`); hằng số `FLOAT_BALL_SLIDESHOW_MIN_MS = 100`, `FLOAT_BALL_SLIDESHOW_MAX_MS = 3_600_000`.
+  - Thêm `floatBallSlideshowUris` / `setFloatBallSlideshowUris` (`float_ball_slideshow_uris`): danh sách ảnh người dùng chọn cho trình chiếu; chưa cấu hình thì dùng toàn bộ ảnh tĩnh như trước.
+  - `clearFloatBallIcon` xoá thêm danh sách ảnh trình chiếu; `FloatBallIconImport` không tắt trình chiếu khi thêm ảnh.
+- `FloatBallService.kt`:
+  - Bộ đếm chuyển ảnh dùng `AppPrefs.floatBallSlideshowIntervalMs(context)`.
+  - Khi trình chiếu bật, bóng nổi dùng danh sách ảnh đã chọn (`floatBallSlideshowUris`), rỗng thì quay về toàn bộ ảnh tĩnh.
+- `values/strings.xml`, `values-vi/strings.xml`: thêm chữ cho bảng trình chiếu, gợi ý kéo thả và nhãn điều khiển kéo.
+
+### Kiểm chứng
+- Chỉ soát mã tĩnh: kiểm tra tên `R.string` có trong cả hai file ngôn ngữ, cân bằng ngoặc, parse XML hợp lệ, soát diff.
+- Máy làm việc không có JDK/Android SDK nên chưa biên dịch APK. Chạy GitHub Actions "Android build" sau khi đẩy file lên để xác nhận biên dịch.
+- Kiểm tra trên máy: mở Bóng nổi > Biểu tượng > nút ảnh > bút chì, nhấn giữ một ảnh rồi kéo lên ảnh khác; mở "Trình chiếu ảnh", bật công tắc, nhập 0 phút 0.5 giây, nhập 60 phút, thử số ngoài khoảng; tắt/bật từng ảnh; thêm ảnh từ thư viện rồi xem bóng nổi chạy đúng ảnh và đúng thời gian; xoá ảnh đang nằm trong trình chiếu.
+
+### Upload note
+- Chỉ đưa các file nguồn đã theo dõi trong repo lên GitHub. Không đưa thư mục `build`, `.gradle`, `local.properties`, thư mục lưu trữ `D:\panels_assistive_archive` hay các script/credential `ghcfg` vào repo.
+- File đã sửa trong đợt này:
+  - `app/src/main/java/com/manh/panelsassistive/FloatBallSettingsActivity.kt`
+  - `app/src/main/java/com/manh/panelsassistive/AssistiveCore.kt`
+  - `app/src/main/java/com/manh/panelsassistive/FloatBallService.kt`
+  - `app/src/main/res/values/strings.xml`
+  - `app/src/main/res/values-vi/strings.xml`
+  - `PROJECT_MASTER_NOTE.md`
+
 ## 2026-12-15 — Float Ball local blur and fill opacity
 
 ### Changes

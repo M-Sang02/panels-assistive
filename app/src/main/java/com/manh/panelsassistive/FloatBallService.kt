@@ -5264,6 +5264,7 @@ class FloatBallService : Service() {
         private var cropOffsetY = 0f
         private var cropCorner = 70
         private var sourceUris: List<String> = emptyList()
+        private var slideshowActive = false
         private var currentIndex = 0
         private var bitmap: Bitmap? = null
         private var animatedDrawable: AnimatedImageDrawable? = null
@@ -5310,8 +5311,7 @@ class FloatBallService : Service() {
         private val slideshowRunnable = object : Runnable {
             override fun run() {
                 if ((!screenOn && AppPrefs.floatBallSlideshowPauseWhenScreenOff(context)) ||
-                    sourceMode != AppPrefs.FloatBallIconMode.STATIC ||
-                    !AppPrefs.floatBallSlideshowEnabled(context) ||
+                    !slideshowActive ||
                     sourceUris.size < 2
                 ) return
                 currentIndex = (currentIndex + 1) % sourceUris.size
@@ -5345,15 +5345,16 @@ class FloatBallService : Service() {
             cropOffsetY = crop.y
             cropCorner = crop.corner
             setCornerPercent(cropCorner)
-            sourceUris = if (AppPrefs.floatBallUsesDefaultIcon(context)) emptyList() else when (sourceMode) {
-                AppPrefs.FloatBallIconMode.GIF -> listOfNotNull(AppPrefs.floatBallGifUri(context))
-                AppPrefs.FloatBallIconMode.STATIC -> {
-                    val allStatic = AppPrefs.floatBallStaticUris(context)
-                    if (AppPrefs.floatBallSlideshowEnabled(context)) {
-                        (AppPrefs.floatBallSlideshowUris(context) ?: allStatic)
-                            .ifEmpty { allStatic }
-                    } else allStatic
-                }
+            val slideshowUris = AppPrefs.floatBallSlideshowUris(context)
+            slideshowActive = sourceMode == AppPrefs.FloatBallIconMode.STATIC &&
+                AppPrefs.floatBallSlideshowEnabled(context) &&
+                slideshowUris.size >= 2
+            sourceUris = when {
+                slideshowActive -> slideshowUris
+                AppPrefs.floatBallUsesDefaultIcon(context) -> emptyList()
+                sourceMode == AppPrefs.FloatBallIconMode.GIF ->
+                    listOfNotNull(AppPrefs.floatBallGifUri(context))
+                else -> AppPrefs.floatBallStaticUris(context)
             }
             updateAppearance(context)
             arbitraryIcon = sourceUris.isNotEmpty()
@@ -5363,9 +5364,7 @@ class FloatBallService : Service() {
                 if (AppPrefs.floatBallGifPlayEnabled(context)) startGifIfAllowed()
             } else {
                 loadStaticBitmap()
-                if (AppPrefs.floatBallSlideshowEnabled(context) && sourceUris.size >= 2) {
-                    startSlideshowIfAllowed()
-                }
+                if (slideshowActive) startSlideshowIfAllowed()
             }
         }
 
@@ -5396,10 +5395,7 @@ class FloatBallService : Service() {
             stopAnimationOnly()
             if (AppPrefs.floatBallSlideshowPauseWhenScreenOff(context)) {
                 cancelSlideshow()
-            } else if (sourceMode == AppPrefs.FloatBallIconMode.STATIC &&
-                AppPrefs.floatBallSlideshowEnabled(context) &&
-                sourceUris.size >= 2
-            ) {
+            } else if (slideshowActive) {
                 startSlideshowIfAllowed()
             }
         }
@@ -5414,12 +5410,7 @@ class FloatBallService : Service() {
             } else {
                 loadStaticBitmap()
             }
-            if (sourceMode == AppPrefs.FloatBallIconMode.STATIC &&
-                AppPrefs.floatBallSlideshowEnabled(context) &&
-                sourceUris.size >= 2
-            ) {
-                startSlideshowIfAllowed()
-            }
+            if (slideshowActive) startSlideshowIfAllowed()
         }
 
         fun setAnimationFrozen(frozen: Boolean) {
@@ -5430,11 +5421,7 @@ class FloatBallService : Service() {
                     AppPrefs.floatBallGifPlayEnabled(context)
                 ) {
                     startGifIfAllowed()
-                } else if (
-                    sourceMode == AppPrefs.FloatBallIconMode.STATIC &&
-                    AppPrefs.floatBallSlideshowEnabled(context) &&
-                    sourceUris.size >= 2
-                ) {
+                } else if (slideshowActive) {
                     startSlideshowIfAllowed()
                 }
             }
@@ -5500,8 +5487,7 @@ class FloatBallService : Service() {
 
         private fun startSlideshowIfAllowed() {
             if ((!screenOn && AppPrefs.floatBallSlideshowPauseWhenScreenOff(context)) ||
-                sourceMode != AppPrefs.FloatBallIconMode.STATIC ||
-                !AppPrefs.floatBallSlideshowEnabled(context) ||
+                !slideshowActive ||
                 sourceUris.size < 2
             ) return
             cancelSlideshow()
@@ -5764,7 +5750,7 @@ class FloatBallService : Service() {
             super.onAttachedToWindow()
             if (sourceMode == AppPrefs.FloatBallIconMode.GIF) {
                 if (AppPrefs.floatBallGifPlayEnabled(context)) startGifIfAllowed()
-            } else if (AppPrefs.floatBallSlideshowEnabled(context) && sourceUris.size >= 2) {
+            } else if (slideshowActive) {
                 startSlideshowIfAllowed()
             }
             invalidate()
