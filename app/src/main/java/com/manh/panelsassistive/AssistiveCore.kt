@@ -3,6 +3,7 @@ package com.manh.panelsassistive
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.Activity
+import android.app.AppOpsManager
 import android.app.PendingIntent
 import android.appwidget.AppWidgetHost
 import android.appwidget.AppWidgetManager
@@ -664,7 +665,48 @@ object AppPrefs {
     fun floatBallUsesAccessibilityOverlay(context: Context): Boolean {
         val mode = floatBallDisplayMode(context)
         if (mode == FLOAT_BALL_DISPLAY_NORMAL) return false
-        return AccessibilityActionService.isEnabled(context)
+        // The window token is only valid while the Accessibility service is connected.
+        return AccessibilityActionService.isEnabled(context) &&
+            AccessibilityActionService.isConnected()
+    }
+
+    /**
+     * Keeps the stored mode honest: mode 2 without Accessibility falls back to
+     * the default normal overlay. Mode 3 keeps following Accessibility.
+     */
+    fun syncFloatBallDisplayMode(context: Context): String {
+        val mode = floatBallDisplayMode(context)
+        if (mode == FLOAT_BALL_DISPLAY_ACCESSIBILITY &&
+            !AccessibilityActionService.isEnabled(context)
+        ) {
+            setFloatBallDisplayMode(context, FLOAT_BALL_DISPLAY_NORMAL)
+            return FLOAT_BALL_DISPLAY_NORMAL
+        }
+        return mode
+    }
+
+    /** Overlay permission check with an AppOps fallback for ROMs that report it wrong. */
+    fun hasOverlayPermission(context: Context): Boolean {
+        if (Settings.canDrawOverlays(context)) return true
+        return runCatching {
+            val appOps = context.getSystemService(Context.APP_OPS_SERVICE) as? AppOpsManager
+                ?: return false
+            val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                appOps.unsafeCheckOpNoThrow(
+                    AppOpsManager.OPSTR_SYSTEM_ALERT_WINDOW,
+                    Process.myUid(),
+                    context.packageName
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                appOps.checkOpNoThrow(
+                    AppOpsManager.OPSTR_SYSTEM_ALERT_WINDOW,
+                    Process.myUid(),
+                    context.packageName
+                )
+            }
+            mode == AppOpsManager.MODE_ALLOWED
+        }.getOrDefault(false)
     }
 
     /** Wall-clock end of a temporary hide; 0 when the Float Ball is not hidden. */
@@ -5102,9 +5144,9 @@ class AccessibilityActionService : AccessibilityService() {
         accessibilityPauseRequested.set(false)
         PanelsAccessibilityEnvironment.attach(this)
         QuickSettingsTiles.updateListeningServices(this)
-        when (AppPrefs.floatBallDisplayMode(this)) {
+        when (AppPrefs.syncFloatBallDisplayMode(this)) {
             AppPrefs.FLOAT_BALL_DISPLAY_ACCESSIBILITY -> {
-                if (Settings.canDrawOverlays(this)) {
+                if (AppPrefs.hasOverlayPermission(this)) {
                     runCatching {
                         if (FloatBallService.running) FloatBallService.refreshOverlayLevel(this)
                         else FloatBallService.start(this)
@@ -5120,6 +5162,7 @@ class AccessibilityActionService : AccessibilityService() {
     }
 
     override fun onUnbind(intent: Intent?): Boolean {
+        disconnect()
         clearAccessibilityFloatBall()
         return super.onUnbind(intent)
     }
@@ -5211,18 +5254,35 @@ class AccessibilityActionService : AccessibilityService() {
 
         /** Reads the real enabled state from AccessibilityManager, not a cached setting. */
         fun isEnabled(context: Context): Boolean {
+            if (activeService != null) return true
             val manager = context.getSystemService(Context.ACCESSIBILITY_SERVICE)
                 as? AccessibilityManager ?: return false
-            val expected = ComponentName(context, AccessibilityActionService::class.java)
+            val expectedPackage = context.packageName
+            val expectedClass = AccessibilityActionService::class.java.name
             val enabled = runCatching {
                 manager.getEnabledAccessibilityServiceList(
                     AccessibilityServiceInfo.FEEDBACK_ALL_MASK
                 )
             }.getOrNull().orEmpty()
             return enabled.any { info ->
+                // Some ROMs return a null resolveInfo or a short class name.
+                val id = runCatching { info.id }.getOrNull()
+                if (!id.isNullOrEmpty()) {
+                    val component = ComponentName.unflattenFromString(id)
+                    if (component != null &&
+                        component.packageName == expectedPackage &&
+                        component.className == expectedClass
+                    ) return@any true
+                }
                 val serviceInfo = info.resolveInfo?.serviceInfo ?: return@any false
-                val name = serviceInfo.name ?: return@any false
-                ComponentName.createRelative(serviceInfo.packageName, name) == expected
+                val packageName = serviceInfo.packageName ?: return@any false
+                val rawName = serviceInfo.name ?: return@any false
+                val className = if (rawName.startsWith(".")) {
+                    packageName + rawName
+                } else {
+                    rawName
+                }
+                packageName == expectedPackage && className == expectedClass
             }
         }
 

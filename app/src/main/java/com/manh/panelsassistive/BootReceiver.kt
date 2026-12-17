@@ -26,7 +26,7 @@ class BootReceiver : BroadcastReceiver() {
         GlassWidgets.refreshMusicWidgets(context.applicationContext)
         if (AppPrefs.startOnBoot(context) &&
             AppPrefs.floatBallEnabled(context) &&
-            Settings.canDrawOverlays(context)
+            AppPrefs.hasOverlayPermission(context)
         ) {
             FloatBallService.start(context)
         }

@@ -291,7 +291,7 @@ class FloatBallService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_PAUSE_ACCESSIBILITY &&
-            !Settings.canDrawOverlays(this)
+            !AppPrefs.hasOverlayPermission(this)
         ) {
             AccessibilityActionService.pauseOrOpenSettings(this)
             stopSelf(startId)
@@ -299,7 +299,7 @@ class FloatBallService : Service() {
         }
         if (intent?.action != ACTION_STOP &&
             intent?.action != ACTION_TOGGLE_FLASHLIGHT &&
-            !Settings.canDrawOverlays(this)
+            !AppPrefs.hasOverlayPermission(this)
         ) {
             AppPrefs.setFloatBallEnabled(this, false)
             stopSelf()
@@ -447,7 +447,7 @@ class FloatBallService : Service() {
             }
         }
 
-        if (!Settings.canDrawOverlays(this)) {
+        if (!AppPrefs.hasOverlayPermission(this)) {
             AppPrefs.setFloatBallEnabled(this, false)
             stopSelf()
             return START_NOT_STICKY
@@ -842,7 +842,7 @@ class FloatBallService : Service() {
             return
         }
         if (floatBall == null) {
-            if (Settings.canDrawOverlays(this)) showFloatBall()
+            if (AppPrefs.hasOverlayPermission(this)) showFloatBall()
         } else {
             repositionFloatBall()
         }
@@ -4698,7 +4698,7 @@ class FloatBallService : Service() {
     private fun keepFloatBallAvailable() {
         // While the scan is about to start, nothing may reappear on screen.
         if (screenSearchActive) return
-        if (AppPrefs.floatBallEnabled(this) && Settings.canDrawOverlays(this)) {
+        if (AppPrefs.floatBallEnabled(this) && AppPrefs.hasOverlayPermission(this)) {
             showFloatBall()
         } else if (!BackgroundRecordingService.isActive) {
             stopSelf()
@@ -5810,7 +5810,7 @@ class FloatBallService : Service() {
             private set
 
         fun closePanelsThenPauseAccessibility(context: Context) {
-            if (!running || !Settings.canDrawOverlays(context)) {
+            if (!running || !AppPrefs.hasOverlayPermission(context)) {
                 AccessibilityActionService.pauseOrOpenSettings(context)
                 return
             }
@@ -5833,7 +5833,7 @@ class FloatBallService : Service() {
         private const val ACTION_HIDE_BALL = "com.manh.panelsassistive.action.HIDE_BALL"
 
         fun start(context: Context, action: String? = null, panelId: String? = null) {
-            if (!Settings.canDrawOverlays(context)) {
+            if (!AppPrefs.hasOverlayPermission(context)) {
                 context.startActivity(
                     Intent(
                         Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
@@ -5842,6 +5842,8 @@ class FloatBallService : Service() {
                 )
                 return
             }
+            // Keep the main switch in sync immediately, before the service starts.
+            if (action == null) AppPrefs.setFloatBallEnabled(context, true)
             val intent = Intent(context, FloatBallService::class.java).apply {
                 this.action = action
                 if (panelId != null) putExtra(EXTRA_PANEL_ID, panelId)
@@ -5915,11 +5917,14 @@ class FloatBallService : Service() {
         fun refreshOverlayLevel(context: Context) {
             if (!running) return
             try {
-                context.startService(
-                    Intent(context, FloatBallService::class.java).apply {
-                        action = ACTION_UPDATE_FLOAT_BALL
-                    }
-                )
+                val intent = Intent(context, FloatBallService::class.java).apply {
+                    action = ACTION_UPDATE_FLOAT_BALL
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    context.startForegroundService(intent)
+                } else {
+                    context.startService(intent)
+                }
             } catch (error: Exception) {
                 Log.w(TAG, "Unable to refresh float ball overlay level", error)
             }

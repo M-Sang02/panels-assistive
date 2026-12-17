@@ -53,13 +53,11 @@ class AdvancedSettingsActivity : Activity() {
 
     /** Keeps the selected level in line with the real Accessibility state. */
     private fun syncAccessibilityFloatBall() {
-        val mode = AppPrefs.floatBallDisplayMode(this)
-        if (mode == AppPrefs.FLOAT_BALL_DISPLAY_ACCESSIBILITY &&
-            !AccessibilityActionService.isEnabled(this)
+        val before = AppPrefs.floatBallDisplayMode(this)
+        val after = AppPrefs.syncFloatBallDisplayMode(this)
+        if (FloatBallService.running &&
+            (before != after || after == AppPrefs.FLOAT_BALL_DISPLAY_AUTO)
         ) {
-            AppPrefs.setFloatBallDisplayMode(this, AppPrefs.FLOAT_BALL_DISPLAY_NORMAL)
-            if (FloatBallService.running) FloatBallService.refreshOverlayLevel(this)
-        } else if (mode == AppPrefs.FLOAT_BALL_DISPLAY_AUTO && FloatBallService.running) {
             FloatBallService.refreshOverlayLevel(this)
         }
     }
@@ -71,8 +69,7 @@ class AdvancedSettingsActivity : Activity() {
             render()
             return
         }
-        if (!Settings.canDrawOverlays(this)) {
-            AppPrefs.setFloatBallDisplayMode(this, AppPrefs.FLOAT_BALL_DISPLAY_NORMAL)
+        if (!AppPrefs.hasOverlayPermission(this)) {
             render()
             Toast.makeText(this, R.string.overlay_permission_required, Toast.LENGTH_LONG).show()
             HideFromRecents.beginExternalResult()
@@ -95,6 +92,9 @@ class AdvancedSettingsActivity : Activity() {
             return
         }
         AppPrefs.setFloatBallDisplayMode(this, mode)
+        // Choosing an Accessibility level also turns the ball on, so the main
+        // switch and the visible ball never disagree.
+        AppPrefs.setFloatBallEnabled(this, true)
         if (FloatBallService.running) FloatBallService.refreshOverlayLevel(this)
         else FloatBallService.start(this)
         render()
@@ -160,7 +160,7 @@ class AdvancedSettingsActivity : Activity() {
                 if (serialized.isBlank()) throw java.io.IOException("Empty settings backup.")
                 AppPrefs.importSettings(this, serialized)
                 if (AppPrefs.floatBallEnabled(this)) {
-                    if (Settings.canDrawOverlays(this)) {
+                    if (AppPrefs.hasOverlayPermission(this)) {
                         FloatBallService.start(this)
                     } else {
                         AppPrefs.setPendingOverlayEnable(this, true)

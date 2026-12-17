@@ -394,7 +394,7 @@ class SettingsScreen(private val activity: Activity) {
     private fun setFloatBallEnabled(enabled: Boolean) {
         if (!enabled) {
             FloatBallService.stop(activity)
-        } else if (Settings.canDrawOverlays(activity)) {
+        } else if (AppPrefs.hasOverlayPermission(activity)) {
             FloatBallService.start(activity)
         } else {
             AppPrefs.setPendingOverlayEnable(activity, true)
