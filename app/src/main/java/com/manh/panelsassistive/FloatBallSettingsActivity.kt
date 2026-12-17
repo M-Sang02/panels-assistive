@@ -1274,7 +1274,7 @@ class FloatBallSettingsActivity : Activity() {
             includeFontPadding = false
             inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
             maxLines = 1
-            singleLine = true
+            setSingleLine(true)
             background = GlassUi.fieldBackground(this@FloatBallSettingsActivity, 12)
             setPadding(dp(10), dp(8), dp(10), dp(8))
         }
