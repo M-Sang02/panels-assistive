@@ -340,6 +340,8 @@ object AppPrefs {
     private const val KEY_FLOAT_BALL_GIF_IDLE_SECONDS = "float_ball_gif_idle_seconds"
     private const val KEY_FLOAT_BALL_SLIDESHOW = "float_ball_slideshow"
     private const val KEY_FLOAT_BALL_SLIDESHOW_INTERVAL = "float_ball_slideshow_interval"
+    private const val KEY_FLOAT_BALL_SLIDESHOW_INTERVAL_MS = "float_ball_slideshow_interval_ms"
+    private const val KEY_FLOAT_BALL_SLIDESHOW_URIS = "float_ball_slideshow_uris"
     private const val KEY_FLOAT_BALL_SLIDESHOW_PAUSE_SCREEN_OFF = "float_ball_slideshow_pause_screen_off"
     private const val KEY_FLOAT_BALL_CROP_STATIC_SCALE = "float_ball_crop_static_scale"
     private const val KEY_FLOAT_BALL_CROP_STATIC_X = "float_ball_crop_static_x"
@@ -3106,6 +3108,7 @@ object AppPrefs {
             .remove(KEY_FLOAT_BALL_STATIC_URIS)
             .remove(KEY_FLOAT_BALL_GIF_URI)
             .remove(KEY_FLOAT_BALL_GIF_URIS)
+            .remove(KEY_FLOAT_BALL_SLIDESHOW_URIS)
             .remove(KEY_FLOAT_BALL_CROP_STATIC_SCALE)
             .remove(KEY_FLOAT_BALL_CROP_STATIC_X)
             .remove(KEY_FLOAT_BALL_CROP_STATIC_Y)
@@ -3153,14 +3156,54 @@ object AppPrefs {
         store(context).edit().putBoolean(KEY_FLOAT_BALL_SLIDESHOW, enabled).apply()
     }
 
-    fun floatBallSlideshowIntervalSeconds(context: Context) =
-        store(context).getInt(KEY_FLOAT_BALL_SLIDESHOW_INTERVAL, 10).coerceIn(5, 300)
+    // Slideshow timing is stored in milliseconds so the user can pick anything
+    // from 0.1 seconds up to 60 minutes. Older installs stored whole seconds in
+    // KEY_FLOAT_BALL_SLIDESHOW_INTERVAL; those values are migrated on read.
+    const val FLOAT_BALL_SLIDESHOW_MIN_MS = 100L
+    const val FLOAT_BALL_SLIDESHOW_MAX_MS = 60L * 60L * 1000L
 
-    fun setFloatBallSlideshowIntervalSeconds(context: Context, seconds: Int) {
-        store(context).edit().putInt(
-            KEY_FLOAT_BALL_SLIDESHOW_INTERVAL,
-            seconds.coerceIn(5, 300)
-        ).apply()
+    fun floatBallSlideshowIntervalMs(context: Context): Long {
+        val prefs = store(context)
+        if (prefs.contains(KEY_FLOAT_BALL_SLIDESHOW_INTERVAL_MS)) {
+            return prefs.getLong(KEY_FLOAT_BALL_SLIDESHOW_INTERVAL_MS, 10_000L)
+                .coerceIn(FLOAT_BALL_SLIDESHOW_MIN_MS, FLOAT_BALL_SLIDESHOW_MAX_MS)
+        }
+        val legacySeconds = prefs.getInt(KEY_FLOAT_BALL_SLIDESHOW_INTERVAL, 10)
+        return (legacySeconds.coerceAtLeast(1) * 1000L)
+            .coerceIn(FLOAT_BALL_SLIDESHOW_MIN_MS, FLOAT_BALL_SLIDESHOW_MAX_MS)
+    }
+
+    fun setFloatBallSlideshowIntervalMs(context: Context, milliseconds: Long) {
+        store(context).edit()
+            .putLong(
+                KEY_FLOAT_BALL_SLIDESHOW_INTERVAL_MS,
+                milliseconds.coerceIn(FLOAT_BALL_SLIDESHOW_MIN_MS, FLOAT_BALL_SLIDESHOW_MAX_MS)
+            )
+            .remove(KEY_FLOAT_BALL_SLIDESHOW_INTERVAL)
+            .apply()
+    }
+
+    /** Images chosen for the slideshow; null means "not configured, use every static image". */
+    fun floatBallSlideshowUris(context: Context): List<String>? {
+        val saved = store(context).getString(KEY_FLOAT_BALL_SLIDESHOW_URIS, null) ?: return null
+        return try {
+            JSONArray(saved).let { array ->
+                (0 until array.length()).mapNotNull { index ->
+                    array.optString(index).takeIf {
+                        it.isNotBlank() && FloatBallIconFiles.isAvailable(context, it)
+                    }
+                }
+            }
+        } catch (_: JSONException) {
+            emptyList()
+        }
+    }
+
+    fun setFloatBallSlideshowUris(context: Context, uris: List<String>) {
+        val array = JSONArray().apply { uris.distinct().forEach(::put) }
+        store(context).edit()
+            .putString(KEY_FLOAT_BALL_SLIDESHOW_URIS, array.toString())
+            .apply()
     }
 
     fun floatBallSlideshowPauseWhenScreenOff(context: Context) =
@@ -4958,7 +5001,6 @@ object FloatBallIconImport {
             AppPrefs.setFloatBallStaticUris(context, if (append) {
                 (imported + AppPrefs.floatBallStaticUris(context)).distinct()
             } else imported)
-            AppPrefs.setFloatBallSlideshowEnabled(context, false)
             return AppPrefs.FloatBallIconMode.STATIC
         } catch (error: Exception) {
             Log.e("FloatBallIconImport", "Unable to import the picked media", error)

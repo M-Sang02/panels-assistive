@@ -453,8 +453,19 @@
     <string name="float_ball_gif_pause_idle_description">Stops playback and returns to the first frame after inactivity.</string>
     <string name="float_ball_gif_idle_seconds">GIF idle timeout: %1$d s</string>
     <string name="float_ball_slideshow">Multi-image slideshow</string>
-    <string name="float_ball_slideshow_description">Works only when two or more static images are selected.</string>
-    <string name="float_ball_slideshow_interval">Slide interval: %1$d s</string>
+    <string name="float_ball_slideshow_description">Choose which images play and how long each one stays. Works with two or more images.</string>
+    <string name="float_ball_slideshow_button">Image slideshow</string>
+    <string name="float_ball_slideshow_open_hint">Opens the slideshow panel to turn it on, pick images and set the transition time.</string>
+    <string name="float_ball_slideshow_interval">Slide interval</string>
+    <string name="float_ball_slideshow_interval_label">Image transition time</string>
+    <string name="float_ball_slideshow_minutes">minutes</string>
+    <string name="float_ball_slideshow_seconds">seconds</string>
+    <string name="float_ball_slideshow_range_hint">From 0.1 seconds to 60 minutes.</string>
+    <string name="float_ball_slideshow_images">Images in the slideshow (%1$d)</string>
+    <string name="float_ball_slideshow_no_images">No images yet. Add images from the gallery.</string>
+    <string name="float_ball_slideshow_add_images">Add images from gallery</string>
+    <string name="float_ball_icon_drag_hint">Press and hold an icon, then drag it to a new position.</string>
+    <string name="float_ball_icon_drag_handle">Drag to reorder</string>
     <string name="float_ball_slideshow_pause_screen_off">Pause slideshow when screen is off</string>
     <string name="float_ball_slideshow_pause_screen_off_description">Stops the slideshow while the display is off.</string>
 

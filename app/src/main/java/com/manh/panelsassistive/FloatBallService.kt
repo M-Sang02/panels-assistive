@@ -5318,7 +5318,7 @@ class FloatBallService : Service() {
                 loadStaticBitmap()
                 iconHandler.postDelayed(
                     this,
-                    AppPrefs.floatBallSlideshowIntervalSeconds(context) * 1000L
+                    AppPrefs.floatBallSlideshowIntervalMs(context)
                 )
             }
         }
@@ -5347,7 +5347,13 @@ class FloatBallService : Service() {
             setCornerPercent(cropCorner)
             sourceUris = if (AppPrefs.floatBallUsesDefaultIcon(context)) emptyList() else when (sourceMode) {
                 AppPrefs.FloatBallIconMode.GIF -> listOfNotNull(AppPrefs.floatBallGifUri(context))
-                AppPrefs.FloatBallIconMode.STATIC -> AppPrefs.floatBallStaticUris(context)
+                AppPrefs.FloatBallIconMode.STATIC -> {
+                    val allStatic = AppPrefs.floatBallStaticUris(context)
+                    if (AppPrefs.floatBallSlideshowEnabled(context)) {
+                        (AppPrefs.floatBallSlideshowUris(context) ?: allStatic)
+                            .ifEmpty { allStatic }
+                    } else allStatic
+                }
             }
             updateAppearance(context)
             arbitraryIcon = sourceUris.isNotEmpty()
@@ -5501,7 +5507,7 @@ class FloatBallService : Service() {
             cancelSlideshow()
             iconHandler.postDelayed(
                 slideshowRunnable,
-                AppPrefs.floatBallSlideshowIntervalSeconds(context) * 1000L
+                AppPrefs.floatBallSlideshowIntervalMs(context)
             )
         }
 

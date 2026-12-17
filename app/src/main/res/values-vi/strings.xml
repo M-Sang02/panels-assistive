@@ -448,8 +448,19 @@
     <string name="float_ball_gif_pause_idle_description">Dừng phát và trở về frame đầu sau khi không tương tác.</string>
     <string name="float_ball_gif_idle_seconds">Thời gian chờ GIF: %1$d giây</string>
     <string name="float_ball_slideshow">Trình phát nhiều ảnh</string>
-    <string name="float_ball_slideshow_description">Chỉ hoạt động khi đã chọn từ 2 ảnh tĩnh trở lên.</string>
-    <string name="float_ball_slideshow_interval">Thời gian chuyển ảnh: %1$d giây</string>
+    <string name="float_ball_slideshow_description">Chọn ảnh sẽ trình chiếu và thời gian mỗi ảnh hiển thị. Cần từ 2 ảnh trở lên.</string>
+    <string name="float_ball_slideshow_button">Trình chiếu ảnh</string>
+    <string name="float_ball_slideshow_open_hint">Mở bảng trình chiếu để bật tắt, chọn ảnh và đặt thời gian chuyển ảnh.</string>
+    <string name="float_ball_slideshow_interval">Thời gian chuyển ảnh</string>
+    <string name="float_ball_slideshow_interval_label">Thời gian chuyển ảnh</string>
+    <string name="float_ball_slideshow_minutes">phút</string>
+    <string name="float_ball_slideshow_seconds">giây</string>
+    <string name="float_ball_slideshow_range_hint">Từ 0.1 giây đến 60 phút.</string>
+    <string name="float_ball_slideshow_images">Ảnh trong slideshow (%1$d)</string>
+    <string name="float_ball_slideshow_no_images">Chưa có ảnh nào. Hãy thêm ảnh từ thư viện.</string>
+    <string name="float_ball_slideshow_add_images">Thêm ảnh từ thư viện</string>
+    <string name="float_ball_icon_drag_hint">Nhấn giữ biểu tượng rồi kéo đến vị trí mới.</string>
+    <string name="float_ball_icon_drag_handle">Kéo để đổi thứ tự</string>
     <string name="float_ball_slideshow_pause_screen_off">Tạm dừng khi tắt màn hình</string>
     <string name="float_ball_slideshow_pause_screen_off_description">Dừng slideshow trong khi màn hình tắt.</string>
 
