@@ -336,6 +336,8 @@
     <string name="expansion_panel_title">Expansion Panel</string>
     <string name="edit_panel_items">Edit panel items</string>
     <string name="finish_editing_panel">Finish editing</string>
+    <string name="panel_edit_toolbar_expand">Expand edit tools</string>
+    <string name="panel_edit_toolbar_collapse">Collapse edit tools</string>
     <string name="panel_edit_mode_enabled">Panel edit mode on</string>
     <string name="panel_edit_mode_disabled">Panel edit mode off</string>
     <string name="brightness_slider">Screen brightness</string>

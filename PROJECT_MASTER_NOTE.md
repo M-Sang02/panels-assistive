@@ -1,5 +1,54 @@
 # Panels Assistive v0.3.0
 
+## 2026-12-18 — Hộp công cụ theo cỡ bóng và bóng nổi tạm thời khi tắt bóng nhưng dùng phím tắt
+
+### Yêu cầu
+- Hộp công cụ sửa bảng có chiều ngang bằng bóng nổi; nút và biểu tượng nhỏ hơn một chút, tự đổi theo kích thước bóng nổi.
+- Khi bóng nổi đang tắt nhưng người dùng gọi chức năng bằng phím tắt / ô nhanh (bảng tiện ích, bảng mở rộng, menu vòng cung, thanh độ sáng), bóng nổi tạm thời hiện lên để dùng các thao tác tương ứng; đóng chức năng đó (kể cả chạm ngoài vùng) thì bóng nổi tự tắt lại, không đổi công tắc bóng nổi của người dùng.
+
+### Thay đổi trong mã
+- `FloatBallService.kt`:
+  - Thêm `panelEditToolbarMetrics()`: bề rộng hộp = kích thước bóng hiện tại; đệm = cỡ bóng/10 (tối thiểu 3dp); nút = cỡ bóng − 2 đệm (nhỏ hơn bóng một chút); mũi tên = 40% nút; biểu tượng = 46% nút; khoảng cách = cỡ bóng/18.
+  - `showPanelEditToolbar()`, `refreshPanelEditToolbar()`, `updatePanelEditToolbarPosition()` dùng số đo trên, thêm `popupEditToolbarGlyphs`, tự tính lại khi kích thước bóng đổi.
+  - Thêm `temporaryFloatBall` và `showBallForOverlay()`: khi bóng nổi đang tắt, vẫn dựng bóng tạm (kể cả đang tạm ẩn) cho các chức năng gọi qua `ACTION_SHOW_POPUP`, `showExpansionPanel()`, `showRadialMenu()`, `showBrightnessSlider()`, `ACTION_REFRESH_WIDGETS`.
+  - `showFloatBall(ignoreHidden)` cho phép bỏ qua tạm ẩn cho bóng tạm; `bringFloatBallToFront()` cho phép bóng tạm lên trên bảng; `scheduleIdleMode()`, `armIdleTimer()`, `enterIdleMode()` giữ bóng tạm thức.
+  - `keepFloatBallAvailable()`: bóng đang bật thì như cũ; bóng đang tắt thì giữ bóng tạm khi còn overlay mở, đóng hết thì gỡ bóng tạm và dừng dịch vụ. `removePopup()` gọi `keepFloatBallAvailable()` mỗi khi đóng bảng; hộp thoại `onDismiss` và `removeRadialMenu()` đã gọi sẵn; `launchExpansionShortcut()` giữ dịch vụ/bóng tạm khi chuyển giữa các chức năng rồi tự dọn sau 1,2 giây nếu không còn overlay.
+
+### Tệp thay đổi
+- `PROJECT_MASTER_NOTE.md`
+- `app/src/main/java/com/manh/panelsassistive/FloatBallService.kt`
+
+### Kiểm chứng
+- `git diff --check` sạch cho tệp vừa sửa; máy không có JDK/Android SDK nên chưa biên dịch APK — cần đưa lên GitHub để build.
+- Trên máy: tắt bóng nổi, gán/ dùng phím tắt bảng tiện ích / menu vòng cung / bảng mở rộng / thanh độ sáng — bóng nổi hiện tạm; chạm ngoài hoặc đóng chức năng — bóng nổi mất lại, công tắc vẫn tắt. Đổi cỡ bóng trong cài đặt Bóng nổi rồi nhấn giữ bóng khi mở bảng — hộp rộng bằng bóng, nút nhỏ gọn theo cỡ bóng.
+
+## 2026-12-18 — Hộp công cụ sửa bảng thu gọn theo chiều dọc và bóng nổi thức khi sửa bảng
+
+### Yêu cầu
+- Thanh công cụ ngang 4 nút quá to và vướng khi sửa bảng; làm lại thành hộp nhỏ dọc.
+- Trên/ dưới bóng nổi là nút đang dùng (bút / x / tỉ lệ / di chuyển) kèm mũi tên hướng ra xa bóng; nhấn vào mở rộng đủ 4 nút theo chiều dọc, chọn xong tự thu lại và hiện đúng biểu tượng đang dùng.
+- Hộp ở trên bóng thì mũi tên chỉ lên; khi bóng sát mép trên thì hộp ở dưới và mũi tên chỉ xuống.
+- Hộp chỉ hiện trong chế độ sửa bảng; đóng bảng hoặc chạm ngoài bảng để đóng thì hộp đóng theo.
+- Trong lúc sửa bảng, bóng nổi tạm thời không vào chế độ nghỉ (mờ / nấp cạnh / thanh cạnh).
+
+### Thay đổi trong mã
+- `FloatBallService.kt`:
+  - Viết lại `showPanelEditToolbar()`: cột `LinearLayout` dọc rộng 56dp gồm mũi tên `chevron-up` / `chevron-down` (18dp) và 4 nút tròn 44dp (`pencil`, `x`, `expand`, `move`). Ban đầu thu gọn, chỉ nút đang chọn hiện; nút đang chọn hoặc mũi tên để mở rộng; chọn một nút thì đặt `popupEditModeKind`, gọi `populateWidgetList()` rồi thu gọn.
+  - Thêm `popupEditToolbarExpanded`, `popupEditToolbarAbove`, `popupEditToolbarArrow`, `popupEditToolbarChoices`, `togglePanelEditToolbar()`; `refreshPanelEditToolbar()` đổi thứ tự mũi tên (trên/dưới), đổi hướng mũi tên và tính lại chiều cao cửa sổ; `updatePanelEditToolbarPosition()` lật trên/dưới theo vị trí bóng và chiều cao hiện tại.
+  - Thêm `isPanelEditActive()`; `scheduleIdleMode()`, `armIdleTimer()`, `enterIdleMode()` bỏ qua chế độ nghỉ khi đang sửa bảng, và đánh thức bóng nếu đang nghỉ.
+  - `longPressRunnable` (sau khi đổi chế độ sửa) và `removePopup()` gọi `scheduleIdleMode()`; `dialog.setOnDismissListener` gọi `removePanelEditToolbar()` và `scheduleIdleMode()` để chạm ngoài bảng đóng cả hộp.
+- `app/src/main/res/values/strings.xml`, `values-vi/strings.xml`: thêm `panel_edit_toolbar_expand`, `panel_edit_toolbar_collapse`.
+
+### Tệp thay đổi
+- `PROJECT_MASTER_NOTE.md`
+- `app/src/main/java/com/manh/panelsassistive/FloatBallService.kt`
+- `app/src/main/res/values/strings.xml`
+- `app/src/main/res/values-vi/strings.xml`
+
+### Kiểm chứng
+- XML hợp lệ; kiểm tra diff các tệp vừa sửa; chưa biên dịch được APK trên máy (không có JDK/SDK) — cần đưa lên GitHub để build.
+- Trên máy: nhấn giữ bóng khi bảng mở — hộp nhỏ hiện trên bóng với mũi tên lên và biểu tượng bút; nhấn vào để xổ 4 nút dọc, chọn “x” — hộp thu lại còn biểu tượng “x” và các mục chỉ hiện nút xoá; kéo bóng lên sát mép trên — hộp xuống dưới, mũi tên chỉ xuống; chạm ngoài bảng hoặc đóng bảng — hộp mất theo; để yên hơn thời gian nghỉ — bóng vẫn hiện nguyên, không mờ/nấp cạnh.
+
 ## 2026-12-18 — Hộp công cụ sửa bảng theo bóng nổi và nút về trang chủ
 
 ### Yêu cầu
