@@ -23,8 +23,8 @@
 - `GestureSettingsActivity.kt`, `WidgetPickerActivity.kt`: mục "Lối tắt nâng cao" mở bước chọn thứ hai và lưu mã lối tắt cụ thể; nếu hành động đang chọn là một lối tắt nâng cao thì danh sách vẫn hiện đúng nhóm và nhãn của lối tắt đó.
 - `AdvancedShortcutsActivity.kt`: danh sách lối tắt lấy từ `AdvancedShortcuts.entries` (gồm cả Trợ năng).
 - `ActionGlyphView.kt`, `QuickSettingsTiles.kt`: thêm biểu tượng và nhãn cho nhóm lối tắt nâng cao.
-- `GlassWidgets.kt`: bỏ `slotSizeDp`, `sizedOptions`, `cardSizeDp` và đoạn ép kích thước `widget_card` trong `render()`; `render()` trở lại đúng cách cũ (`layoutId` + `bindBackground` + `bind` theo kích thước ô launcher). Thêm `MusicSize.SHORT` và layout `widget_music_short` khi ô quá thấp (`height < 100dp`): ảnh bìa nhỏ, chữ một dòng và chỉ nút Phát; widget Nhạc 2x2 thu gọn ảnh bìa 44dp, nút nhỏ hơn và ẩn dòng nghệ sĩ khi ô thấp hơn 125dp thay vì cắt cụt; các cỡ khác giữ nguyên.
-- Layout `widget_music_short.xml` (mới): dải ngang cho ô Nhạc thấp. `widget_music.xml`: thu gọn khoảng cách để vừa ô 2x2. `widget_volume_horizontal.xml`, `widget_brightness_horizontal.xml`: căn lại cụm icon/giá trị ở giữa (icon 14dp, chữ 13sp, chừa lề 32dp hai bên) và nút -/+ 16dp cách mép 14dp để không dồn hoặc chồng nhau. `widget_volume_vertical.xml`, `widget_brightness_vertical.xml`: cụm giữa chừa lề trên/dưới 28dp, nút +/- 16dp cách mép 12dp.
+- `GlassWidgets.kt`: bỏ `slotSizeDp`, `sizedOptions`, `cardSizeDp` và đoạn ép kích thước `widget_card` trong `render()`; `render()` trở lại đúng cách cũ (`layoutId` + `bindBackground` + `bind` theo kích thước ô launcher). Widget Nhạc 2x2 thu gọn ảnh bìa 44dp, nút nhỏ hơn và ẩn dòng nghệ sĩ khi ô thấp hơn 125dp thay vì cắt cụt; các cỡ khác giữ nguyên.
+- `widget_music.xml`: thu gọn khoảng cách để vừa ô 2x2. `widget_volume_horizontal.xml`, `widget_brightness_horizontal.xml`: căn lại cụm icon/giá trị ở giữa (icon 14dp, chữ 13sp, chừa lề 32dp hai bên) và nút -/+ 16dp cách mép 14dp để không dồn hoặc chồng nhau. `widget_volume_vertical.xml`, `widget_brightness_vertical.xml`: cụm giữa chừa lề trên/dưới 28dp, nút +/- 16dp cách mép 12dp.
 - `glass_widget_volume_*.xml`, `glass_widget_brightness_*.xml`: đổi `resizeMode` thành `horizontal|vertical` để thanh dọc/ngang kéo được cả hai chiều (ví dụ 2x2) và thanh dọc dài ra theo chiều cao ô. Các layout thanh dùng `match_parent` nên tự giãn theo ô, không có rule ép khung/maxHeight dùng chung.
 - `MainActivity.kt`, `BootReceiver.kt`, `SettingsScreen.kt`, `Themes.kt`, `AndroidManifest.xml`: dùng `hasOverlayPermission`, đồng bộ mức hiển thị, thêm quyền `WAKE_LOCK`, gọi `KeepScreenOn.apply` khi khởi động ứng dụng.
 - `values/strings.xml`, `values-vi/strings.xml`: thêm chữ cho mức hiển thị, giữ màn hình sáng, lối tắt nâng cao và mô tả của chúng.
@@ -47,7 +47,7 @@
 - `app/src/main/java/com/manh/panelsassistive/Themes.kt`
 - `app/src/main/java/com/manh/panelsassistive/WidgetPickerActivity.kt`
 - `app/src/main/res/drawable/ic_shortcut_expansion.xml`, `ic_shortcut_panel.xml`, `ic_shortcut_radial.xml`, `ic_shortcut_toggle_ball.xml`, `ic_shortcut_volume.xml`
-- `app/src/main/res/layout/widget_brightness_horizontal.xml`, `widget_brightness_vertical.xml`, `widget_music.xml`, `widget_music_short.xml` (mới), `widget_volume_horizontal.xml`, `widget_volume_vertical.xml`
+- `app/src/main/res/layout/widget_brightness_horizontal.xml`, `widget_brightness_vertical.xml`, `widget_music.xml`, `widget_volume_horizontal.xml`, `widget_volume_vertical.xml`
 - `app/src/main/res/xml/glass_widget_brightness_horizontal.xml`, `glass_widget_brightness_vertical.xml`, `glass_widget_volume_horizontal.xml`, `glass_widget_volume_vertical.xml`
 - `app/src/main/res/values/strings.xml`, `app/src/main/res/values-vi/strings.xml`
 
