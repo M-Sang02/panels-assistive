@@ -5,17 +5,6 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent">
 
-    <FrameLayout
-        android:id="@+id/widget_card"
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:layout_gravity="center">
-
-<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:layout_width="match_parent"
-    android:layout_height="match_parent">
-    </FrameLayout>
-
     <ImageView
         android:id="@+id/widget_bg"
         android:layout_width="match_parent"
@@ -50,6 +39,8 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_gravity="center"
+        android:layout_marginTop="28dp"
+        android:layout_marginBottom="28dp"
         android:gravity="center_horizontal"
         android:orientation="vertical">
 
@@ -59,7 +50,7 @@
             android:layout_height="16dp"
             android:layout_marginBottom="2dp"
             android:contentDescription="@null"
-            android:scaleType="centerInside" />
+            android:scaleType="fitCenter" />
 
         <TextView
             android:id="@+id/widget_value"
@@ -79,20 +70,19 @@
 
     <ImageView
         android:id="@+id/widget_up_icon"
-        android:layout_width="18dp"
-        android:layout_height="18dp"
+        android:layout_width="16dp"
+        android:layout_height="16dp"
         android:layout_gravity="top|center_horizontal"
         android:layout_marginTop="12dp"
         android:contentDescription="@null"
-        android:scaleType="centerInside" />
+        android:scaleType="fitCenter" />
 
     <ImageView
         android:id="@+id/widget_down_icon"
-        android:layout_width="18dp"
-        android:layout_height="18dp"
+        android:layout_width="16dp"
+        android:layout_height="16dp"
         android:layout_gravity="bottom|center_horizontal"
         android:layout_marginBottom="12dp"
         android:contentDescription="@null"
-        android:scaleType="centerInside" />
-    </FrameLayout>
+        android:scaleType="fitCenter" />
 </FrameLayout>

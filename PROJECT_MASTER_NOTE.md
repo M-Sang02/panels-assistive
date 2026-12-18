@@ -1,5 +1,61 @@
 # Panels Assistive v0.3.0
 
+## 2026-12-18 — Mức hiển thị Trợ năng cho bóng nổi, Giữ màn hình sáng, gộp Lối tắt nâng cao và widget không bị kéo giãn
+
+### Yêu cầu
+- Bóng nổi có 3 mức hiển thị: mức thường (trên ứng dụng khác), mức dùng Trợ năng (hiện cả trên màn hình khoá, thông báo, cài đặt) và mức tự động theo Trợ năng. Mức dùng Trợ năng tự về mức thường khi Trợ năng tắt.
+- Thêm tùy chọn giữ màn hình sáng hoạt động cả khi ROM giới hạn thời gian tắt màn hình tối đa.
+- Nút chọn màu hiển thị ô màu hiện tại ngay cạnh.
+- Năm lối tắt nâng cao trong danh sách hành động gộp thành một mục "Lối tắt nâng cao"; nhấn vào mục này mới mở danh sách lựa chọn tiếp theo.
+- Widget trên launcher bên thứ ba không bị kéo giãn méo khi ô launcher rộng hoặc cao hơn kích thước thiết kế.
+- Hoàn lại cách bọc `FrameLayout` ép kích thước chung (làm hỏng widget trên launcher thứ ba, đặc biệt widget Nhạc bị cắt cụt và Âm lượng ngang bị dồn); giữ cách render cũ ổn trên launcher gốc và chỉ sửa riêng từng widget.
+
+### Thay đổi trong mã
+- `AssistiveCore.kt`:
+  - `AppPrefs`: thêm `float_ball_display_mode` (`normal`, `accessibility`, `auto`) với `floatBallDisplayMode`, `setFloatBallDisplayMode`, `floatBallUsesAccessibilityOverlay`, `syncFloatBallDisplayMode`; đọc tương thích cờ cũ `float_ball_accessibility_mode`.
+  - `hasOverlayPermission`: kiểm tra quyền hiển thị trên ứng dụng khác kèm `AppOpsManager` dự phòng cho ROM báo sai.
+  - `KeepScreenOn`: khóa đánh thức (`WakeLock`) giữ màn hình sáng; khi có quyền `Settings.System.canWrite` thì tạm nâng thời gian tắt màn hình và lưu giá trị cũ (`keep_screen_on_timeout`) để trả lại khi tắt; tự áp dụng lại trong `PanelsApp.onCreate`. `toggleKeepScreenOn` dùng khóa này nên hoạt động không cần quyền ghi cài đặt hệ thống.
+  - `ActionDispatcher`: thêm hằng `ADVANCED_SHORTCUTS` và tập `ADVANCED_ACTION_IDS`; thay 5 mục lối tắt nâng cao trong danh sách chọn bằng một mục nhóm; thêm `advancedChoices()`, `advancedLabel()`, `pickAdvancedShortcut()` để mở bước chọn thứ hai. Các mã hành động nâng cao cụ thể vẫn giữ nguyên để đọc/ghi và thực thi.
+  - Thêm `KEEP_SCREEN_ON` vào danh sách hành động chọn được trong trình chọn hành động (`ActionChoice(KEEP_SCREEN_ON, ...)`).
+- `FloatBallService.kt`: bóng nổi và thanh ẩn khi chạm cạnh dùng `WindowManager` của `AccessibilityService` với kiểu `TYPE_ACCESSIBILITY_OVERLAY` khi mức Trợ năng đang bật; các bảng/dialog vẫn dùng `TYPE_APPLICATION_OVERLAY`. Thêm `refreshOverlayLevel()` để dựng lại bóng khi đổi mức; thay các chỗ kiểm tra quyền bằng `AppPrefs.hasOverlayPermission`.
+- `AdvancedSettingsActivity.kt`: thêm thẻ "Mức hiển thị bóng nổi" với 3 lựa chọn; tự đồng bộ lại mức khi quay lại màn hình và hiện thông báo/xin quyền khi thiếu quyền.
+- `GlassUi.kt`: `paletteRow` thêm ô xem trước màu hiện tại (gồm độ mờ) cạnh nút chọn màu.
+- `GestureSettingsActivity.kt`, `WidgetPickerActivity.kt`: mục "Lối tắt nâng cao" mở bước chọn thứ hai và lưu mã lối tắt cụ thể; nếu hành động đang chọn là một lối tắt nâng cao thì danh sách vẫn hiện đúng nhóm và nhãn của lối tắt đó.
+- `AdvancedShortcutsActivity.kt`: danh sách lối tắt lấy từ `AdvancedShortcuts.entries` (gồm cả Trợ năng).
+- `ActionGlyphView.kt`, `QuickSettingsTiles.kt`: thêm biểu tượng và nhãn cho nhóm lối tắt nâng cao.
+- `GlassWidgets.kt`: bỏ `slotSizeDp`, `sizedOptions`, `cardSizeDp` và đoạn ép kích thước `widget_card` trong `render()`; `render()` trở lại đúng cách cũ (`layoutId` + `bindBackground` + `bind` theo kích thước ô launcher). Thêm `MusicSize.SHORT` và layout `widget_music_short` khi ô quá thấp (`height < 100dp`): ảnh bìa nhỏ, chữ một dòng và chỉ nút Phát; widget Nhạc 2x2 thu gọn ảnh bìa 44dp, nút nhỏ hơn và ẩn dòng nghệ sĩ khi ô thấp hơn 125dp thay vì cắt cụt; các cỡ khác giữ nguyên.
+- Layout `widget_music_short.xml` (mới): dải ngang cho ô Nhạc thấp. `widget_music.xml`: thu gọn khoảng cách để vừa ô 2x2. `widget_volume_horizontal.xml`, `widget_brightness_horizontal.xml`: căn lại cụm icon/giá trị ở giữa (icon 14dp, chữ 13sp, chừa lề 32dp hai bên) và nút -/+ 16dp cách mép 14dp để không dồn hoặc chồng nhau. `widget_volume_vertical.xml`, `widget_brightness_vertical.xml`: cụm giữa chừa lề trên/dưới 28dp, nút +/- 16dp cách mép 12dp.
+- `glass_widget_volume_*.xml`, `glass_widget_brightness_*.xml`: đổi `resizeMode` thành `horizontal|vertical` để thanh dọc/ngang kéo được cả hai chiều (ví dụ 2x2) và thanh dọc dài ra theo chiều cao ô. Các layout thanh dùng `match_parent` nên tự giãn theo ô, không có rule ép khung/maxHeight dùng chung.
+- `MainActivity.kt`, `BootReceiver.kt`, `SettingsScreen.kt`, `Themes.kt`, `AndroidManifest.xml`: dùng `hasOverlayPermission`, đồng bộ mức hiển thị, thêm quyền `WAKE_LOCK`, gọi `KeepScreenOn.apply` khi khởi động ứng dụng.
+- `values/strings.xml`, `values-vi/strings.xml`: thêm chữ cho mức hiển thị, giữ màn hình sáng, lối tắt nâng cao và mô tả của chúng.
+
+### Tệp thay đổi
+- `PROJECT_MASTER_NOTE.md`
+- `app/src/main/AndroidManifest.xml`
+- `app/src/main/java/com/manh/panelsassistive/ActionGlyphView.kt`
+- `app/src/main/java/com/manh/panelsassistive/AdvancedSettingsActivity.kt`
+- `app/src/main/java/com/manh/panelsassistive/AdvancedShortcutsActivity.kt`
+- `app/src/main/java/com/manh/panelsassistive/AssistiveCore.kt`
+- `app/src/main/java/com/manh/panelsassistive/BootReceiver.kt`
+- `app/src/main/java/com/manh/panelsassistive/FloatBallService.kt`
+- `app/src/main/java/com/manh/panelsassistive/GestureSettingsActivity.kt`
+- `app/src/main/java/com/manh/panelsassistive/GlassUi.kt`
+- `app/src/main/java/com/manh/panelsassistive/GlassWidgets.kt`
+- `app/src/main/java/com/manh/panelsassistive/MainActivity.kt`
+- `app/src/main/java/com/manh/panelsassistive/QuickSettingsTiles.kt`
+- `app/src/main/java/com/manh/panelsassistive/SettingsScreen.kt`
+- `app/src/main/java/com/manh/panelsassistive/Themes.kt`
+- `app/src/main/java/com/manh/panelsassistive/WidgetPickerActivity.kt`
+- `app/src/main/res/drawable/ic_shortcut_expansion.xml`, `ic_shortcut_panel.xml`, `ic_shortcut_radial.xml`, `ic_shortcut_toggle_ball.xml`, `ic_shortcut_volume.xml`
+- `app/src/main/res/layout/widget_brightness_horizontal.xml`, `widget_brightness_vertical.xml`, `widget_music.xml`, `widget_music_short.xml` (mới), `widget_volume_horizontal.xml`, `widget_volume_vertical.xml`
+- `app/src/main/res/xml/glass_widget_brightness_horizontal.xml`, `glass_widget_brightness_vertical.xml`, `glass_widget_volume_horizontal.xml`, `glass_widget_volume_vertical.xml`
+- `app/src/main/res/values/strings.xml`, `app/src/main/res/values-vi/strings.xml`
+
+### Kiểm chứng
+- Chỉ soát mã tĩnh và soát diff; parse XML các layout/provider hợp lệ. Máy không có JDK/Android SDK nên chưa biên dịch APK; chạy GitHub Actions "Android build" sau khi đưa file lên để xác nhận.
+- Trên máy: thử 3 mức hiển thị bóng nổi (kể cả tắt Trợ năng khi ở mức 2 và 3); kiểm tra bóng nổi hiện trên màn hình khoá ở mức Trợ năng; bật/tắt giữ màn hình sáng từ lối tắt và kiểm tra màn hình không tắt sau thời gian chờ; xem ô màu hiện tại trong bảng chọn màu; mở danh sách hành động và xác nhận chỉ còn một mục "Lối tắt nâng cao" mở ra danh sách con; đặt widget lên launcher bên thứ ba ở ô rộng/cao khác nhau và kiểm tra: widget Nhạc ở ô thấp hiện dải ngang đầy đủ (không cắt ảnh bìa), Âm lượng ngang và Độ sáng dọc không dồn/chồng chữ, thanh dọc kéo dài theo chiều cao (1x2 lên 1x4), thanh ngang/dọc kéo được cả hai chiều (2x2).
+- Lưu ý: các thay đổi trên chưa được nâng phiên bản (vẫn `versionCode 30`, `versionName "0.3.0"`).
+
 ## 2026-12-17 — v0.3.0: chạm ngoài bảng theo từng bảng, bóng nổi, menu vòng cung và danh sách ảnh/GIF
 
 ### Yêu cầu

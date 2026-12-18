@@ -8,17 +8,6 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent">
 
-    <FrameLayout
-        android:id="@+id/widget_card"
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:layout_gravity="center">
-
-<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:layout_width="match_parent"
-    android:layout_height="match_parent">
-    </FrameLayout>
-
     <ImageView
         android:id="@+id/cover_bg"
         android:layout_width="match_parent"
@@ -117,7 +106,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="match_parent"
                     android:contentDescription="@null"
-                    android:scaleType="centerInside" />
+                    android:scaleType="fitCenter" />
 
                 <ImageButton
                     android:id="@+id/cover_play"
@@ -141,5 +130,4 @@
                 android:src="@android:color/transparent" />
         </LinearLayout>
     </LinearLayout>
-    </FrameLayout>
 </FrameLayout>

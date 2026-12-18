@@ -6,7 +6,7 @@
     android:minResizeWidth="40dp"
     android:minWidth="40dp"
     android:previewImage="@drawable/widget_preview_brightness_vertical"
-    android:resizeMode="vertical"
+    android:resizeMode="horizontal|vertical"
     android:targetCellHeight="2"
     android:targetCellWidth="1"
     android:updatePeriodMillis="1800000"

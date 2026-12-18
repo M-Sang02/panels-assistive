@@ -130,38 +130,19 @@ object GlassWidgets {
         return (if (width > 0) width else 180) to (if (height > 0) height else 110)
     }
 
-    /**
-     * Slot size in dp clamped to the RemoteViews-safe range. Launchers can
-     * report a slot far larger than the card was designed for, so the size is
-     * always bounded before it reaches a bitmap or a layout.
-     */
-    fun slotSizeDp(options: Bundle): Pair<Int, Int> {
-        val (width, height) = sizeDp(options)
-        return width.coerceIn(40, 420) to height.coerceIn(40, 420)
-    }
+    enum class MusicSize { SHORT, COMPACT, WIDE, LARGE }
 
     /**
-     * Copy of the launcher options with a fixed card size, so every painter
-     * and text scaler inside bind() sees the same clamped size as the view.
-     */
-    fun sizedOptions(options: Bundle, widthDp: Int, heightDp: Int): Bundle =
-        Bundle(options).apply {
-            putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, widthDp)
-            putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, widthDp)
-            putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, heightDp)
-            putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, heightDp)
-        }
-
-    enum class MusicSize { COMPACT, WIDE, LARGE }
-
-    /**
-     * The music card picks one of three layouts from the launcher-provided
-     * size: 2x2 compact, 4x2 wide, 4x4 large. Each layout keeps one-line text
-     * and a small centred transport cluster with fixed, evenly spaced sizes.
+     * The music card picks one of four layouts from the launcher-provided
+     * size: a short strip (2x1), 2x2 compact, 4x2 wide, 4x4 large. Each layout
+     * keeps one-line text and fits its slot instead of being clipped.
      */
     fun musicSize(options: Bundle): MusicSize {
         val (width, height) = sizeDp(options)
         return when {
+            // Short slot (2x1-ish): a horizontal strip with small art and one
+            // play button, so nothing is cut off at the bottom.
+            height < 100 -> MusicSize.SHORT
             // 4x4-ish square: both sides much larger than one grid cell. The
             // threshold is below 300dp because a 4x4 slot is often only ~290dp
             // on a 1080p phone once launcher padding is taken into account.
@@ -173,6 +154,7 @@ object GlassWidgets {
     }
 
     fun musicLayoutId(size: MusicSize): Int = when (size) {
+        MusicSize.SHORT -> R.layout.widget_music_short
         MusicSize.COMPACT -> R.layout.widget_music
         MusicSize.WIDE -> R.layout.widget_music_wide
         MusicSize.LARGE -> R.layout.widget_music_large
@@ -662,14 +644,6 @@ object WidgetLevelObserver {
 abstract class GlassWidgetProvider : AppWidgetProvider() {
     protected abstract fun layoutId(context: Context, options: Bundle): Int
 
-    /**
-     * Card size in dp inside the transparent outer frame. The default follows
-     * the launcher slot (clamped); widgets with a fixed aspect override this
-     * to keep their shape on third-party launchers that stretch the slot.
-     */
-    protected open fun cardSizeDp(context: Context, options: Bundle): Pair<Int, Int> =
-        GlassWidgets.slotSizeDp(options)
-
     /** 0..1 draws the white level fill over that share of the card; negative disables it. */
     protected open fun fillLevel(context: Context, options: Bundle): Float = -1f
 
@@ -724,28 +698,11 @@ abstract class GlassWidgetProvider : AppWidgetProvider() {
     private fun render(context: Context, manager: AppWidgetManager, widgetId: Int) {
         val options = manager.getAppWidgetOptions(widgetId)
         val accent = AppPrefs.widgetAccent(context)
-        val (cardWidthDp, cardHeightDp) = cardSizeDp(context, options)
-        val cardOptions = GlassWidgets.sizedOptions(options, cardWidthDp, cardHeightDp)
-        val layout = layoutId(context, cardOptions)
+        val layout = layoutId(context, options)
         val views = RemoteViews(context.packageName, layout)
         try {
-            // The transparent root keeps match_parent; the inner card is sized
-            // explicitly and centred, so extra slot space stays empty instead
-            // of stretching the pane and its controls.
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                runCatching {
-                    views.setViewLayoutWidth(
-                        R.id.widget_card, cardWidthDp.toFloat(), TypedValue.COMPLEX_UNIT_DIP
-                    )
-                }
-                runCatching {
-                    views.setViewLayoutHeight(
-                        R.id.widget_card, cardHeightDp.toFloat(), TypedValue.COMPLEX_UNIT_DIP
-                    )
-                }
-            }
-            bindBackground(context, views, cardOptions)
-            bind(context, views, widgetId, cardOptions, accent)
+            bindBackground(context, views, options)
+            bind(context, views, widgetId, options, accent)
             manager.updateAppWidget(widgetId, views)
         } catch (error: Throwable) {
             // One unsupported action must not leave the card unloadable;
@@ -886,11 +843,6 @@ class GlassVolumeVerticalWidget : GlassVolumeWidget() {
     override val fillVertical: Boolean = true
 
     override val showsStepIcons: Boolean = true
-
-    override fun cardSizeDp(context: Context, options: Bundle): Pair<Int, Int> {
-        val (width, height) = GlassWidgets.sizeDp(options)
-        return width.coerceIn(40, 110) to height.coerceIn(110, 200)
-    }
 }
 
 class GlassVolumeHorizontalWidget : GlassVolumeWidget() {
@@ -898,11 +850,6 @@ class GlassVolumeHorizontalWidget : GlassVolumeWidget() {
         R.layout.widget_volume_horizontal
 
     override val showsStepIcons: Boolean = true
-
-    override fun cardSizeDp(context: Context, options: Bundle): Pair<Int, Int> {
-        val (width, height) = GlassWidgets.sizeDp(options)
-        return width.coerceIn(110, 420) to height.coerceIn(40, 64)
-    }
 }
 
 /** Brightness card: writes the system slider, needs the WRITE_SETTINGS grant. */
@@ -964,11 +911,6 @@ class GlassBrightnessVerticalWidget : GlassBrightnessWidget() {
     override val fillVertical: Boolean = true
 
     override val showsStepIcons: Boolean = true
-
-    override fun cardSizeDp(context: Context, options: Bundle): Pair<Int, Int> {
-        val (width, height) = GlassWidgets.sizeDp(options)
-        return width.coerceIn(40, 110) to height.coerceIn(110, 200)
-    }
 }
 
 class GlassBrightnessHorizontalWidget : GlassBrightnessWidget() {
@@ -976,20 +918,10 @@ class GlassBrightnessHorizontalWidget : GlassBrightnessWidget() {
         R.layout.widget_brightness_horizontal
 
     override val showsStepIcons: Boolean = true
-
-    override fun cardSizeDp(context: Context, options: Bundle): Pair<Int, Int> {
-        val (width, height) = GlassWidgets.sizeDp(options)
-        return width.coerceIn(110, 420) to height.coerceIn(40, 64)
-    }
 }
 
 class GlassClockWidget : GlassWidgetProvider() {
     override fun layoutId(context: Context, options: Bundle): Int = R.layout.widget_clock
-
-    override fun cardSizeDp(context: Context, options: Bundle): Pair<Int, Int> {
-        val (width, height) = GlassWidgets.sizeDp(options)
-        return width.coerceIn(110, 420) to height.coerceIn(110, 260)
-    }
 
     override fun bind(
         context: Context,
@@ -1065,6 +997,7 @@ class GlassMusicWidget : GlassWidgetProvider() {
                 else -> "Chạm để mở nhạc"
             }
         val titleBase = when (size) {
+            GlassWidgets.MusicSize.SHORT -> 11f
             GlassWidgets.MusicSize.COMPACT -> 12f
             GlassWidgets.MusicSize.WIDE -> 14f
             GlassWidgets.MusicSize.LARGE -> 18f
@@ -1076,6 +1009,7 @@ class GlassMusicWidget : GlassWidgetProvider() {
             else -> 1f
         }
         val artistBase = when (size) {
+            GlassWidgets.MusicSize.SHORT -> 9f
             GlassWidgets.MusicSize.COMPACT -> 10f
             GlassWidgets.MusicSize.WIDE -> 11f
             GlassWidgets.MusicSize.LARGE -> 13f
@@ -1096,8 +1030,16 @@ class GlassMusicWidget : GlassWidgetProvider() {
         // calling setSelected here makes the launcher show a loading error.
 
         val (cardWidthDp, cardHeightDp) = GlassWidgets.sizeDp(options)
+        // A short compact slot hides the artist line instead of clipping the
+        // transport row below the card edge.
+        if (size == GlassWidgets.MusicSize.COMPACT && cardHeightDp < 125) {
+            views.setViewVisibility(R.id.widget_artist, android.view.View.GONE)
+        } else {
+            views.setViewVisibility(R.id.widget_artist, android.view.View.VISIBLE)
+        }
         val artDp = when (size) {
-            GlassWidgets.MusicSize.COMPACT -> 52
+            GlassWidgets.MusicSize.SHORT -> 36
+            GlassWidgets.MusicSize.COMPACT -> 44
             GlassWidgets.MusicSize.WIDE -> 68
             GlassWidgets.MusicSize.LARGE ->
                 (minOf(cardWidthDp, cardHeightDp) * 0.52f).roundToInt().coerceIn(96, 200)
@@ -1113,17 +1055,20 @@ class GlassMusicWidget : GlassWidgetProvider() {
         )
 
         val playCircleDp = when (size) {
-            GlassWidgets.MusicSize.COMPACT -> 34
+            GlassWidgets.MusicSize.SHORT -> 28
+            GlassWidgets.MusicSize.COMPACT -> 30
             GlassWidgets.MusicSize.WIDE -> 38
             GlassWidgets.MusicSize.LARGE -> 50
         }
         val playIconDp = when (size) {
-            GlassWidgets.MusicSize.COMPACT -> 14
+            GlassWidgets.MusicSize.SHORT -> 12
+            GlassWidgets.MusicSize.COMPACT -> 13
             GlassWidgets.MusicSize.WIDE -> 15
             GlassWidgets.MusicSize.LARGE -> 19
         }
         val skipCircleDp = when (size) {
-            GlassWidgets.MusicSize.COMPACT -> 26
+            GlassWidgets.MusicSize.SHORT -> 0
+            GlassWidgets.MusicSize.COMPACT -> 24
             GlassWidgets.MusicSize.WIDE -> 28
             GlassWidgets.MusicSize.LARGE -> 34
         }
@@ -1144,39 +1089,41 @@ class GlassMusicWidget : GlassWidgetProvider() {
                 GlassWidgets.dp(context, playIconDp)
             )
         )
-        views.setImageViewBitmap(
-            R.id.widget_prev,
-            GlassWidgets.transportCircleBitmap(
-                context,
-                "skip-back",
-                GlassWidgets.dp(context, skipCircleDp),
-                Color.argb(235, 255, 255, 255)
+        // The short strip layout has no Previous/Next buttons.
+        if (size != GlassWidgets.MusicSize.SHORT) {
+            views.setImageViewBitmap(
+                R.id.widget_prev,
+                GlassWidgets.transportCircleBitmap(
+                    context,
+                    "skip-back",
+                    GlassWidgets.dp(context, skipCircleDp),
+                    Color.argb(235, 255, 255, 255)
+                )
             )
-        )
-        views.setImageViewBitmap(
-            R.id.widget_next,
-            GlassWidgets.transportCircleBitmap(
-                context,
-                "skip-forward",
-                GlassWidgets.dp(context, skipCircleDp),
-                Color.argb(235, 255, 255, 255)
+            views.setImageViewBitmap(
+                R.id.widget_next,
+                GlassWidgets.transportCircleBitmap(
+                    context,
+                    "skip-forward",
+                    GlassWidgets.dp(context, skipCircleDp),
+                    Color.argb(235, 255, 255, 255)
+                )
             )
-        )
-
-        views.setOnClickPendingIntent(
-            R.id.widget_prev,
-            GlassWidgets.pending(
-                context, javaClass, GlassWidgets.ACTION_MEDIA_PREV,
-                widgetId * 16 + 2, widgetId
+            views.setOnClickPendingIntent(
+                R.id.widget_prev,
+                GlassWidgets.pending(
+                    context, javaClass, GlassWidgets.ACTION_MEDIA_PREV,
+                    widgetId * 16 + 2, widgetId
+                )
             )
-        )
-        views.setOnClickPendingIntent(
-            R.id.widget_next,
-            GlassWidgets.pending(
-                context, javaClass, GlassWidgets.ACTION_MEDIA_NEXT,
-                widgetId * 16 + 4, widgetId
+            views.setOnClickPendingIntent(
+                R.id.widget_next,
+                GlassWidgets.pending(
+                    context, javaClass, GlassWidgets.ACTION_MEDIA_NEXT,
+                    widgetId * 16 + 4, widgetId
+                )
             )
-        )
+        }
         // Playing anything → toggle it. Paused → toggle only the assigned app,
         // otherwise "play now" resumes/opens the card's own app.
         val toggleSession = now.hasSession &&
