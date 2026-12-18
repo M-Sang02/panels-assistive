@@ -648,9 +648,39 @@ object GlassUi {
         onOpacityChanged: ((Int) -> Unit)? = null,
         onPick: (Int) -> Unit
     ): LinearLayout {
+        var currentColor = initial
+        var currentOpacity = opacityPercent
+        val swatch = View(context).apply { contentDescription = "Màu hiện tại" }
+        fun paintSwatch() {
+            val preview = currentOpacity?.let { opacity ->
+                Color.argb(
+                    opacity.coerceIn(0, 100) * 255 / 100,
+                    Color.red(currentColor), Color.green(currentColor), Color.blue(currentColor)
+                )
+            } ?: currentColor
+            swatch.background = GradientDrawable().apply {
+                cornerRadius = dp(context, 9).toFloat()
+                setColor(preview)
+                setStroke(dp(context, 1), Color.argb(150, 255, 255, 255))
+            }
+        }
+        paintSwatch()
         val button = paletteButton(
-            context, initial, title, onPick, selected !in palette, palette,
-            opacityPercent, opacityMinimum, opacityTitle, onOpacityChanged
+            context, initial, title,
+            { color ->
+                currentColor = color
+                paintSwatch()
+                onPick(color)
+            },
+            selected !in palette, palette,
+            opacityPercent, opacityMinimum, opacityTitle,
+            onOpacityChanged?.let { changed ->
+                { opacity: Int ->
+                    currentOpacity = opacity
+                    paintSwatch()
+                    changed(opacity)
+                }
+            }
         ).apply {
             isClickable = false
             isFocusable = false
@@ -666,6 +696,9 @@ object GlassUi {
             isFocusable = true
             setOnClickListener { button.callOnClick() }
             addView(button, LinearLayout.LayoutParams(dp(context, 34), dp(context, 34)))
+            addView(swatch, LinearLayout.LayoutParams(dp(context, 34), dp(context, 34)).apply {
+                marginStart = dp(context, 10)
+            })
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT

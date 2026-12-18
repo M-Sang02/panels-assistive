@@ -3651,6 +3651,53 @@ enum class Gesture(val preferenceKey: String) {
     SWIPE_UP("swipe_up_action")
 }
 
+object KeepScreenOn {
+    private const val TAG = "PanelsAssistive"
+    private const val WAKE_LOCK_TAG = "PanelsAssistive:KeepScreenOn"
+    private var wakeLock: PowerManager.WakeLock? = null
+
+    @Synchronized
+    fun apply(context: Context) {
+        if (AppPrefs.keepScreenOn(context)) acquire(context.applicationContext) else release()
+    }
+
+    @Synchronized
+    fun setEnabled(context: Context, enabled: Boolean): Boolean =
+        if (enabled) acquire(context.applicationContext) else {
+            release()
+            true
+        }
+
+    @Synchronized
+    @Suppress("DEPRECATION")
+    private fun acquire(context: Context): Boolean {
+        wakeLock?.let { if (it.isHeld) return true }
+        val power = context.getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return false
+        return try {
+            val lock = power.newWakeLock(
+                PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP,
+                WAKE_LOCK_TAG
+            )
+            lock.setReferenceCounted(false)
+            lock.acquire()
+            wakeLock = lock
+            true
+        } catch (error: Exception) {
+            Log.e(TAG, "Unable to hold screen wake lock", error)
+            false
+        }
+    }
+
+    @Synchronized
+    fun release() {
+        try {
+            if (wakeLock?.isHeld == true) wakeLock?.release()
+        } catch (_: Exception) {
+        }
+        wakeLock = null
+    }
+}
+
 data class ActionChoice(
     val id: String,
     val label: String,
@@ -3687,6 +3734,11 @@ object ActionDispatcher {
     const val OPEN_SELECTED_SHORTCUT = "open_selected_shortcut"
     const val AUTO_ROTATION = "auto_rotation"
     const val KEEP_SCREEN_ON = "keep_screen_on"
+    const val ADVANCED_HIDDEN_SETTINGS = "advanced_hidden_settings"
+    const val ADVANCED_BATTERY_SAVER = "advanced_battery_saver"
+    const val ADVANCED_DEVELOPER_OPTIONS = "advanced_developer_options"
+    const val ADVANCED_APP_INFO = "advanced_app_info"
+    const val ADVANCED_ACCESSIBILITY = "advanced_accessibility"
     const val ROTATION_360 = "rotation_360"
     const val CIRCLE_SEARCH = "circle_search"
     const val NAV_GROUP = "navigation_group"
@@ -3702,7 +3754,9 @@ object ActionDispatcher {
     private val QUICK_ACTION_IDS = setOf(
         WIDGET_POPUP, RADIAL_MENU, BACKGROUND_RECORDING, FLASHLIGHT, AUTO_ROTATION, KEEP_SCREEN_ON,
         ROTATION_360, CIRCLE_SEARCH, NOTIFICATION_PANEL, NAV_BACK, NAV_HOME, NAV_RECENTS,
-        CALL_ASSISTANT, OPEN_ASSISTANT_SETTINGS, PAUSE_ACCESSIBILITY
+        CALL_ASSISTANT, OPEN_ASSISTANT_SETTINGS, PAUSE_ACCESSIBILITY,
+        ADVANCED_HIDDEN_SETTINGS, ADVANCED_BATTERY_SAVER, ADVANCED_DEVELOPER_OPTIONS,
+        ADVANCED_APP_INFO, ADVANCED_ACCESSIBILITY
     )
 
     private val SELECTABLE_ACTION_IDS = QUICK_ACTION_IDS + setOf(
@@ -3726,6 +3780,11 @@ object ActionDispatcher {
         add(ActionChoice(FLASHLIGHT, context.getString(R.string.action_flashlight)))
         add(ActionChoice(AUTO_ROTATION, context.getString(R.string.action_auto_rotation)))
         add(ActionChoice(KEEP_SCREEN_ON, context.getString(R.string.action_keep_screen_on)))
+        add(ActionChoice(ADVANCED_HIDDEN_SETTINGS, context.getString(R.string.action_advanced_hidden_settings)))
+        add(ActionChoice(ADVANCED_BATTERY_SAVER, context.getString(R.string.action_advanced_battery_saver)))
+        add(ActionChoice(ADVANCED_DEVELOPER_OPTIONS, context.getString(R.string.action_advanced_developer_options)))
+        add(ActionChoice(ADVANCED_APP_INFO, context.getString(R.string.action_advanced_app_info)))
+        add(ActionChoice(ADVANCED_ACCESSIBILITY, context.getString(R.string.action_advanced_accessibility)))
         add(ActionChoice(ROTATION_360, context.getString(R.string.action_rotate_360)))
         add(ActionChoice(CIRCLE_SEARCH, context.getString(R.string.action_circle_search)))
         add(ActionChoice(OPEN_SELECTED_APP, context.getString(R.string.action_open_selected_app)))
@@ -4252,6 +4311,16 @@ object ActionDispatcher {
             }
             ACCESSIBILITY_SETTINGS, PAUSE_ACCESSIBILITY ->
                 FloatBallService.closePanelsThenPauseAccessibility(context)
+            ADVANCED_HIDDEN_SETTINGS, ADVANCED_BATTERY_SAVER, ADVANCED_DEVELOPER_OPTIONS,
+            ADVANCED_APP_INFO, ADVANCED_ACCESSIBILITY -> {
+                if (!AdvancedShortcuts.open(context, action)) {
+                    Toast.makeText(
+                        context,
+                        R.string.advanced_shortcut_unavailable,
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+            }
             OPEN_APP -> context.startActivity(
                 Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             )
@@ -4259,35 +4328,41 @@ object ActionDispatcher {
     }
 
     /**
-     * Keep-screen-on: raises SCREEN_OFF_TIMEOUT to the maximum and restores the
-     * saved timeout when turned off. Shared by gestures, assistant, quick tiles
-     * and the expansion-panel buttons.
+     * Keep-screen-on: holds a screen wake lock so the display stays on even
+     * when the system timeout is capped. When WRITE_SETTINGS is granted the
+     * timeout is also raised and restored; the wake lock works without it.
+     * Shared by gestures, assistant, quick tiles and the expansion buttons.
      */
     fun toggleKeepScreenOn(context: Context) {
-        if (!Settings.System.canWrite(context)) {
-            context.startActivity(
-                Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS)
-                    .setData(android.net.Uri.parse("package:${context.packageName}"))
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            )
-            return
-        }
         try {
             if (AppPrefs.keepScreenOn(context)) {
-                Settings.System.putInt(
-                    context.contentResolver,
-                    Settings.System.SCREEN_OFF_TIMEOUT,
-                    AppPrefs.keepScreenOnTimeout(context)
-                )
+                KeepScreenOn.release()
+                if (Settings.System.canWrite(context) && AppPrefs.keepScreenOnTimeout(context) > 0) {
+                    runCatching {
+                        Settings.System.putInt(
+                            context.contentResolver,
+                            Settings.System.SCREEN_OFF_TIMEOUT,
+                            AppPrefs.keepScreenOnTimeout(context)
+                        )
+                    }
+                }
                 AppPrefs.setKeepScreenOn(context, false)
             } else {
-                val previous = Settings.System.getInt(
-                    context.contentResolver, Settings.System.SCREEN_OFF_TIMEOUT, 60000
-                ).takeIf { it in 15000..1800000 } ?: 60000
-                AppPrefs.setKeepScreenOnTimeout(context, previous)
-                Settings.System.putInt(
-                    context.contentResolver, Settings.System.SCREEN_OFF_TIMEOUT, Int.MAX_VALUE
-                )
+                if (Settings.System.canWrite(context)) {
+                    val previous = Settings.System.getInt(
+                        context.contentResolver, Settings.System.SCREEN_OFF_TIMEOUT, 60000
+                    ).takeIf { it in 15000..1800000 } ?: 60000
+                    AppPrefs.setKeepScreenOnTimeout(context, previous)
+                    runCatching {
+                        Settings.System.putInt(
+                            context.contentResolver, Settings.System.SCREEN_OFF_TIMEOUT, Int.MAX_VALUE
+                        )
+                    }
+                }
+                if (!KeepScreenOn.setEnabled(context, true)) {
+                    Toast.makeText(context, R.string.keep_screen_on_failed, Toast.LENGTH_SHORT).show()
+                    return
+                }
                 AppPrefs.setKeepScreenOn(context, true)
             }
         } catch (error: Exception) {
