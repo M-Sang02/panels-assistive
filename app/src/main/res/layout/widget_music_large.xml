@@ -5,6 +5,17 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent">
 
+    <FrameLayout
+        android:id="@+id/widget_card"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:layout_gravity="center">
+
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+    </FrameLayout>
+
     <ImageView
         android:id="@+id/widget_bg"
         android:layout_width="match_parent"
@@ -32,7 +43,7 @@
                 android:id="@+id/widget_art"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
-                android:scaleType="fitCenter"
+                android:scaleType="centerInside"
                 android:contentDescription="Ảnh bìa" />
         </FrameLayout>
 
@@ -106,7 +117,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="match_parent"
                     android:contentDescription="@null"
-                    android:scaleType="fitCenter" />
+                    android:scaleType="centerInside" />
 
                 <ImageButton
                     android:id="@+id/widget_play"
@@ -130,4 +141,5 @@
                 android:src="@android:color/transparent" />
         </LinearLayout>
     </LinearLayout>
+    </FrameLayout>
 </FrameLayout>

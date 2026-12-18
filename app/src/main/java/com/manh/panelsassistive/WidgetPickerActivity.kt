@@ -338,6 +338,8 @@ class WidgetPickerActivity : Activity() {
                         chooseNavAction(action.label)
                     } else if (action.id == ActionDispatcher.HIDE_FLOAT_BALL) {
                         chooseHideDuration()
+                    } else if (action.id == ActionDispatcher.ADVANCED_SHORTCUTS) {
+                        chooseAdvancedShortcut()
                     } else if (action.id == ActionDispatcher.ROTATION_360) {
                         chooseRotationMode()
                     } else {
@@ -373,6 +375,13 @@ class WidgetPickerActivity : Activity() {
                 ActionDispatcher.hideBallId(minutes),
                 ActionDispatcher.hideBallLabel(this, minutes)
             )
+        }
+    }
+
+    /** The advanced row opens its own list; the chosen concrete shortcut is saved. */
+    private fun chooseAdvancedShortcut() {
+        ActionDispatcher.pickAdvancedShortcut(this, null) { choice ->
+            saveAction(choice.id, choice.label)
         }
     }
 

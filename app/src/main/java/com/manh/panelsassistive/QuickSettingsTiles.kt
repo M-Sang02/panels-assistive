@@ -122,6 +122,7 @@ object QuickSettingsTiles {
         ActionDispatcher.selectedActionLabel(action)
             ?: ActionDispatcher.hideBallLabel(context, action)
             ?: ActionDispatcher.rotationLabel(context, action)
+            ?: ActionDispatcher.advancedLabel(context, action)
             ?: ActionDispatcher.quickActions(context)
                 .firstOrNull { it.id == ActionDispatcher.selectedActionType(action) }
                 ?.label

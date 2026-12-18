@@ -41,6 +41,7 @@ class ActionGlyphView(
             ActionDispatcher.ACCESSIBILITY_SETTINGS -> "accessibility"
             ActionDispatcher.PAUSE_ACCESSIBILITY -> "accessibility"
             ActionDispatcher.OPEN_APP -> "settings-2"
+            ActionDispatcher.ADVANCED_SHORTCUTS -> "sliders-horizontal"
             ActionDispatcher.ADVANCED_HIDDEN_SETTINGS -> "sliders-horizontal"
             ActionDispatcher.ADVANCED_BATTERY_SAVER -> "battery-charging"
             ActionDispatcher.ADVANCED_DEVELOPER_OPTIONS -> "code"

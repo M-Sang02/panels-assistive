@@ -3734,11 +3734,18 @@ object ActionDispatcher {
     const val OPEN_SELECTED_SHORTCUT = "open_selected_shortcut"
     const val AUTO_ROTATION = "auto_rotation"
     const val KEEP_SCREEN_ON = "keep_screen_on"
+    const val ADVANCED_SHORTCUTS = "advanced_shortcuts"
     const val ADVANCED_HIDDEN_SETTINGS = "advanced_hidden_settings"
     const val ADVANCED_BATTERY_SAVER = "advanced_battery_saver"
     const val ADVANCED_DEVELOPER_OPTIONS = "advanced_developer_options"
     const val ADVANCED_APP_INFO = "advanced_app_info"
     const val ADVANCED_ACCESSIBILITY = "advanced_accessibility"
+
+    /** Concrete advanced shortcuts; the picker shows one [ADVANCED_SHORTCUTS] row that opens these. */
+    val ADVANCED_ACTION_IDS = setOf(
+        ADVANCED_ACCESSIBILITY, ADVANCED_HIDDEN_SETTINGS, ADVANCED_BATTERY_SAVER,
+        ADVANCED_DEVELOPER_OPTIONS, ADVANCED_APP_INFO
+    )
     const val ROTATION_360 = "rotation_360"
     const val CIRCLE_SEARCH = "circle_search"
     const val NAV_GROUP = "navigation_group"
@@ -3755,8 +3762,7 @@ object ActionDispatcher {
         WIDGET_POPUP, RADIAL_MENU, BACKGROUND_RECORDING, FLASHLIGHT, AUTO_ROTATION, KEEP_SCREEN_ON,
         ROTATION_360, CIRCLE_SEARCH, NOTIFICATION_PANEL, NAV_BACK, NAV_HOME, NAV_RECENTS,
         CALL_ASSISTANT, OPEN_ASSISTANT_SETTINGS, PAUSE_ACCESSIBILITY,
-        ADVANCED_HIDDEN_SETTINGS, ADVANCED_BATTERY_SAVER, ADVANCED_DEVELOPER_OPTIONS,
-        ADVANCED_APP_INFO, ADVANCED_ACCESSIBILITY
+        ADVANCED_SHORTCUTS
     )
 
     private val SELECTABLE_ACTION_IDS = QUICK_ACTION_IDS + setOf(
@@ -3780,11 +3786,7 @@ object ActionDispatcher {
         add(ActionChoice(FLASHLIGHT, context.getString(R.string.action_flashlight)))
         add(ActionChoice(AUTO_ROTATION, context.getString(R.string.action_auto_rotation)))
         add(ActionChoice(KEEP_SCREEN_ON, context.getString(R.string.action_keep_screen_on)))
-        add(ActionChoice(ADVANCED_HIDDEN_SETTINGS, context.getString(R.string.action_advanced_hidden_settings)))
-        add(ActionChoice(ADVANCED_BATTERY_SAVER, context.getString(R.string.action_advanced_battery_saver)))
-        add(ActionChoice(ADVANCED_DEVELOPER_OPTIONS, context.getString(R.string.action_advanced_developer_options)))
-        add(ActionChoice(ADVANCED_APP_INFO, context.getString(R.string.action_advanced_app_info)))
-        add(ActionChoice(ADVANCED_ACCESSIBILITY, context.getString(R.string.action_advanced_accessibility)))
+        add(ActionChoice(ADVANCED_SHORTCUTS, context.getString(R.string.action_advanced_shortcuts)))
         add(ActionChoice(ROTATION_360, context.getString(R.string.action_rotate_360)))
         add(ActionChoice(CIRCLE_SEARCH, context.getString(R.string.action_circle_search)))
         add(ActionChoice(OPEN_SELECTED_APP, context.getString(R.string.action_open_selected_app)))
@@ -3820,6 +3822,40 @@ object ActionDispatcher {
      */
     fun pickerActions(context: Context, includeAssistant: Boolean = true): List<ActionChoice> =
         orderedActions(context, includeAssistant, expandedNav = false)
+
+    /** The concrete advanced shortcuts shown after picking the [ADVANCED_SHORTCUTS] row. */
+    fun advancedChoices(context: Context): List<ActionChoice> = listOf(
+        ActionChoice(ADVANCED_ACCESSIBILITY, context.getString(R.string.action_advanced_accessibility)),
+        ActionChoice(ADVANCED_HIDDEN_SETTINGS, context.getString(R.string.action_advanced_hidden_settings)),
+        ActionChoice(ADVANCED_BATTERY_SAVER, context.getString(R.string.action_advanced_battery_saver)),
+        ActionChoice(ADVANCED_DEVELOPER_OPTIONS, context.getString(R.string.action_advanced_developer_options)),
+        ActionChoice(ADVANCED_APP_INFO, context.getString(R.string.action_advanced_app_info))
+    )
+
+    /** Label of a saved concrete advanced shortcut ("advanced_accessibility" ...). */
+    fun advancedLabel(context: Context, action: String): String? =
+        advancedChoices(context).firstOrNull { it.id == selectedActionType(action) }?.label
+
+    /** Second step for the [ADVANCED_SHORTCUTS] row in every action picker. */
+    fun pickAdvancedShortcut(activity: Activity, current: String?, onPicked: (ActionChoice) -> Unit) {
+        val options = advancedChoices(activity)
+        GlassDialogs.show(
+            activity,
+            activity.getString(R.string.action_advanced_shortcuts),
+            options.map {
+                GlassDialogs.Item(
+                    id = it.id,
+                    label = it.label,
+                    actionId = it.id,
+                    glyph = ActionGlyphView.iconFor(it.id),
+                    selected = it.id == current
+                )
+            },
+            "Chọn lối tắt sẽ mở"
+        ) { picked ->
+            options.firstOrNull { it.id == picked.id }?.let(onPicked)
+        }
+    }
 
     fun navChoices(context: Context): List<ActionChoice> = listOf(
         ActionChoice(NAV_BACK, context.getString(R.string.action_nav_back), true),

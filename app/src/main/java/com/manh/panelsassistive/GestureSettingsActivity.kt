@@ -703,6 +703,10 @@ class GestureSettingsActivity : Activity() {
                         )
                     )
                 }
+            } else if (choice.id == ActionDispatcher.ADVANCED_SHORTCUTS) {
+                ActionDispatcher.pickAdvancedShortcut(this, null) { chosen ->
+                    openShortcutCreator(chosen)
+                }
             } else {
                 openShortcutCreator(choice)
             }
@@ -1229,9 +1233,14 @@ class GestureSettingsActivity : Activity() {
             ?: actions.firstOrNull {
                 it.id == ActionDispatcher.NAV_GROUP && selectedType in ActionDispatcher.NAV_IDS
             }
+            ?: actions.firstOrNull {
+                it.id == ActionDispatcher.ADVANCED_SHORTCUTS &&
+                    selectedType in ActionDispatcher.ADVANCED_ACTION_IDS
+            }
             ?: actions.first()
         val selectedName = ActionDispatcher.selectedActionLabel(selectedAction)
             ?: ActionDispatcher.navLabel(this, selectedType)
+            ?: ActionDispatcher.advancedLabel(this, selectedAction)
             ?: ActionDispatcher.hideBallLabel(this, selectedAction)
             ?: ActionDispatcher.rotationLabel(this, selectedAction)
             ?: selected.label
@@ -1383,6 +1392,8 @@ class GestureSettingsActivity : Activity() {
                     (choice.id == ActionDispatcher.NAV_GROUP && currentId in ActionDispatcher.NAV_IDS) ||
                     (choice.id == ActionDispatcher.HIDE_FLOAT_BALL &&
                         currentId.startsWith("${ActionDispatcher.HIDE_FLOAT_BALL}:")) ||
+                    (choice.id == ActionDispatcher.ADVANCED_SHORTCUTS &&
+                        currentId in ActionDispatcher.ADVANCED_ACTION_IDS) ||
                     (choice.id == ActionDispatcher.ROTATION_360 &&
                         ActionDispatcher.rotationMode(selectedAction) != null)
             )
@@ -1419,6 +1430,10 @@ class GestureSettingsActivity : Activity() {
                     "Chọn một nút điều hướng"
                 ) { navPicked ->
                     navs.firstOrNull { it.id == navPicked.id }?.let { commit(it) }
+                }
+            } else if (choice.id == ActionDispatcher.ADVANCED_SHORTCUTS) {
+                ActionDispatcher.pickAdvancedShortcut(this, currentId) { chosen ->
+                    commit(chosen)
                 }
             } else if (choice.id == ActionDispatcher.ROTATION_360) {
                 ActionDispatcher.pickRotationMode(

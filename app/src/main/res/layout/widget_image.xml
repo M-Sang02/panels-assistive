@@ -5,6 +5,17 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent">
 
+    <FrameLayout
+        android:id="@+id/widget_card"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:layout_gravity="center">
+
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+    </FrameLayout>
+
     <ImageView
         android:id="@+id/image_bg"
         android:layout_width="match_parent"
@@ -31,4 +42,5 @@
         android:text="Chạm để thêm ảnh hoặc mã QR"
         android:textColor="#E6FFFFFF"
         android:textSize="11sp" />
+    </FrameLayout>
 </FrameLayout>

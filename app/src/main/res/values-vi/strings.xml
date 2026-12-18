@@ -370,6 +370,7 @@
     <string name="action_notification_panel">Mở bảng thông báo (Trợ năng)</string>
     <string name="action_pause_accessibility">Tạm tắt Trợ năng</string>
     <string name="action_open_settings">Mở Bảng hỗ trợ</string>
+    <string name="action_advanced_shortcuts">Lối tắt nâng cao</string>
     <string name="action_advanced_accessibility">Trợ năng</string>
     <string name="action_advanced_hidden_settings">Mục cài đặt ẩn</string>
     <string name="action_advanced_battery_saver">Tiết kiệm pin</string>

@@ -130,6 +130,28 @@ object GlassWidgets {
         return (if (width > 0) width else 180) to (if (height > 0) height else 110)
     }
 
+    /**
+     * Slot size in dp clamped to the RemoteViews-safe range. Launchers can
+     * report a slot far larger than the card was designed for, so the size is
+     * always bounded before it reaches a bitmap or a layout.
+     */
+    fun slotSizeDp(options: Bundle): Pair<Int, Int> {
+        val (width, height) = sizeDp(options)
+        return width.coerceIn(40, 420) to height.coerceIn(40, 420)
+    }
+
+    /**
+     * Copy of the launcher options with a fixed card size, so every painter
+     * and text scaler inside bind() sees the same clamped size as the view.
+     */
+    fun sizedOptions(options: Bundle, widthDp: Int, heightDp: Int): Bundle =
+        Bundle(options).apply {
+            putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, widthDp)
+            putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, widthDp)
+            putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, heightDp)
+            putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, heightDp)
+        }
+
     enum class MusicSize { COMPACT, WIDE, LARGE }
 
     /**
@@ -640,6 +662,14 @@ object WidgetLevelObserver {
 abstract class GlassWidgetProvider : AppWidgetProvider() {
     protected abstract fun layoutId(context: Context, options: Bundle): Int
 
+    /**
+     * Card size in dp inside the transparent outer frame. The default follows
+     * the launcher slot (clamped); widgets with a fixed aspect override this
+     * to keep their shape on third-party launchers that stretch the slot.
+     */
+    protected open fun cardSizeDp(context: Context, options: Bundle): Pair<Int, Int> =
+        GlassWidgets.slotSizeDp(options)
+
     /** 0..1 draws the white level fill over that share of the card; negative disables it. */
     protected open fun fillLevel(context: Context, options: Bundle): Float = -1f
 
@@ -694,11 +724,28 @@ abstract class GlassWidgetProvider : AppWidgetProvider() {
     private fun render(context: Context, manager: AppWidgetManager, widgetId: Int) {
         val options = manager.getAppWidgetOptions(widgetId)
         val accent = AppPrefs.widgetAccent(context)
-        val layout = layoutId(context, options)
+        val (cardWidthDp, cardHeightDp) = cardSizeDp(context, options)
+        val cardOptions = GlassWidgets.sizedOptions(options, cardWidthDp, cardHeightDp)
+        val layout = layoutId(context, cardOptions)
         val views = RemoteViews(context.packageName, layout)
         try {
-            bindBackground(context, views, options)
-            bind(context, views, widgetId, options, accent)
+            // The transparent root keeps match_parent; the inner card is sized
+            // explicitly and centred, so extra slot space stays empty instead
+            // of stretching the pane and its controls.
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                runCatching {
+                    views.setViewLayoutWidth(
+                        R.id.widget_card, cardWidthDp.toFloat(), TypedValue.COMPLEX_UNIT_DIP
+                    )
+                }
+                runCatching {
+                    views.setViewLayoutHeight(
+                        R.id.widget_card, cardHeightDp.toFloat(), TypedValue.COMPLEX_UNIT_DIP
+                    )
+                }
+            }
+            bindBackground(context, views, cardOptions)
+            bind(context, views, widgetId, cardOptions, accent)
             manager.updateAppWidget(widgetId, views)
         } catch (error: Throwable) {
             // One unsupported action must not leave the card unloadable;
@@ -839,6 +886,11 @@ class GlassVolumeVerticalWidget : GlassVolumeWidget() {
     override val fillVertical: Boolean = true
 
     override val showsStepIcons: Boolean = true
+
+    override fun cardSizeDp(context: Context, options: Bundle): Pair<Int, Int> {
+        val (width, height) = GlassWidgets.sizeDp(options)
+        return width.coerceIn(40, 110) to height.coerceIn(110, 200)
+    }
 }
 
 class GlassVolumeHorizontalWidget : GlassVolumeWidget() {
@@ -846,6 +898,11 @@ class GlassVolumeHorizontalWidget : GlassVolumeWidget() {
         R.layout.widget_volume_horizontal
 
     override val showsStepIcons: Boolean = true
+
+    override fun cardSizeDp(context: Context, options: Bundle): Pair<Int, Int> {
+        val (width, height) = GlassWidgets.sizeDp(options)
+        return width.coerceIn(110, 420) to height.coerceIn(40, 64)
+    }
 }
 
 /** Brightness card: writes the system slider, needs the WRITE_SETTINGS grant. */
@@ -907,6 +964,11 @@ class GlassBrightnessVerticalWidget : GlassBrightnessWidget() {
     override val fillVertical: Boolean = true
 
     override val showsStepIcons: Boolean = true
+
+    override fun cardSizeDp(context: Context, options: Bundle): Pair<Int, Int> {
+        val (width, height) = GlassWidgets.sizeDp(options)
+        return width.coerceIn(40, 110) to height.coerceIn(110, 200)
+    }
 }
 
 class GlassBrightnessHorizontalWidget : GlassBrightnessWidget() {
@@ -914,10 +976,20 @@ class GlassBrightnessHorizontalWidget : GlassBrightnessWidget() {
         R.layout.widget_brightness_horizontal
 
     override val showsStepIcons: Boolean = true
+
+    override fun cardSizeDp(context: Context, options: Bundle): Pair<Int, Int> {
+        val (width, height) = GlassWidgets.sizeDp(options)
+        return width.coerceIn(110, 420) to height.coerceIn(40, 64)
+    }
 }
 
 class GlassClockWidget : GlassWidgetProvider() {
     override fun layoutId(context: Context, options: Bundle): Int = R.layout.widget_clock
+
+    override fun cardSizeDp(context: Context, options: Bundle): Pair<Int, Int> {
+        val (width, height) = GlassWidgets.sizeDp(options)
+        return width.coerceIn(110, 420) to height.coerceIn(110, 260)
+    }
 
     override fun bind(
         context: Context,
