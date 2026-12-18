@@ -121,6 +121,8 @@
     <string name="panel_preview">Panel preview</string>
     <string name="preview_panel_outside_app">Open live preview</string>
     <string name="add_panel_item">Add to panel</string>
+    <string name="quick_panel_settings">Triple-tap opens panel settings</string>
+    <string name="quick_panel_settings_description">When the panel is open, triple-tap the floating ball to open the widget panel settings. Turn off to disable this shortcut.</string>
     <string name="portrait_panels">Portrait</string>
     <string name="landscape_panels">Landscape</string>
     <string name="panel_columns">Grid columns</string>

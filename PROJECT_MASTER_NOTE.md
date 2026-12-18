@@ -1,5 +1,67 @@
 # Panels Assistive v0.3.0
 
+## 2026-12-18 — Hộp công cụ sửa bảng theo bóng nổi và nút về trang chủ
+
+### Yêu cầu
+- Khi bảng tiện ích đang mở, nhấn giữ bóng nổi vẫn vào chế độ sửa như cũ nhưng hiện thêm một hộp công cụ nhỏ giống thanh ghi âm nền nhanh.
+- Hộp có 4 nút biểu tượng: bút (sửa toàn diện mọi thứ như cũ), x (chỉ xoá), tỉ lệ (chỉ đổi kích thước), di chuyển (chỉ di chuyển) — cùng biểu tượng với cài đặt.
+- Hộp đi theo bóng nổi, mặc định nằm trên bóng nổi (không dịch bóng nổi xuống dưới); nếu bóng nổi ở sát trên cùng thì hộp lật xuống dưới. Bóng nổi bên dưới vẫn dùng để đóng chế độ này như cũ.
+- Thêm nút tròn ở góc trên bên phải của mọi trang cài đặt; nhấn vào quay về tab trang chủ của ứng dụng (nơi có Hành động và cử chỉ, bảng tiện ích…).
+
+### Thay đổi trong mã
+- `FloatBallService.kt`:
+  - Thêm `PopupEditMode { ALL, DELETE, RESIZE, MOVE }` và `popupEditModeKind` (mặc định `ALL`); `showPopupItemControls()` chỉ thêm nút xoá / đổi kích thước / di chuyển theo chế độ đang chọn.
+  - Thêm cửa sổ overlay nhỏ `popupEditToolbar` (LinearLayout bo tròn, 4 nút tròn 44dp: `pencil`, `x`, `expand`, `move`; nút đang chọn tô xanh) bằng `WindowManager` với kiểu `overlayWindowType()`. `showPanelEditToolbar()`, `removePanelEditToolbar()`, `refreshPanelEditToolbar()`, `syncPanelEditToolbar()`.
+  - `updatePanelEditToolbarPosition()` đặt hộp giữa theo bóng nổi, phía trên cách 8dp; nếu không đủ chỗ trên thì đặt dưới bóng nổi; gọi lại khi bóng nổi kéo/ngắm cạnh/đổi vị trí (`updateAttachedBallPosition`, `repositionFloatBall`).
+  - `longPressRunnable` khi bảng đang mở: bật sửa thì chọn `ALL`, dựng lại lưới, đưa bóng nổi lên trước rồi hiện hộp; tắt sửa thì ẩn hộp. Ẩn hộp khi đóng bảng, gỡ bóng nổi, mở trình chọn widget; hiện lại khi bảng hiện lại.
+- `GlassUi.kt`: thêm `homeButton(context)` (nút tròn 36dp biểu tượng `home`) và `openSettingsHome(activity)` mở `MainActivity` với cờ `EXTRA_OPEN_HOME` (`CLEAR_TOP | SINGLE_TOP`); `backBar()` tách vùng “Quay lại” và đặt nút trang chủ ở bên phải.
+- `MainActivity.kt`: xử lý `EXTRA_OPEN_HOME` trong `onResume()` — chọn tab `ACTIONS_AND_PANELS`, xoá bộ nhớ cuộn và cuộn lên đầu.
+- `WidgetPanelSettingsActivity.kt`, `BackgroundSettingsActivity.kt`: thêm nút tròn trang chủ ở góc trên bên phải tiêu đề (hai màn này không dùng `backBar`). Các màn dùng `backBar` (Cài đặt nâng cao, Thao tác và cử chỉ, Bóng nổi, Bảng mở rộng, Ghi âm nhanh, Hiệu ứng, Widget, Giao diện, Chỉnh sửa icon, Tìm kiếm vòng, Cửa sổ tự do, Lối tắt nâng cao, Nền bảng…) tự có nút này.
+
+### Tệp thay đổi
+- `PROJECT_MASTER_NOTE.md`
+- `app/src/main/java/com/manh/panelsassistive/FloatBallService.kt`
+- `app/src/main/java/com/manh/panelsassistive/GlassUi.kt`
+- `app/src/main/java/com/manh/panelsassistive/MainActivity.kt`
+- `app/src/main/java/com/manh/panelsassistive/WidgetPanelSettingsActivity.kt`
+- `app/src/main/java/com/manh/panelsassistive/BackgroundSettingsActivity.kt`
+
+### Kiểm chứng
+- Soát mã tĩnh và soát diff; máy không có JDK/Android SDK nên chưa biên dịch APK; chạy GitHub Actions "Android build" sau khi đưa file lên để xác nhận.
+- Trên máy: mở bảng tiện ích rồi nhấn giữ bóng nổi — hộp 4 nút hiện trên bóng nổi; thử lần lượt bút/x/tỉ lệ/di chuyển để xem đúng nút điều khiển trên từng mục; kéo bóng nổi và kéo sát mép trên để kiểm tra hộp đi theo và lật xuống; đóng bảng hoặc nhấn giữ lại để ẩn hộp; mở vài trang cài đặt và nhấn nút tròn góc trên bên phải để về tab trang chủ.
+
+## 2026-12-18 — Chạm 3 lần vào cài đặt bảng, kéo sắp xếp bảng và 3 nút sửa riêng
+
+### Yêu cầu
+- Chạm bóng nổi 3 lần khi bảng tiện ích đang mở thì vào thẳng cài đặt bảng tiện ích, không mở hộp "Quản lý bảng" nữa và không cần từ 2 bảng trở lên.
+- Bỏ tab/hộp quản lý bảng khi chạm 3 lần vì đã gộp vào cài đặt.
+- Thêm công tắc bật/tắt mở nhanh cài đặt bảng (mặc định bật; tắt thì chạm 3 lần không vào nữa).
+- Bảng chọn bảng ("Chọn bảng") có nút nhấn giữ để kéo sắp xếp lại thứ tự bảng xuất hiện, giống menu vòng.
+- Trong bản xem trước bảng, khi nhấn nút sửa (bút chì) thì hiện thêm 3 nút bên dưới, tổng cộng 6 nút và 6 biểu tượng: di chuyển, đổi kích thước, xoá. Mỗi nút chỉ hiện chức năng riêng của nó.
+- Xoá cơ chế nhấn giữ 3 nút cũ để mở chức năng; nhấn lại nút đang dùng hoặc nhấn lại nút sửa để đóng sửa và ẩn 3 nút dưới.
+
+### Thay đổi trong mã
+- `AssistiveCore.kt`: `AppPrefs` thêm khóa `quick_panel_settings` (mặc định `true`) với `quickPanelSettingsEnabled` / `setQuickPanelSettingsEnabled`.
+- `FloatBallService.kt`: khi bảng đang mở, chạm 3 lần gọi `openPanelSettingsFromPopup()` — kiểm tra công tắc, đóng bảng, mở `WidgetPanelSettingsActivity` (kèm cờ bố cục ngang). Xoá `showPanelOrderDialog()` và mọi chỗ gọi hộp "Quản lý bảng"; không còn điều kiện phải có từ 2 bảng.
+- `WidgetPanelSettingsActivity.kt`:
+  - Hàng nút dưới bản xem trước đổi thành cột 2 hàng: hàng trên giữ 3 nút mắt / thêm / sửa; hàng dưới chỉ hiện khi đang sửa với 3 nút di chuyển (`move`), đổi kích thước (`expand`), xoá (`trash`).
+  - Bỏ toàn bộ `setOnLongClickListener` trên 3 nút cũ. `toggleEditMode()`: nhấn nút sửa lần nữa khi đang sửa luôn tắt sửa; nhấn lại nút chế độ đang dùng cũng tắt sửa và ẩn hàng dưới.
+  - Hộp "Chọn bảng": `showPanelPickerSheet()` dựng lại danh sách theo thứ tự mới; mỗi dòng có biểu tượng tay nắm `grip`, nhấn giữ để kéo (`startPanelRowDrag`, `ACTION_DROP`) rồi gọi `AppPrefs.movePanel()`, cập nhật lại danh sách và nhãn bảng đang chọn.
+  - `settingsCard()`: thêm công tắc "Chạm 3 lần mở nhanh cài đặt bảng" kèm mô tả.
+- `values/strings.xml`, `values-vi/strings.xml`: thêm chữ `quick_panel_settings`, `quick_panel_settings_description`.
+
+### Tệp thay đổi
+- `PROJECT_MASTER_NOTE.md`
+- `app/src/main/java/com/manh/panelsassistive/AssistiveCore.kt`
+- `app/src/main/java/com/manh/panelsassistive/FloatBallService.kt`
+- `app/src/main/java/com/manh/panelsassistive/WidgetPanelSettingsActivity.kt`
+- `app/src/main/res/values/strings.xml`
+- `app/src/main/res/values-vi/strings.xml`
+
+### Kiểm chứng
+- Parse XML hai file chữ hợp lệ; soát mã tĩnh và tìm không còn `showPanelOrderDialog` / `manage_panels` trong `FloatBallService.kt`. Máy không có JDK/Android SDK nên chưa biên dịch APK; chạy GitHub Actions "Android build" sau khi đưa file lên để xác nhận.
+- Trên máy: mở bảng tiện ích, chạm bóng nổi 3 lần khi chỉ có 1 bảng và khi có nhiều bảng — phải vào thẳng cài đặt bảng; tắt công tắc "Chạm 3 lần mở nhanh cài đặt bảng" rồi thử lại — không vào nữa; mở "Chọn bảng", nhấn giữ một dòng rồi kéo lên/xuống để đổi thứ tự và kiểm tra thứ tự bảng khi mở bảng; trong bản xem trước nhấn nút sửa để hiện 3 nút dưới, thử từng chế độ chỉ di chuyển / chỉ đổi kích thước / chỉ xoá, rồi nhấn lại nút đó và nút sửa để ẩn 3 nút dưới.
+
 ## 2026-12-18 — Mức hiển thị Trợ năng cho bóng nổi, Giữ màn hình sáng, gộp Lối tắt nâng cao và widget không bị kéo giãn
 
 ### Yêu cầu
@@ -24,6 +86,7 @@
 - `AdvancedShortcutsActivity.kt`: danh sách lối tắt lấy từ `AdvancedShortcuts.entries` (gồm cả Trợ năng).
 - `ActionGlyphView.kt`, `QuickSettingsTiles.kt`: thêm biểu tượng và nhãn cho nhóm lối tắt nâng cao.
 - `GlassWidgets.kt`: bỏ `slotSizeDp`, `sizedOptions`, `cardSizeDp` và đoạn ép kích thước `widget_card` trong `render()`; `render()` trở lại đúng cách cũ (`layoutId` + `bindBackground` + `bind` theo kích thước ô launcher). Widget Nhạc 2x2 thu gọn ảnh bìa 44dp, nút nhỏ hơn và ẩn dòng nghệ sĩ khi ô thấp hơn 125dp thay vì cắt cụt; các cỡ khác giữ nguyên.
+- Widget Âm lượng/Độ sáng: biểu tượng, nút +/- và % tự co giãn theo kích thước ô (tỉ lệ theo diện tích, giới hạn 0.75–2 lần); ảnh trong layout dùng `wrap_content` + `adjustViewBounds` để đổi cỡ thật khi kéo to/nhỏ.
 - `widget_music.xml`: thu gọn khoảng cách để vừa ô 2x2. `widget_volume_horizontal.xml`, `widget_brightness_horizontal.xml`: căn lại cụm icon/giá trị ở giữa (icon 14dp, chữ 13sp, chừa lề 32dp hai bên) và nút -/+ 16dp cách mép 14dp để không dồn hoặc chồng nhau. `widget_volume_vertical.xml`, `widget_brightness_vertical.xml`: cụm giữa chừa lề trên/dưới 28dp, nút +/- 16dp cách mép 12dp.
 - `glass_widget_volume_*.xml`, `glass_widget_brightness_*.xml`: đổi `resizeMode` thành `horizontal|vertical` để thanh dọc/ngang kéo được cả hai chiều (ví dụ 2x2) và thanh dọc dài ra theo chiều cao ô. Các layout thanh dùng `match_parent` nên tự giãn theo ô, không có rule ép khung/maxHeight dùng chung.
 - `MainActivity.kt`, `BootReceiver.kt`, `SettingsScreen.kt`, `Themes.kt`, `AndroidManifest.xml`: dùng `hasOverlayPermission`, đồng bộ mức hiển thị, thêm quyền `WAKE_LOCK`, gọi `KeepScreenOn.apply` khi khởi động ứng dụng.

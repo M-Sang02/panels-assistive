@@ -69,7 +69,16 @@ class MainActivity : Activity() {
             GlassWidgets.refreshAll(this)
             Toast.makeText(this, "Đã khôi phục nội dung widget ảnh.", Toast.LENGTH_SHORT).show()
         }
-        val previousScroll = settingsScroll?.scrollY ?: settingsScrollByTab[settingsTab] ?: 0
+        val openHome = intent.getBooleanExtra(EXTRA_OPEN_HOME, false)
+        if (openHome) {
+            intent.removeExtra(EXTRA_OPEN_HOME)
+            settingsTab = SettingsScreen.Tab.ACTIONS_AND_PANELS
+            settingsScrollByTab.clear()
+            settingsScroll = null
+        }
+        val previousScroll = if (openHome) 0 else {
+            settingsScroll?.scrollY ?: settingsScrollByTab[settingsTab] ?: 0
+        }
         settingsScrollByTab[settingsTab] = previousScroll
         renderSettings(previousScroll)
         launchRequestedPicker()
@@ -487,6 +496,8 @@ class MainActivity : Activity() {
             "com.manh.panelsassistive.extra.RECORDING_OVERLAY_REQUESTED"
         const val EXTRA_SHORTCUT_ACTION =
             "com.manh.panelsassistive.extra.SHORTCUT_ACTION"
+        const val EXTRA_OPEN_HOME =
+            "com.manh.panelsassistive.extra.OPEN_HOME"
         private const val REQUEST_CAMERA = 41
         private const val REQUEST_FLOAT_ICON_STATIC = 42
         private const val REQUEST_FLOAT_ICON_GIF = 43

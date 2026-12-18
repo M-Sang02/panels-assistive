@@ -29,9 +29,18 @@ class BackgroundSettingsActivity : Activity() {
             setPadding(dp(18), dp(16), dp(18), dp(28))
             background = GlassUi.pageBackground()
         }
-        root.addView(body(getString(R.string.brand_name), 11f, GlassUi.ACCENT, bold = true).apply {
-            letterSpacing = 0.18f
-        })
+        root.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(body(getString(R.string.brand_name), 11f, GlassUi.ACCENT, bold = true).apply {
+                letterSpacing = 0.18f
+            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            addView(GlassUi.homeButton(this@BackgroundSettingsActivity),
+                LinearLayout.LayoutParams(dp(36), dp(36)))
+        }, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ))
         root.addView(body("Nền bảng", 24f, GlassUi.TEXT_PRIMARY, bold = true).apply {
             setPadding(0, dp(6), 0, dp(4))
         })

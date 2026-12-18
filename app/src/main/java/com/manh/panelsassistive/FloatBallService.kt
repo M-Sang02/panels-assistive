@@ -100,6 +100,10 @@ class FloatBallService : Service() {
     private var popupTemporarilyHidden = false
     private var hideRestore: Runnable? = null
     private var popupEditMode = false
+    private var popupEditModeKind = PopupEditMode.ALL
+    private var popupEditToolbar: View? = null
+    private var popupEditToolbarParams: WindowManager.LayoutParams? = null
+    private val popupEditToolbarButtons = mutableMapOf<PopupEditMode, View>()
     private var popupScroller: android.widget.HorizontalScrollView? = null
     private var popupViewport: ScrollView? = null
     /** Full-screen still for the screen blur scope in the Trợ năng mode. */
@@ -128,6 +132,7 @@ class FloatBallService : Service() {
 
     private enum class OverlaySurface { NONE, WIDGETS, EXPANSION, BRIGHTNESS, RADIAL }
     private enum class IdlePresentation { NORMAL, FADE, PEEK, EDGE_BAR }
+    private enum class PopupEditMode { ALL, DELETE, RESIZE, MOVE }
 
     private val torchCallback = object : CameraManager.TorchCallback() {
         override fun onTorchModeChanged(cameraId: String, enabled: Boolean) {
@@ -183,6 +188,7 @@ class FloatBallService : Service() {
         tapCount = 0
         if (popupList != null && popupDialog?.isShowing == true) {
             popupEditMode = !popupEditMode
+            if (popupEditMode) popupEditModeKind = PopupEditMode.ALL
             populateWidgetList()
             Toast.makeText(
                 this,
@@ -190,6 +196,7 @@ class FloatBallService : Service() {
                 Toast.LENGTH_SHORT
             ).show()
             bringFloatBallToFront()
+            syncPanelEditToolbar()
         } else {
             ActionDispatcher.dispatch(
                 this,
@@ -213,7 +220,7 @@ class FloatBallService : Service() {
             when (taps) {
                 1 -> removePopup()
                 2 -> switchToNextPanel()
-                3 -> showPanelOrderDialog()
+                3 -> openPanelSettingsFromPopup()
             }
             return
         }
@@ -398,6 +405,7 @@ class FloatBallService : Service() {
                     }
                     if (floatBall == null && AppPrefs.floatBallEnabled(this)) showFloatBall()
                     bringFloatBallToFront()
+                    syncPanelEditToolbar()
                     return START_STICKY
                 }
                 if (popup != null) {
@@ -410,6 +418,7 @@ class FloatBallService : Service() {
                 }
                 if (floatBall == null && AppPrefs.floatBallEnabled(this)) showFloatBall()
                 bringFloatBallToFront()
+                syncPanelEditToolbar()
                 return START_STICKY
             }
             ACTION_UPDATE_FLOAT_BALL -> {
@@ -985,7 +994,7 @@ class FloatBallService : Service() {
             if (tapCount >= 3) {
                 val taps = tapCount
                 tapCount = 0
-                if (taps == 3) showPanelOrderDialog()
+                if (taps == 3) openPanelSettingsFromPopup()
             } else {
                 handler.postDelayed(
                     tapSequenceRunnable,
@@ -1020,262 +1029,15 @@ class FloatBallService : Service() {
         showPopup()
     }
 
-    private fun showPanelOrderDialog() {
+    /** Triple tap while the panel is open jumps straight to the panel settings. */
+    private fun openPanelSettingsFromPopup() {
+        if (!AppPrefs.quickPanelSettingsEnabled(this)) return
         val landscape = usesLandscapeLayout()
-        if (popupDialog?.isShowing != true || AppPrefs.panelPages(this, landscape).size < 2) return
-
-        val dialog = Dialog(this)
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(12), dp(16), dp(14))
-            background = frostedPanelBackground(24, Color.rgb(11, 24, 40), 97)
-        }
-        val rows = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        var refreshPopupAfterDismiss = false
-        val removedWidgetIds = mutableSetOf<Int>()
-        lateinit var renderRows: () -> Unit
-
-        fun removePanelContents(page: WidgetPanelPage) {
-            page.items.filter { it.type == PanelItemType.WIDGET }.forEach { item ->
-                item.value.toIntOrNull()?.let(removedWidgetIds::add)
-            }
-            AppPrefs.removePanel(this, landscape, page.id)
-            refreshPopupAfterDismiss = true
-            renderRows()
-            if (AppPrefs.panelPages(this, landscape).size < 2) dialog.dismiss()
-        }
-
-        fun confirmDeletePanel(page: WidgetPanelPage) {
-            val sheet = GlassDialogs.sheetOverlay(
-                this,
-                getString(R.string.delete_panel),
-                getString(R.string.panel_order_delete_confirmation, page.name),
-                cancelLabel = null
-            )
-            sheet.content.addView(LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(0, dp(12), 0, dp(10))
-                addView(
-                    GlassDialogs.roundButton(this@FloatBallService, "x", prominent = false) {
-                        sheet.dismiss()
-                    },
-                    LinearLayout.LayoutParams(0, dp(52), 1f)
-                )
-                addView(
-                    GlassDialogs.roundButton(this@FloatBallService, "check", prominent = true) {
-                        sheet.dismiss()
-                        removePanelContents(page)
-                    },
-                    LinearLayout.LayoutParams(0, dp(52), 1f).apply {
-                        marginStart = dp(10)
-                    }
-                )
-            })
-            sheet.show(overlayWindowType())
-        }
-
-        fun renamePanel(page: WidgetPanelPage) {
-            val sheet = GlassDialogs.sheetOverlay(
-                this,
-                getString(R.string.rename_panel),
-                "Đặt tên mới cho bảng."
-            )
-            val input = EditText(this).apply {
-                setText(page.name)
-                setSelection(page.name.length)
-                setSingleLine(true)
-                hint = getString(R.string.panel_name_hint)
-                setHintTextColor(GlassUi.TEXT_MUTED)
-                setTextColor(GlassUi.TEXT_PRIMARY)
-                textSize = 15f
-                background = GlassUi.fieldBackground(this@FloatBallService, 14)
-                setPadding(dp(14), 0, dp(14), 0)
-            }
-            sheet.content.addView(input, LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                dp(50)
-            ))
-            sheet.content.addView(GlassUi.actionButton(this, "Lưu", prominent = true) {
-                val name = input.text.toString().trim()
-                if (name.isBlank()) {
-                    input.error = getString(R.string.panel_name_required)
-                    return@actionButton
-                }
-                sheet.dismiss()
-                AppPrefs.updatePanel(this, landscape, page.copy(name = name))
-                refreshPopupAfterDismiss = true
-                renderRows()
-            })
-            sheet.show(overlayWindowType())
-        }
-
-        fun duplicatePanel(page: WidgetPanelPage) {
-            val existing = AppPrefs.panelPages(this, landscape).map { it.name }.toSet()
-            var candidate = "${page.name} (bản sao)"
-            var index = 2
-            while (candidate in existing) {
-                candidate = "${page.name} (bản sao $index)"
-                index++
-            }
-            AppPrefs.duplicatePanel(this, landscape, page.id, candidate) ?: return
-            refreshPopupAfterDismiss = true
-            renderRows()
-        }
-
-        fun showRowActions(page: WidgetPanelPage) {
-            val actions = listOf(
-                GlassDialogs.Item(
-                    "rename",
-                    getString(R.string.rename_panel),
-                    "Đổi tên bảng",
-                    glyph = "pencil"
-                ),
-                GlassDialogs.Item(
-                    "duplicate",
-                    getString(R.string.duplicate_panel),
-                    "Tạo một bản sao y hệt",
-                    glyph = "copy"
-                ),
-                GlassDialogs.Item(
-                    "delete",
-                    getString(R.string.delete_panel),
-                    "Xoá bảng và các mục bên trong",
-                    glyph = "trash"
-                )
-            )
-            GlassDialogs.showOverlay(
-                this,
-                page.name,
-                actions,
-                windowType = overlayWindowType()
-            ) { item ->
-                when (item.id) {
-                    "rename" -> renamePanel(page)
-                    "duplicate" -> duplicatePanel(page)
-                    "delete" -> confirmDeletePanel(page)
-                }
-            }
-        }
-
-        renderRows = {
-            rows.removeAllViews()
-            val pages = AppPrefs.panelPages(this, landscape)
-            val selectedId = AppPrefs.currentPanelId(this, landscape)
-            pages.forEachIndexed { index, page ->
-                val row = LinearLayout(this).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    gravity = Gravity.CENTER_VERTICAL
-                    setPadding(dp(10), dp(6), dp(6), dp(6))
-                    background = frostedPanelBackground(
-                        16,
-                        if (page.id == selectedId) Color.rgb(42, 87, 128) else Color.rgb(29, 42, 58),
-                        82
-                    )
-                }
-                row.addView(TextView(this).apply {
-                    text = page.name
-                    textSize = 14f
-                    setTextColor(Color.WHITE)
-                    maxLines = 1
-                    ellipsize = android.text.TextUtils.TruncateAt.END
-                    gravity = Gravity.CENTER_VERTICAL
-                }, LinearLayout.LayoutParams(0, dp(42), 1f))
-                fun orderIcon(
-                    glyph: String,
-                    tint: Int,
-                    description: Int,
-                    enabled: Boolean,
-                    action: () -> Unit
-                ) = FrameLayout(this).apply {
-                    contentDescription = getString(description)
-                    background = roundedControlBackground()
-                    isEnabled = enabled
-                    alpha = if (enabled) 1f else 0.4f
-                    addView(
-                        LucideGlyphView(this@FloatBallService, glyph, tint),
-                        FrameLayout.LayoutParams(dp(18), dp(18), Gravity.CENTER)
-                    )
-                    setOnClickListener { if (enabled) action() }
-                }
-                row.addView(orderIcon("chevron-up", GlassUi.ICON_COLOR, R.string.move_panel_up, index > 0) {
-                    AppPrefs.movePanel(this, landscape, index, index - 1)
-                    Toast.makeText(this, R.string.panel_order_changed, Toast.LENGTH_SHORT).show()
-                    renderRows()
-                }, LinearLayout.LayoutParams(dp(40), dp(40)).apply {
-                    marginStart = dp(6)
-                })
-                row.addView(orderIcon("chevron-down", GlassUi.ICON_COLOR, R.string.move_panel_down, index < pages.lastIndex) {
-                    AppPrefs.movePanel(this, landscape, index, index + 1)
-                    Toast.makeText(this, R.string.panel_order_changed, Toast.LENGTH_SHORT).show()
-                    renderRows()
-                }, LinearLayout.LayoutParams(dp(40), dp(40)).apply {
-                    marginStart = dp(4)
-                })
-                row.addView(orderIcon("more-vertical", GlassUi.ICON_COLOR, R.string.panel_actions, true) {
-                    showRowActions(page)
-                }, LinearLayout.LayoutParams(dp(40), dp(40)).apply {
-                    marginStart = dp(4)
-                })
-                rows.addView(row, LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { bottomMargin = dp(8) })
-            }
-        }
-
-        root.addView(LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            addView(TextView(this@FloatBallService).apply {
-                text = getString(R.string.manage_panels)
-                textSize = 17f
-                setTextColor(Color.WHITE)
-                setTypeface(typeface, android.graphics.Typeface.BOLD)
-            }, LinearLayout.LayoutParams(0, dp(44), 1f))
-            addView(TextView(this@FloatBallService).apply {
-                text = "×"
-                textSize = 24f
-                gravity = Gravity.CENTER
-                setTextColor(Color.WHITE)
-                contentDescription = getString(R.string.close)
-                background = roundedControlBackground()
-                setOnClickListener { dialog.dismiss() }
-            }, LinearLayout.LayoutParams(dp(42), dp(42)))
+        removePopup()
+        startActivity(Intent(this, WidgetPanelSettingsActivity::class.java).apply {
+            putExtra(WidgetPanelSettingsActivity.EXTRA_LANDSCAPE_LAYOUT, landscape)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         })
-        val scroll = ScrollView(this).apply {
-            isFillViewport = false
-            addView(rows)
-        }
-        root.addView(scroll, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT,
-            0,
-            1f
-        ).apply { topMargin = dp(8) })
-        renderRows()
-        dialog.setContentView(root)
-        dialog.setCancelable(true)
-        dialog.setCanceledOnTouchOutside(true)
-        dialog.window?.apply {
-            setType(overlayWindowType())
-            setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
-            addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
-            setDimAmount(0.42f)
-        }
-        dialog.setOnDismissListener {
-            if (refreshPopupAfterDismiss && popupDialog?.isShowing == true) {
-                removePopup()
-                val usedWidgetIds = AppPrefs.widgetIds(this, false) + AppPrefs.widgetIds(this, true)
-                removedWidgetIds.filterNot { it.toString() in usedWidgetIds }
-                    .forEach(widgetHost::deleteAppWidgetId)
-                showPopup()
-            }
-        }
-        dialog.show()
-        dialog.window?.setLayout(
-            minOf(dp(390), resources.displayMetrics.widthPixels - dp(32)).coerceAtLeast(dp(1)),
-            minOf(dp(520), resources.displayMetrics.heightPixels - dp(80)).coerceAtLeast(dp(1))
-        )
     }
 
     private fun repositionFloatBall(preserveIdlePresentation: Boolean = false) {
@@ -1333,6 +1095,7 @@ class FloatBallService : Service() {
                 scheduleIdleMode()
             }
         }
+        updatePanelEditToolbarPosition()
     }
 
     private fun showPopup() {
@@ -3307,6 +3070,7 @@ class FloatBallService : Service() {
             screenBlurBackdrop = null
             screenBlurBackdropPanel = null
             popupDialog?.hide()
+            removePanelEditToolbar()
         }
         try {
             startActivity(Intent(this, WidgetPickerActivity::class.java).apply {
@@ -3327,30 +3091,183 @@ class FloatBallService : Service() {
         }
     }
 
+    /** Small floating mode box next to the ball while the panel is being edited. */
+    private fun syncPanelEditToolbar() {
+        if (popupEditMode && popupDialog?.isShowing == true) {
+            showPanelEditToolbar()
+        } else {
+            removePanelEditToolbar()
+        }
+    }
+
+    private fun showPanelEditToolbar() {
+        if (!popupEditMode || popupDialog?.isShowing != true) {
+            removePanelEditToolbar()
+            return
+        }
+        if (popupEditToolbar != null) {
+            refreshPanelEditToolbar()
+            updatePanelEditToolbarPosition()
+            return
+        }
+        val buttonSize = dp(44)
+        val gap = dp(8)
+        val padding = dp(8)
+        val barWidth = buttonSize * 4 + gap * 3 + padding * 2
+        val barHeight = buttonSize + padding * 2
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding(padding, padding, padding, padding)
+            background = GradientDrawable().apply {
+                setColor(Color.argb(240, 10, 22, 38))
+                cornerRadius = dp(22).toFloat()
+                setStroke(dp(1), Color.argb(150, 124, 190, 255))
+            }
+        }
+        popupEditToolbarButtons.clear()
+        val choices = listOf(
+            Triple(PopupEditMode.ALL, "pencil", R.string.edit_panel_items),
+            Triple(PopupEditMode.DELETE, "x", R.string.remove_panel_item),
+            Triple(PopupEditMode.RESIZE, "expand", R.string.resize_panel_item),
+            Triple(PopupEditMode.MOVE, "move", R.string.move_panel_item)
+        )
+        choices.forEachIndexed { index, (mode, glyph, description) ->
+            val button = FrameLayout(this).apply {
+                contentDescription = getString(description)
+                isClickable = true
+                isFocusable = true
+                addView(
+                    LucideGlyphView(this@FloatBallService, glyph, Color.WHITE),
+                    FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER)
+                )
+                setOnClickListener {
+                    popupEditMode = true
+                    popupEditModeKind = mode
+                    populateWidgetList()
+                    refreshPanelEditToolbar()
+                }
+            }
+            popupEditToolbarButtons[mode] = button
+            row.addView(button, LinearLayout.LayoutParams(buttonSize, buttonSize).apply {
+                if (index > 0) marginStart = gap
+            })
+        }
+        val params = WindowManager.LayoutParams(
+            barWidth,
+            barHeight,
+            overlayWindowType(),
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+        }
+        try {
+            windowManager.addView(row, params)
+        } catch (error: Exception) {
+            Log.w(TAG, "Unable to show the panel edit toolbar", error)
+            return
+        }
+        popupEditToolbar = row
+        popupEditToolbarParams = params
+        refreshPanelEditToolbar()
+        updatePanelEditToolbarPosition()
+    }
+
+    private fun refreshPanelEditToolbar() {
+        popupEditToolbarButtons.forEach { (mode, button) ->
+            val selected = popupEditMode && popupEditModeKind == mode
+            button.background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(
+                    if (selected) Color.rgb(78, 150, 232)
+                    else Color.argb(52, 224, 236, 255)
+                )
+                if (!selected) setStroke(dp(1), Color.argb(90, 124, 190, 255))
+            }
+        }
+    }
+
+    /** Keeps the box glued above the ball; flips below it when the ball is at the top. */
+    private fun updatePanelEditToolbarPosition() {
+        val bar = popupEditToolbar ?: return
+        val params = popupEditToolbarParams ?: return
+        val ball = floatBallParams
+        if (ball == null) {
+            removePanelEditToolbar()
+            return
+        }
+        val metrics = resources.displayMetrics
+        val ballSize = ball.width.takeIf { it > 0 } ?: dp(AppPrefs.floatBallSize(this))
+        val barWidth = params.width.takeIf { it > 0 } ?: dp(216)
+        val barHeight = params.height.takeIf { it > 0 } ?: dp(60)
+        val gap = dp(8)
+        val centerX = ball.x + ballSize / 2
+        val x = (centerX - barWidth / 2)
+            .coerceIn(0, (metrics.widthPixels - barWidth).coerceAtLeast(0))
+        val above = ball.y - gap - barHeight
+        val y = if (above >= safeTop()) {
+            above
+        } else {
+            (ball.y + ballSize + gap)
+                .coerceAtMost((metrics.heightPixels - barHeight).coerceAtLeast(0))
+        }
+        if (params.x != x || params.y != y) {
+            params.x = x
+            params.y = y
+            try {
+                windowManager.updateViewLayout(bar, params)
+            } catch (error: IllegalArgumentException) {
+                Log.w(TAG, "Panel edit toolbar was removed while moving", error)
+            }
+        }
+    }
+
+    private fun removePanelEditToolbar() {
+        val bar = popupEditToolbar ?: return
+        popupEditToolbar = null
+        popupEditToolbarParams = null
+        popupEditToolbarButtons.clear()
+        try {
+            windowManager.removeView(bar)
+        } catch (error: IllegalArgumentException) {
+            Log.w(TAG, "Panel edit toolbar was already removed", error)
+        }
+    }
+
     private fun showPopupItemControls(itemView: FrameLayout, item: PanelItem) {
         itemView.findViewWithTag<View>("popup_remove")?.let { itemView.removeView(it) }
         itemView.findViewWithTag<View>("popup_resize")?.let { itemView.removeView(it) }
         itemView.findViewWithTag<View>("popup_move")?.let { itemView.removeView(it) }
-        itemView.addView(popupItemControl(PopupIcon.CLOSE, R.string.remove_panel_item) {
-            removePopupItem(item)
-        }.apply { tag = "popup_remove" }, FrameLayout.LayoutParams(dp(30), dp(30), Gravity.TOP or Gravity.END))
-        val handle = popupItemControl(PopupIcon.RESIZE, R.string.resize_panel_item) {
-            showPopupItemSizeDialog(item)
-        }.apply {
-            tag = "popup_resize"
+        val mode = popupEditModeKind
+        if (mode == PopupEditMode.ALL || mode == PopupEditMode.DELETE) {
+            itemView.addView(popupItemControl(PopupIcon.CLOSE, R.string.remove_panel_item) {
+                removePopupItem(item)
+            }.apply { tag = "popup_remove" }, FrameLayout.LayoutParams(dp(30), dp(30), Gravity.TOP or Gravity.END))
         }
-        itemView.addView(handle, FrameLayout.LayoutParams(dp(34), dp(34), Gravity.BOTTOM or Gravity.END))
-        val moveHandle = popupItemControl(PopupIcon.MOVE, R.string.move_panel_item) {
-            PanelEditDialogs.showMove(this, item.label) { dx, dy ->
-                movePopupItemBy(item, dx, dy)
+        if (mode == PopupEditMode.ALL || mode == PopupEditMode.RESIZE) {
+            val handle = popupItemControl(PopupIcon.RESIZE, R.string.resize_panel_item) {
+                showPopupItemSizeDialog(item)
+            }.apply {
+                tag = "popup_resize"
             }
-        }.apply {
-            tag = "popup_move"
+            itemView.addView(handle, FrameLayout.LayoutParams(dp(34), dp(34), Gravity.BOTTOM or Gravity.END))
         }
-        itemView.addView(
-            moveHandle,
-            FrameLayout.LayoutParams(dp(34), dp(34), Gravity.BOTTOM or Gravity.START)
-        )
+        if (mode == PopupEditMode.ALL || mode == PopupEditMode.MOVE) {
+            val moveHandle = popupItemControl(PopupIcon.MOVE, R.string.move_panel_item) {
+                PanelEditDialogs.showMove(this, item.label) { dx, dy ->
+                    movePopupItemBy(item, dx, dy)
+                }
+            }.apply {
+                tag = "popup_move"
+            }
+            itemView.addView(
+                moveHandle,
+                FrameLayout.LayoutParams(dp(34), dp(34), Gravity.BOTTOM or Gravity.START)
+            )
+        }
         itemView.foreground = GradientDrawable().apply {
             setColor(Color.TRANSPARENT)
             cornerRadius = dp(12).toFloat()
@@ -4691,6 +4608,7 @@ class FloatBallService : Service() {
         }
         popup = null
         popupList = null
+        removePanelEditToolbar()
         overlaySurface = OverlaySurface.NONE
         refreshFloatBallCloseState()
         stopWidgetUpdates()
@@ -4731,6 +4649,7 @@ class FloatBallService : Service() {
     private fun removeFloatBall() {
         cancelIdleTimer()
         cancelIdleAnimation()
+        removePanelEditToolbar()
         removeIdleBarView()
         floatBall?.takeIf { floatBallAttached }?.let { view ->
             try {
@@ -5192,6 +5111,7 @@ class FloatBallService : Service() {
         } catch (error: SecurityException) {
             Log.w(TAG, "Overlay permission was revoked while moving Float Ball", error)
         }
+        updatePanelEditToolbarPosition()
     }
 
 

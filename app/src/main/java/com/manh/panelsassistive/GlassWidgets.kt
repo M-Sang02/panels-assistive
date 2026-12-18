@@ -736,6 +736,9 @@ abstract class GlassLevelWidget : GlassWidgetProvider() {
 
     protected open val showsStepIcons: Boolean = false
 
+    /** Horizontal bar scales from a 180x90 slot; vertical column from 90x180. */
+    protected open val horizontalLayout: Boolean = false
+
     /** Glyph shown near the top/bottom edge of the vertical card. */
     protected open fun stepIcons(): Pair<String, String> = "plus" to "minus"
 
@@ -751,19 +754,34 @@ abstract class GlassLevelWidget : GlassWidgetProvider() {
     ) {
         WidgetLevelObserver.ensure(context)
         val level = currentLevel(context).coerceIn(0f, 1f)
+        // Scale glyphs and percentage with the slot so a wider/taller card
+        // grows its content and a small card keeps it inside the edges.
+        val (widthDp, heightDp) = GlassWidgets.sizeDp(options)
+        val baseW = if (horizontalLayout) 180f else 90f
+        val baseH = if (horizontalLayout) 90f else 180f
+        val scale = kotlin.math.sqrt(
+            (widthDp.coerceAtLeast(60) * heightDp.coerceAtLeast(60)).toFloat() /
+                (baseW * baseH)
+        ).coerceIn(0.75f, 2f)
+        val labelDp = ((if (horizontalLayout) 14f else 16f) * scale)
+            .roundToInt().coerceIn(10, 34)
+        val valueSp = ((if (horizontalLayout) 13f else 14f) * scale)
+            .coerceIn(10f, 30f)
         views.setImageViewBitmap(
             R.id.widget_label,
             GlassWidgets.glyphBitmap(
                 context,
                 iconName(),
                 Color.argb(228, 255, 255, 255),
-                GlassWidgets.dp(context, 16)
+                GlassWidgets.dp(context, labelDp)
             )
         )
         views.setTextViewText(R.id.widget_value, "${(level * 100).roundToInt()}%")
+        views.setTextViewTextSize(R.id.widget_value, TypedValue.COMPLEX_UNIT_SP, valueSp)
         if (showsStepIcons) {
             val (upGlyph, downGlyph) = stepIcons()
-            val stepPx = GlassWidgets.dp(context, 18)
+            val stepDp = (16f * scale).roundToInt().coerceIn(12, 38)
+            val stepPx = GlassWidgets.dp(context, stepDp)
             views.setImageViewBitmap(
                 R.id.widget_up_icon,
                 GlassWidgets.glyphBitmap(context, upGlyph, Color.argb(235, 255, 255, 255), stepPx)
@@ -846,6 +864,8 @@ class GlassVolumeHorizontalWidget : GlassVolumeWidget() {
         R.layout.widget_volume_horizontal
 
     override val showsStepIcons: Boolean = true
+
+    override val horizontalLayout: Boolean = true
 }
 
 /** Brightness card: writes the system slider, needs the WRITE_SETTINGS grant. */
@@ -914,6 +934,8 @@ class GlassBrightnessHorizontalWidget : GlassBrightnessWidget() {
         R.layout.widget_brightness_horizontal
 
     override val showsStepIcons: Boolean = true
+
+    override val horizontalLayout: Boolean = true
 }
 
 class GlassClockWidget : GlassWidgetProvider() {

@@ -268,6 +268,7 @@ object AppPrefs {
     private const val KEY_PANEL_BACKGROUNDS_MIGRATED = "panel_backgrounds_migrated"
     private const val KEY_LANDSCAPE_LAYOUT_ENABLED = "landscape_layout_enabled"
     private const val KEY_WIDGET_POPUP_ENABLED = "widget_popup_enabled"
+    private const val KEY_QUICK_PANEL_SETTINGS = "quick_panel_settings"
     private const val KEY_POPUP_BLUR = "popup_blur"
     private const val KEY_POPUP_BLUR_RADIUS = "popup_blur_radius"
     private const val KEY_POPUP_BLUR_SCOPE = "popup_blur_scope"
@@ -2064,6 +2065,14 @@ object AppPrefs {
 
     fun setWidgetPopupEnabled(context: Context, enabled: Boolean) {
         store(context).edit().putBoolean(KEY_WIDGET_POPUP_ENABLED, enabled).apply()
+    }
+
+    // Triple tap while the panel is open goes straight to panel settings.
+    fun quickPanelSettingsEnabled(context: Context) =
+        store(context).getBoolean(KEY_QUICK_PANEL_SETTINGS, true)
+
+    fun setQuickPanelSettingsEnabled(context: Context, enabled: Boolean) {
+        store(context).edit().putBoolean(KEY_QUICK_PANEL_SETTINGS, enabled).apply()
     }
 
     // Blur is on by default: the shared panels (expansion, sliders) blur

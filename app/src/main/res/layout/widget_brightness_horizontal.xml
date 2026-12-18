@@ -52,11 +52,12 @@
 
             <ImageView
                 android:id="@+id/widget_label"
-                android:layout_width="14dp"
-                android:layout_height="14dp"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
                 android:layout_marginBottom="1dp"
                 android:contentDescription="@null"
-                android:scaleType="fitCenter" />
+                android:scaleType="fitCenter"
+            android:adjustViewBounds="true" />
 
             <TextView
                 android:id="@+id/widget_value"
@@ -76,20 +77,22 @@
 
         <ImageView
             android:id="@+id/widget_down_icon"
-            android:layout_width="16dp"
-            android:layout_height="16dp"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
             android:layout_gravity="start|center_vertical"
             android:layout_marginStart="14dp"
             android:contentDescription="@null"
-            android:scaleType="fitCenter" />
+            android:scaleType="fitCenter"
+            android:adjustViewBounds="true" />
 
         <ImageView
             android:id="@+id/widget_up_icon"
-            android:layout_width="16dp"
-            android:layout_height="16dp"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
             android:layout_gravity="end|center_vertical"
             android:layout_marginEnd="14dp"
             android:contentDescription="@null"
-            android:scaleType="fitCenter" />
+            android:scaleType="fitCenter"
+            android:adjustViewBounds="true" />
     </FrameLayout>
 </FrameLayout>

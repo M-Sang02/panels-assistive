@@ -121,6 +121,8 @@
     <string name="panel_preview">Xem trước bảng</string>
     <string name="preview_panel_outside_app">Mở xem trước trực tiếp</string>
     <string name="add_panel_item">Thêm vào bảng</string>
+    <string name="quick_panel_settings">Chạm 3 lần mở nhanh cài đặt bảng</string>
+    <string name="quick_panel_settings_description">Khi bảng đang mở, chạm bóng nổi 3 lần để vào cài đặt bảng tiện ích. Tắt để không mở nhanh nữa.</string>
     <string name="portrait_panels">Dọc</string>
     <string name="landscape_panels">Ngang</string>
     <string name="panel_columns">Số cột</string>
