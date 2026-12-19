@@ -257,6 +257,7 @@ class FloatBallSettingsActivity : Activity() {
                             }
                             android.view.DragEvent.ACTION_DRAG_ENDED -> {
                                 target.alpha = 1f
+                                target.background = dragOriginals.remove(target)
                                 true
                             }
                             else -> true
@@ -373,8 +374,13 @@ class FloatBallSettingsActivity : Activity() {
             setOnClickListener { onClick() }
         }
 
+    private val dragOriginals = mutableMapOf<View, android.graphics.drawable.Drawable?>()
+
     @Suppress("DEPRECATION")
     private fun startIconItemDrag(view: View, index: Int): Boolean {
+        // Darken the cell that is being moved so the user sees the source.
+        dragOriginals[view] = view.background
+        view.background = GlassUi.dragSurface(this)
         val clip = ClipData.newPlainText("float-ball-icon-index", index.toString())
         val shadow = View.DragShadowBuilder(view)
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {

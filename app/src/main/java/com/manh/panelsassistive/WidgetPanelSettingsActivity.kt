@@ -964,7 +964,12 @@ class WidgetPanelSettingsActivity : Activity() {
     }
 
     @Suppress("DEPRECATION")
+    private val dragOriginals = mutableMapOf<View, android.graphics.drawable.Drawable?>()
+
     private fun startPanelRowDrag(view: View, index: Int): Boolean {
+        // Darken the row that is being moved so the user sees the source.
+        dragOriginals[view] = view.background
+        view.background = GlassUi.dragSurface(this, 12)
         val clip = ClipData.newPlainText("panel-index", index.toString())
         val shadow = View.DragShadowBuilder(view)
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
@@ -1025,6 +1030,7 @@ class WidgetPanelSettingsActivity : Activity() {
                     }
                     android.view.DragEvent.ACTION_DRAG_ENDED -> {
                         target.alpha = 1f
+                        target.background = dragOriginals.remove(target)
                         true
                     }
                     else -> true

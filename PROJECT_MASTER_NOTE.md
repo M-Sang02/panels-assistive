@@ -1175,3 +1175,46 @@
 ### Kiểm chứng
 - XML hợp lệ; ngoặc cân bằng; chưa biên dịch.
 - Trên máy: mở menu vòng cung, nhấn giữ nền để vào sửa, thử x, +, kéo đổi chỗ, nhấn ngoài và nhấn bóng để thoát; xem ô chuông trong Cài đặt → Bảng mở rộng.
+
+## v39 — Cân khoảng cách menu vòng cung + ô chuông/lối tắt kiểu ô
+
+### Yêu cầu (đã làm)
+- Menu vòng cung: vòng ngoài thưa, vòng trong đè lên nhau — chỉnh lại cho khoảng cách hai vòng đều nhau.
+- Cài đặt → Bảng mở rộng: công tắc trong ô thanh cân giữa, tăng khoảng cách tới nút giữ kéo để tránh bấm nhầm.
+- “Cài đặt chuông”: 3 ô chuông/rung/im lặng bật tắt riêng, mỗi ô có nút giữ kéo; bỏ dòng “Cài đặt lẻ cố định âm lượng và chuông”.
+- “Lối tắt cạnh nút chuông”: 2 ô một hàng, nút hoán đổi góc trên trái, nút x góc trên phải.
+- Lưới lối tắt bảng: nhấn giữ được ở mọi chỗ trong ô trừ vùng nút x; áp dụng cùng cách cho mọi nút kéo được.
+
+### Thay đổi trong mã
+- `FloatBallService.kt`: `computeRadialLayout` tính bán kính theo một “chord” chung `itemSize + 10dp`; bán kính ngoài = max(thanh trượt, chord/sin(arcSpan/12)); bán kính trong = bán kính ngoài − chord; bước góc vòng trong suy ra từ bán kính trong nên hai vòng có khoảng cách bằng nhau; dùng `span` chung khi cắt theo màn hình; `placeItem` nhận tỉ lệ 0–1.
+- `ExpansionSettingsActivity.kt`: `centeredSwitch` bọc công tắc trong FrameLayout căn giữa; thêm khoảng đệm 12dp trước nút giữ; `ringerCard`/`ringerCell` thành 3 ô riêng, kéo đổi thứ tự bằng `reorderRinger`; bỏ dòng “Cài đặt lẻ…” khỏi màn hình này; `quickToggleCard`/`quickToggleCell` thành 2 ô một hàng có hoán đổi và x ở hai góc trên; `shortcutCell` nhấn giữ cả ô; mọi nút dùng `startOrderDrag(view, id)` + `attachDrop` đọc id từ `clipData`.
+- `GestureSettingsActivity.kt`: ô bố trí menu vòng cung nhấn giữ cả ô để kéo; thả đọc chỉ số nguồn từ `clipData`.
+
+### Chưa làm
+- Chưa biên dịch trên máy này (không có JDK/Android SDK).
+
+### Kiểm chứng
+- Ngoặc `{`/`}` cân bằng ở 3 tệp Kotlin đã sửa; XML không đổi.
+- Trên máy: xem khoảng cách hai vòng menu, căn công tắc trong ô thanh, kéo 3 ô chuông và 2 ô nút nhanh, giữ ô lối tắt bảng để đổi chỗ.
+
+## v40 — Đồng bộ mờ nút menu vòng cung + nhấn giữ mở cài đặt + bôi tối ô khi kéo
+
+### Yêu cầu (đã làm)
+- Hai nút trên cùng hàng ngoài của menu vòng cung trông tối/lạc kiểu so với các nút khác — làm cho mọi nút cùng kiểu mờ.
+- Bỏ cơ chế nhấn giữ để vào chế độ sửa trên menu vòng cung; nhấn giữ khi menu đang mở sẽ mở trang cài đặt menu vòng cung.
+- Thêm công tắc bật/tắt “Nhấn giữ khi menu đang mở để vào cài đặt” (mặc định bật). Tắt thì nhấn giữ sẽ đóng menu.
+- Khi nhấn giữ nút di chuyển ở các cài đặt (menu vòng cung, bảng mở rộng, chọn icon bóng nổi, danh sách bảng), ô nguồn tối lại kèm viền màu nhấn cho đến khi thả xong.
+
+### Thay đổi trong mã
+- `FloatBallService.kt`: xoá `radialEditMode`, `rebuildRadialMenu`, `openRadialSlotPicker`, `startRadialSlotDrag`, `attachRadialDrop`, `RADIAL_EMPTY_TYPE`, tham số `includeEmpty`, nút x/grip và ô trống trên menu; thêm `openRadialMenuSettings()` mở `GestureSettingsActivity` với `EXTRA_RADIAL_MENU_SETTINGS`; nhấn giữ nền menu gọi hàm này khi công tắc bật, ngược lại đóng menu; `showRadialActionButton` phủ một lớp màu sáng 17% + viền mảnh lên mọi nút để nút trên nền tối không bị lạc.
+- `AssistiveCore.kt`: thêm khoá `radial_long_press_settings`, `radialMenuLongPressSettings` (mặc định true), `setRadialMenuLongPressSettings`.
+- `GlassUi.kt`: thêm `dragSurface(context, radiusDp)` — nền tối + viền màu nhấn.
+- `GestureSettingsActivity.kt`: thêm công tắc nhấn giữ vào thẻ bố trí; bôi tối ô khi bắt đầu kéo, trả nền ở `ACTION_DRAG_ENDED`.
+- `ExpansionSettingsActivity.kt`, `FloatBallSettingsActivity.kt`, `WidgetPanelSettingsActivity.kt`: bôi tối ô/ hàng đang kéo, trả nền gốc khi thả xong.
+
+### Chưa làm
+- Chưa biên dịch trên máy này (không có JDK/Android SDK).
+
+### Kiểm chứng
+- Ngoặc cân bằng ở 7 tệp Kotlin đã sửa; XML hợp lệ.
+- Trên máy: mở menu vòng cung xem 2 nút trên cùng đã đồng bộ; nhấn giữ nền menu mở trang cài đặt menu vòng cung; tắt công tắc rồi thử lại; kéo ô ở từng màn cài đặt xem ô nguồn có tối đi.

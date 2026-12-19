@@ -163,6 +163,26 @@ object GlassUi {
         }
     }
 
+    /** Darker, accent-rimmed surface shown while a cell is being dragged. */
+    fun dragSurface(context: Context, radiusDp: Int = 14): Drawable {
+        val inset = dp(context, 1).coerceAtLeast(1)
+        val corner = dp(context, radiusDp).toFloat()
+        val rim = GradientDrawable().apply {
+            setColor(Color.TRANSPARENT)
+            cornerRadius = corner
+            setStroke(inset, withAlpha(ACCENT, 0.9f))
+        }
+        val fill = GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM,
+            intArrayOf(0xF2101C2B.toInt(), 0xF2081420.toInt())
+        ).apply {
+            cornerRadius = (corner - inset).coerceAtLeast(0f)
+        }
+        return LayerDrawable(arrayOf(rim, fill)).apply {
+            setLayerInset(1, inset, inset, inset, inset)
+        }
+    }
+
     fun fieldBackground(context: Context, radiusDp: Int = 12): Drawable =
         GradientDrawable().apply {
             setColor(FIELD_FILL)

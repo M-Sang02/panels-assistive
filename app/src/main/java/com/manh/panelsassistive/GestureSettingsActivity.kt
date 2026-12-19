@@ -193,6 +193,16 @@ class GestureSettingsActivity : Activity() {
         // 3. Button grid and button area.
         val slots = AppPrefs.radialMenuSlots(this)
         root.addView(GlassUi.glassCard(this).apply {
+            addView(GlassUi.switch(
+                this@GestureSettingsActivity,
+                AppPrefs.radialMenuLongPressSettings(this@GestureSettingsActivity)
+            ) { enabled ->
+                AppPrefs.setRadialMenuLongPressSettings(this@GestureSettingsActivity, enabled)
+                renderRadialMenuSettings()
+            }.apply {
+                text = "Nhấn giữ khi menu đang mở để vào cài đặt"
+                setTextColor(GlassUi.TEXT_PRIMARY)
+            })
             addView(label(
                 getString(R.string.radial_menu_layout),
                 15,
@@ -372,6 +382,10 @@ class GestureSettingsActivity : Activity() {
                 }
             )
         }
+        if (item != null) {
+            // Hold anywhere on the cell except the X to move it.
+            cell.setOnLongClickListener { startRadialItemDrag(cell, slot) }
+        }
         cell.setOnClickListener {
             startActivity(Intent(this, WidgetPickerActivity::class.java).apply {
                 putExtra(WidgetPickerActivity.EXTRA_ITEM_TYPE, PanelItemType.ACTION)
@@ -393,16 +407,16 @@ class GestureSettingsActivity : Activity() {
                     true
                 }
                 android.view.DragEvent.ACTION_DROP -> {
-                    val from = (event.localState as? View)?.tag as? Int
-                    val to = (target as? View)?.tag as? Int
-                    if (from != null && to != null && from != to) {
-                        AppPrefs.moveRadialMenuSlot(this@GestureSettingsActivity, from, to)
+                    val from = event.clipData?.getItemAt(0)?.text?.toString()?.toIntOrNull()
+                    if (from != null && from != slot) {
+                        AppPrefs.moveRadialMenuSlot(this@GestureSettingsActivity, from, slot)
                         renderRadialMenuSettings()
                     }
                     true
                 }
                 android.view.DragEvent.ACTION_DRAG_ENDED -> {
                     target.alpha = 1f
+                    target.background = GlassUi.glassSurface(this@GestureSettingsActivity, 14)
                     true
                 }
                 else -> true
@@ -467,6 +481,8 @@ class GestureSettingsActivity : Activity() {
 
     @Suppress("DEPRECATION")
     private fun startRadialItemDrag(view: View, index: Int): Boolean {
+        // Darken the cell that is being moved so the user sees the source.
+        view.background = GlassUi.dragSurface(this)
         val clip = ClipData.newPlainText("radial-menu-index", index.toString())
         val shadow = View.DragShadowBuilder(view)
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {

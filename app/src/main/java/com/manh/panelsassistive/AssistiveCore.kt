@@ -252,6 +252,7 @@ object AppPrefs {
     private const val KEY_RADIAL_MENU_DISTANCE = "radial_menu_distance"
     private const val KEY_RADIAL_MENU_ITEM_SIZE = "radial_menu_item_size"
     private const val KEY_RADIAL_MENU_CORNER = "radial_menu_corner"
+    private const val KEY_RADIAL_LONG_PRESS_SETTINGS = "radial_long_press_settings"
     private const val MAX_FLOAT_BALL_ICON_BYTES = 16 * 1024 * 1024
     private const val KEY_FLOAT_BALL_SIZE = "float_ball_size"
     private const val KEY_FLOAT_BALL_X = "float_ball_x"
@@ -961,6 +962,14 @@ object AppPrefs {
 
     fun setRadialMenuBackgroundOpacity(context: Context, opacity: Int) {
         store(context).edit().putInt(KEY_RADIAL_MENU_OPACITY, opacity.coerceIn(0, 100)).apply()
+    }
+
+    /** Hold the open arc menu to open its settings page; off closes the menu instead. */
+    fun radialMenuLongPressSettings(context: Context) =
+        store(context).getBoolean(KEY_RADIAL_LONG_PRESS_SETTINGS, true)
+
+    fun setRadialMenuLongPressSettings(context: Context, enabled: Boolean) {
+        store(context).edit().putBoolean(KEY_RADIAL_LONG_PRESS_SETTINGS, enabled).apply()
     }
 
     fun radialMenuShowLabels(context: Context) =
