@@ -202,7 +202,14 @@ class FloatBallService : Service() {
         longPressTriggered = true
         handler.removeCallbacks(tapSequenceRunnable)
         tapCount = 0
-        if (popupList != null && popupDialog?.isShowing == true) {
+        if (radialMenuRoot != null) {
+            // Holding the ball while the arc menu is open goes to its settings.
+            if (AppPrefs.radialMenuLongPressSettings(this)) {
+                openRadialMenuSettings()
+            } else {
+                removeRadialMenu()
+            }
+        } else if (popupList != null && popupDialog?.isShowing == true) {
             if (popupEditMode) exitPanelEditMode() else enterPanelEditMode()
         } else {
             ActionDispatcher.dispatch(
@@ -2218,6 +2225,9 @@ class FloatBallService : Service() {
                     radialMenuRoot === radialRoot
                 ) {
                     buttonsShown = true
+                    // Drop buttons left over from an earlier opening so the menu
+                    // never shows two plates of different styles at one spot.
+                    dismissRadialActionDialogs()
                     val radius = requestedPopupBlurRadius(OverlaySurface.RADIAL)
                     // Same corner as the drawn button (in dp), so the blurred shape
                     // matches every button shape from square to full circle.
@@ -2531,16 +2541,26 @@ class FloatBallService : Service() {
         try {
             window.setType(overlayWindowType())
             window.setFormat(PixelFormat.TRANSLUCENT)
-            // Every button gets the same light tint on top of its blurred crop,
-            // so a dark page behind one button never makes it look off.
+            val cornerRadiusPx = dp(cornerDp).toFloat().coerceAtMost(size / 2f)
+            // Every button shares the same plate: an opaque dark base fills the
+            // shape, then the light tint. The blurred crop (when there is one)
+            // sits under the base, so a bright page behind a button can never
+            // make that button look lighter than its neighbours.
             val glass = GradientDrawable().apply {
-                cornerRadius = dp(cornerDp).toFloat().coerceAtMost(size / 2f)
+                cornerRadius = cornerRadiusPx
                 setColor(Color.argb(44, 255, 255, 255))
                 setStroke(dp(1).coerceAtLeast(1), Color.argb(80, 255, 255, 255))
             }
-            window.setBackgroundDrawable(
-                screenshotBackdrop?.let { LayerDrawable(arrayOf(it, glass)) } ?: glass
-            )
+            val base = GradientDrawable().apply {
+                cornerRadius = cornerRadiusPx
+                setColor(Color.argb(200, 20, 30, 46))
+            }
+            val layers = if (screenshotBackdrop != null) {
+                arrayOf(screenshotBackdrop, base, glass)
+            } else {
+                arrayOf(base, glass)
+            }
+            window.setBackgroundDrawable(LayerDrawable(layers))
             window.decorView.setPadding(0, 0, 0, 0)
             window.addFlags(
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or

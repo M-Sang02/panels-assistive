@@ -1218,3 +1218,37 @@
 ### Kiểm chứng
 - Ngoặc cân bằng ở 7 tệp Kotlin đã sửa; XML hợp lệ.
 - Trên máy: mở menu vòng cung xem 2 nút trên cùng đã đồng bộ; nhấn giữ nền menu mở trang cài đặt menu vòng cung; tắt công tắc rồi thử lại; kéo ô ở từng màn cài đặt xem ô nguồn có tối đi.
+
+## v41 — Nền nút menu vòng cung đồng nhất (2 nút trên cùng vẫn lệch)
+
+### Yêu cầu (đã làm)
+- Hai nút trên cùng hàng ngoài vẫn sáng/lệch kiểu mờ so với các nút khác khi nền phía sau sáng.
+- Làm mọi nút cùng một kiểu nền, không phụ thuộc ảnh nền phía sau.
+
+### Thay đổi trong mã
+- `FloatBallService.showRadialActionButton`: dựng nền nút thành 3 lớp — ảnh nền mờ (nếu có), lớp phủ tối `argb(200, 20, 30, 46)`, rồi lớp sáng 44 + viền mảnh. Mọi nút dùng chung một bộ lớp, nên nút trên nền sáng không còn nhạt hơn nút bên cạnh.
+- `FloatBallService.showRadialMenu`: trước khi tạo nút mới, gọi `dismissRadialActionDialogs()` để bỏ nút còn sót của lần mở trước (nguyên nhân hai nút bị lẫn kiểu nền cũ).
+
+### Chưa làm
+- Chưa biên dịch trên máy này (không có JDK/Android SDK).
+
+### Kiểm chứng
+- Ngoặc `{`/`}` cân bằng ở `FloatBallService.kt` (1125/1125); không đổi XML.
+- Trên máy: mở menu vòng cung ở vị trí có ảnh nền sáng, xem tất cả nút cùng một độ mờ; mở/đóng menu liên tục xem không còn nút chồng lệch.
+
+## v42 — Nhấn giữ bóng nổi khi menu vòng đang mở + icon app/lối tắt trong cài đặt menu vòng
+
+### Yêu cầu (đã làm)
+- Nhấn giữ bóng nổi khi menu vòng cung đang mở không có tác dụng — nay sẽ mở cài đặt menu vòng cung.
+- Ô app/lối tắt trong bố trí menu vòng cung chỉ hiện icon chung — nay hiện đúng icon app hoặc icon lối tắt.
+
+### Thay đổi trong mã
+- `FloatBallService.longPressRunnable`: kiểm tra `radialMenuRoot != null` trước mọi nhánh khác. Menu đang mở thì công tắc bật → `openRadialMenuSettings()`, công tắc tắt → `removeRadialMenu()`. Nhờ vậy giữ bóng nổi không còn kích hoạt hành động nhấn giữ thường (đèn pin).
+- `GestureSettingsActivity.radialSlotIcon(item)`: dựng icon như `shortcutIcon` của bảng mở rộng — `PanelItemType.APP` lấy `getActivityIcon`, `PanelItemType.SHORTCUT` lấy `LauncherShortcut.shortcutIcon`, sau đó qua `IconPacks.resolve`; hành động khác giữ `ActionGlyphView`. `radialSlotCell` dùng hàm này thay cho glyph chung.
+
+### Chưa làm
+- Chưa biên dịch trên máy này (không có JDK/Android SDK).
+
+### Kiểm chứng
+- Ngoặc `{`/`}` cân bằng: `FloatBallService.kt` 1128/1128, `GestureSettingsActivity.kt` 313/313.
+- Trên máy: mở menu vòng, giữ bóng nổi xem có mở trang cài đặt; mở trang bố trí nút xem ô "Máy tính" và ô app/lối tắt đã có icon thật.

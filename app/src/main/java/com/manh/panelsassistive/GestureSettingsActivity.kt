@@ -308,6 +308,43 @@ class GestureSettingsActivity : Activity() {
         GlassUi.setPageContent(this, ScrollView(this).apply { addView(root) })
     }
 
+    /** Real app or shortcut icon in a cell, like the expansion panel does. */
+    private fun radialSlotIcon(item: RadialMenuItem): View {
+        val panelType = when (item.type) {
+            ActionDispatcher.OPEN_SELECTED_APP -> PanelItemType.APP
+            ActionDispatcher.OPEN_SELECTED_SHORTCUT -> PanelItemType.SHORTCUT
+            else -> null
+        }
+        if (panelType == null) {
+            return ActionGlyphView(this, item.type, GlassUi.TEXT_PRIMARY)
+        }
+        return ImageView(this).apply {
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            try {
+                val icon = when (panelType) {
+                    PanelItemType.APP -> ComponentName.unflattenFromString(item.value)
+                        ?.let { packageManager.getActivityIcon(it) }
+                    else -> LauncherShortcut.shortcutIcon(
+                        this@GestureSettingsActivity,
+                        item.value
+                    )
+                }
+                val fallback = icon ?: packageManager.getDefaultActivityIcon()
+                setImageDrawable(
+                    IconPacks.resolve(
+                        this@GestureSettingsActivity,
+                        panelType,
+                        item.value,
+                        fallback,
+                        dp(24)
+                    ) ?: fallback
+                )
+            } catch (error: Exception) {
+                setImageResource(android.R.drawable.sym_def_app_icon)
+            }
+        }
+    }
+
     /** One square grid cell: icon on top, name below, grip and X in the top corners. */
     private fun radialSlotCell(slot: Int, item: RadialMenuItem?): View {
         val cell = FrameLayout(this).apply {
@@ -334,7 +371,7 @@ class GestureSettingsActivity : Activity() {
                 })
             } else {
                 addView(
-                    ActionGlyphView(this@GestureSettingsActivity, item.type, GlassUi.TEXT_PRIMARY),
+                    radialSlotIcon(item),
                     LinearLayout.LayoutParams(dp(24), dp(24))
                 )
                 addView(TextView(this@GestureSettingsActivity).apply {
