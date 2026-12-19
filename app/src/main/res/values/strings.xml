@@ -282,12 +282,12 @@
     <string name="radial_menu_empty_message">The arc menu has no buttons yet. Tap + to add one shortcut.</string>
     <string name="radial_menu_empty_add">Add</string>
     <string name="radial_menu_layout">Button layout</string>
-    <string name="radial_menu_layout_hint">Left column is the outer ring (7 cells). Right column is the inner ring (the 5 middle cells).</string>
+    <string name="radial_menu_layout_hint">Left column is the outer ring (6 cells). Right column is the inner ring (the 4 middle cells). A row with empty cells spreads its own cells evenly again.</string>
     <string name="radial_menu_add_cell">Add</string>
     <string name="radial_menu_button_area">Shortcut button area</string>
     <string name="radial_menu_corner">Button corner radius</string>
     <string name="radial_menu_background_toggle">Button background color</string>
-    <string name="radial_menu_max_items">Up to 12 actions. Items after the first five appear in the outer ring.</string>
+    <string name="radial_menu_max_items">Up to 10 actions: 6 outer cells and 4 inner cells.</string>
     <string name="radial_menu_drag_hint">Press and drag an item to reorder it.</string>
     <string name="radial_menu_appearance">Menu appearance and layout</string>
     <string name="radial_menu_background_color">Action background color</string>

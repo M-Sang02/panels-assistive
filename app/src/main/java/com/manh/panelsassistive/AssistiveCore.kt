@@ -786,22 +786,28 @@ object AppPrefs {
         store(context).edit().putString(KEY_EXPANSION_SHORTCUTS, array.toString()).apply()
     }
 
-    const val RADIAL_MENU_MAX_ITEMS = 12
-    const val RADIAL_MENU_OUTER_SLOTS = 7
-    const val RADIAL_MENU_INNER_SLOTS = 5
+    // Ten is the most buttons the display blurs at once, so the menu stops there.
+    const val RADIAL_MENU_MAX_ITEMS = 10
+    const val RADIAL_MENU_OUTER_SLOTS = 6
+    const val RADIAL_MENU_INNER_SLOTS = 4
     const val RADIAL_MENU_SLOT_COUNT = RADIAL_MENU_OUTER_SLOTS + RADIAL_MENU_INNER_SLOTS
 
+    /** Slot counts of the first slot model (seven outer, five inner). */
+    private const val LEGACY_OUTER_SLOTS = 7
+    private const val LEGACY_INNER_SLOTS = 5
+    private const val LEGACY_SLOT_COUNT = LEGACY_OUTER_SLOTS + LEGACY_INNER_SLOTS
+
     /**
-     * Fixed menu slots. Index 0..6 is the outer ring from top to bottom; index
-     * 7..11 is the inner ring on the five middle rows. A null slot is empty.
+     * Fixed menu slots. Index 0..5 is the outer ring from top to bottom; index
+     * 6..9 is the inner ring on the four middle rows. A null slot is empty.
      */
     fun radialMenuSlots(context: Context): List<RadialMenuItem?> {
         val saved = store(context).getString(KEY_RADIAL_MENU_SLOTS, null)
         if (saved == null) return legacyRadialSlots(context)
         return try {
             val array = JSONArray(saved)
-            List(RADIAL_MENU_SLOT_COUNT) { index ->
-                if (index >= array.length() || array.isNull(index)) null
+            val read = List(array.length()) { index ->
+                if (array.isNull(index)) null
                 else array.getJSONObject(index).let { item ->
                     RadialMenuItem(
                         item.getString("type"),
@@ -811,10 +817,36 @@ object AppPrefs {
                     )
                 }
             }
+            if (read.size == LEGACY_SLOT_COUNT) migrateRadialSlots(read)
+            else List(RADIAL_MENU_SLOT_COUNT) { read.getOrNull(it) }
         } catch (error: JSONException) {
             Log.e("PanelsAssistive", "Unable to read radial menu slots", error)
             List(RADIAL_MENU_SLOT_COUNT) { null }
         }
+    }
+
+    /**
+     * Moves a saved seven-plus-five layout into the six-plus-four one. Items
+     * that no longer fit in their own ring go into any empty slot.
+     */
+    private fun migrateRadialSlots(old: List<RadialMenuItem?>): List<RadialMenuItem?> {
+        val slots = MutableList<RadialMenuItem?>(RADIAL_MENU_SLOT_COUNT) { null }
+        val outer = old.take(LEGACY_OUTER_SLOTS)
+        val inner = old.drop(LEGACY_OUTER_SLOTS)
+        outer.take(RADIAL_MENU_OUTER_SLOTS).forEachIndexed { index, item ->
+            slots[index] = item
+        }
+        inner.take(RADIAL_MENU_INNER_SLOTS).forEachIndexed { index, item ->
+            slots[RADIAL_MENU_OUTER_SLOTS + index] = item
+        }
+        var cursor = 0
+        (outer.drop(RADIAL_MENU_OUTER_SLOTS) + inner.drop(RADIAL_MENU_INNER_SLOTS))
+            .filterNotNull()
+            .forEach { item ->
+                while (cursor < slots.size && slots[cursor] != null) cursor++
+                if (cursor < slots.size) slots[cursor++] = item
+            }
+        return slots
     }
 
     /** Old builds stored one flat list: five inner items, then the outer ones. */
@@ -822,10 +854,11 @@ object AppPrefs {
         val items = legacyRadialItems(context)
         if (items.isEmpty()) return List(RADIAL_MENU_SLOT_COUNT) { null }
         val slots = MutableList<RadialMenuItem?>(RADIAL_MENU_SLOT_COUNT) { null }
-        items.drop(5).take(RADIAL_MENU_OUTER_SLOTS).forEachIndexed { index, item ->
-            slots[index] = item
-        }
-        items.take(5).forEachIndexed { index, item ->
+        items.drop(LEGACY_INNER_SLOTS).take(RADIAL_MENU_OUTER_SLOTS)
+            .forEachIndexed { index, item ->
+                slots[index] = item
+            }
+        items.take(RADIAL_MENU_INNER_SLOTS).forEachIndexed { index, item ->
             slots[RADIAL_MENU_OUTER_SLOTS + index] = item
         }
         return slots
@@ -895,7 +928,13 @@ object AppPrefs {
     /** Adds an item to the first free slot; the inner middle slot wins first. */
     fun addRadialMenuItem(context: Context, item: RadialMenuItem): Boolean {
         val slots = radialMenuSlots(context).toMutableList()
-        val preferred = intArrayOf(9, 8, 10, 7, 11)
+        // Middle-out order inside a ring, inner ring first, then the outer one.
+        fun middleOrder(start: Int, count: Int): List<Int> {
+            val half = (count - 1) / 2f
+            return (0 until count).sortedBy { kotlin.math.abs(it - half) }.map { start + it }
+        }
+        val preferred = (middleOrder(RADIAL_MENU_OUTER_SLOTS, RADIAL_MENU_INNER_SLOTS) +
+            middleOrder(0, RADIAL_MENU_OUTER_SLOTS)).toIntArray()
         val target = preferred.firstOrNull { slots.getOrNull(it) == null }
             ?: slots.indexOfFirst { it == null }
         if (target < 0 || target >= RADIAL_MENU_SLOT_COUNT) return false

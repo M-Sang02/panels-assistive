@@ -1,5 +1,57 @@
 # Panels Assistive v0.3.0
 
+## 2026-12-19 — Menu vòng trống: bỏ hộp thoại, thay bằng một nút + để thêm nhanh
+
+### Yêu cầu
+- Bỏ hộp thoại "Chưa gán hành động" khi mở menu vòng lúc chưa có lối tắt/hành động.
+- Thay vào đó hiện một nút nổi cạnh bóng nổi, là icon `+`, nhỏ gọn, đồng bộ kiểu thiết kế trong app, để thêm nhanh.
+- Menu vẫn như bình thường: chỉ có đúng một nút tạm là dấu `+`, sau khi thêm hành động đầu tiên thì hiện bình thường. Nhấn giữ bóng nổi khi đó vẫn vào cài đặt menu.
+
+### Thay đổi trong mã
+- `FloatBallService.kt`:
+  - Xoá `showRadialMenuEmptyDialog()`; thêm `radialMenuShownSlots()` trả về ô đang có, nếu tất cả còn trống thì trả về 10 ô với một `RadialMenuItem` tạm `radial_quick_add` ở ô giữa vòng trong.
+  - `showRadialMenu()` không thoát sớm nữa: menu mở với một nút `plus` (Lucide) trên nền kính tròn mờ nhẹ, cùng cỡ và cùng kiểu mờ với các nút khác.
+  - Chạm nút này gọi `openRadialQuickAdd()`: đóng menu rồi mở `WidgetPickerActivity` với đích `ACTION_PICKER_RADIAL`; hành động đầu tiên vào ô giữa vòng trong qua `addRadialMenuItem()`.
+  - `repositionRadialMenu()` dùng `radialMenuShownSlots()` để kéo bóng nổi khi menu chỉ có nút `+` vẫn chạy đúng.
+
+### Tệp thay đổi
+- `PROJECT_MASTER_NOTE.md`
+- `app/src/main/java/com/manh/panelsassistive/FloatBallService.kt`
+
+### Kiểm chứng
+- Ngoặc `{`/`}` và `(`/`)` cân bằng trong `FloatBallService.kt`; không còn tham chiếu `showRadialMenuEmptyDialog`.
+- Chưa biên dịch (máy không có JDK/Android SDK). Trên máy cần xem: xoá hết ô menu rồi mở menu — hiện một nút `+` cạnh bóng, không có hộp thoại; chạm `+` — mở bộ chọn; chọn một hành động — menu hiện nút đó ở ô giữa vòng trong; nhấn giữ bóng nổi khi đó — vào cài đặt menu vòng.
+
+## 2026-12-19 — Menu vòng: trả lại nền mờ từng nút, giới hạn 10 ô và tự căn đều từng hàng
+
+### Yêu cầu
+- Cách làm mờ mới làm mất mờ của toàn bộ nút, nên trả lại kiểu mờ cũ: mỗi nút một cửa sổ mờ riêng.
+- Giới hạn còn 10 ô: vòng ngoài 6 ô, vòng trong 4 ô, để mọi nút đều có mờ.
+- Tối ưu lại khoảng cách; mỗi hàng tự căn đều và lấy giữa: hàng 6 ô mà chỉ bật 5 ô thì 5 ô đó dãn đều quanh giữa. Hai hàng căn độc lập, hàng nào thiếu thì hàng đó tự cân lại.
+
+### Thay đổi trong mã
+- `AssistiveCore.kt`:
+  - `RADIAL_MENU_MAX_ITEMS = 10`, `RADIAL_MENU_OUTER_SLOTS = 6`, `RADIAL_MENU_INNER_SLOTS = 4`.
+  - `radialMenuSlots()` đọc dữ liệu đã lưu; mảng 12 ô của kiểu cũ được chuyển qua `migrateRadialSlots()` sang 6 + 4 (ô cũ không còn chỗ thì nhét vào ô trống đầu tiên). `legacyRadialSlots()` dùng `LEGACY_INNER_SLOTS` để không ghi quá mảng.
+  - `addRadialMenuItem()` chọn ô theo thứ tự giữa ra trong từng hàng: vòng trong 7, 8, 6, 9 rồi vòng ngoài 2, 3, 1, 4, 0, 5.
+- `FloatBallService.kt`:
+  - Trả lại `showRadialActionButton()` và `radialButtonBackdrop()`: mỗi nút là một `Dialog` nhỏ, `applyPopupBlur()` làm mờ nền cửa sổ đó; ảnh chụp cắt sẵn chỉ dùng khi chọn "Dùng Trợ năng" (`blurScreenshotFallbackNeeded()`).
+  - Bỏ `radialPlate()` và `radialPlateCorner()`; nút không còn nằm trong cửa sổ menu khi bật mờ từng nút.
+  - `repositionRadialMenu()` di chuyển từng cửa sổ nút khi kéo bóng nổi (nhánh không mờ thì dời từng con trong cửa sổ menu).
+  - `computeRadialLayout()`: bán kính trong đủ chỗ 4 ô cách nhau một cung, bán kính ngoài = bán kính trong + một cung (và đủ 6 ô); `halfSpan` cố định 74°. `placeRing()` dãn đều các ô đang bật của riêng hàng đó trên cả cung, ô đơn lẻ nằm giữa.
+- `values/strings.xml`, `values-vi/strings.xml`: `radial_menu_max_items` còn 10 hành động (6 ngoài, 4 trong); `radial_menu_layout_hint` ghi 6 ô/4 ô và việc tự căn lại hàng thiếu.
+
+### Tệp thay đổi
+- `PROJECT_MASTER_NOTE.md`
+- `app/src/main/java/com/manh/panelsassistive/FloatBallService.kt`
+- `app/src/main/java/com/manh/panelsassistive/AssistiveCore.kt`
+- `app/src/main/res/values/strings.xml`
+- `app/src/main/res/values-vi/strings.xml`
+
+### Kiểm chứng
+- Ngoặc `{`/`}` cân bằng trong `FloatBallService.kt` và `AssistiveCore.kt`; không còn tham chiếu `radialPlate`.
+- Máy không có JDK/Android SDK nên chưa biên dịch — cần build trên GitHub. Trên máy cần xem: đủ 10 nút đều mờ; tắt bớt ô thì hàng đó dãn đều quanh giữa, hàng kia không đổi; kéo bóng nổi khi menu mở thì menu và các nút đi theo; ô đã lưu từ bản 12 ô vẫn còn hành động.
+
 ## 2026-12-19 — Nút thêm trong hộp sửa bảng, thông báo khôi phục gọn 5 giây và mặc định đóng bảng trước
 
 ### Yêu cầu

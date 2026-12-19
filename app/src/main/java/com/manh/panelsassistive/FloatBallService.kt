@@ -1987,36 +1987,43 @@ class FloatBallService : Service() {
         }, SCREEN_SEARCH_HIDE_DELAY_MS)
     }
 
-    /** Empty menu: explain it and offer one quick add that lands in the inner middle slot. */
-    private fun showRadialMenuEmptyDialog() {
-        showOverlayDialog(
-            AlertDialog.Builder(this)
-                .setTitle(R.string.radial_menu_empty_title)
-                .setMessage(R.string.radial_menu_empty_message)
-                .setPositiveButton(R.string.radial_menu_empty_add) { _, _ ->
-                    startActivity(
-                        Intent(this, WidgetPickerActivity::class.java).apply {
-                            putExtra(WidgetPickerActivity.EXTRA_ITEM_TYPE, PanelItemType.ACTION)
-                            putExtra(
-                                WidgetPickerActivity.EXTRA_ACTION_PICKER_TARGET,
-                                GestureSettingsActivity.ACTION_PICKER_RADIAL
-                            )
-                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        }
-                    )
-                    if (!AppPrefs.floatBallEnabled(this)) keepFloatBallAvailable()
-                }
-                .setNegativeButton(android.R.string.cancel, null)
+    /** Type of the stand-in button that an empty menu shows to add one action. */
+    private val radialQuickAddType = "radial_quick_add"
+
+    /**
+     * Slots to draw. An empty menu still opens, with one plus button in the
+     * inner middle slot, so a shortcut can be added in one tap.
+     */
+    private fun radialMenuShownSlots(): List<RadialMenuItem?> {
+        val slots = AppPrefs.radialMenuSlots(this)
+        if (slots.any { it != null }) return slots
+        return MutableList<RadialMenuItem?>(AppPrefs.RADIAL_MENU_SLOT_COUNT) { null }.apply {
+            this[AppPrefs.RADIAL_MENU_OUTER_SLOTS + 1] = RadialMenuItem(
+                radialQuickAddType,
+                "",
+                getString(R.string.radial_menu_empty_add)
+            )
+        }
+    }
+
+    /** The plus button opens the shared action picker; the first action fills the slot. */
+    private fun openRadialQuickAdd() {
+        removeRadialMenu(restoreFloatBall = false)
+        startActivity(
+            Intent(this, WidgetPickerActivity::class.java).apply {
+                putExtra(WidgetPickerActivity.EXTRA_ITEM_TYPE, PanelItemType.ACTION)
+                putExtra(
+                    WidgetPickerActivity.EXTRA_ACTION_PICKER_TARGET,
+                    GestureSettingsActivity.ACTION_PICKER_RADIAL
+                )
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
         )
+        if (!AppPrefs.floatBallEnabled(this)) keepFloatBallAvailable()
     }
 
     private fun showRadialMenu() {
-        val slots = AppPrefs.radialMenuSlots(this)
-        if (slots.all { it == null }) {
-            keepFloatBallAvailable()
-            showRadialMenuEmptyDialog()
-            return
-        }
+        val slots = radialMenuShownSlots()
         cancelIdleTimer()
         removePopup(stopIfEmpty = false)
         if (floatBall == null) showBallForOverlay()
@@ -2110,7 +2117,12 @@ class FloatBallService : Service() {
                     ActionDispatcher.OPEN_SELECTED_SHORTCUT -> PanelItemType.SHORTCUT
                     else -> null
                 }
-                if (panelItemType == null) {
+                if (item.type == radialQuickAddType) {
+                    addView(
+                        LucideGlyphView(this@FloatBallService, "plus", Color.WHITE),
+                        LinearLayout.LayoutParams(iconSize, iconSize)
+                    )
+                } else if (panelItemType == null) {
                     addView(ActionGlyphView(this@FloatBallService, item.type, Color.WHITE),
                         LinearLayout.LayoutParams(iconSize, iconSize))
                 } else {
@@ -2140,6 +2152,10 @@ class FloatBallService : Service() {
                     item.type == ActionDispatcher.RADIAL_MENU ||
                     item.type == ActionDispatcher.BRIGHTNESS_SLIDER
                 setOnClickListener {
+                    if (item.type == radialQuickAddType) {
+                        openRadialQuickAdd()
+                        return@setOnClickListener
+                    }
                     if (item.type == ActionDispatcher.WIDGET_POPUP ||
                         item.type == ActionDispatcher.EXPANSION_PANEL ||
                         item.type == ActionDispatcher.BRIGHTNESS_SLIDER
@@ -2188,22 +2204,31 @@ class FloatBallService : Service() {
                     }
                 }
             }
+            if (item.type == radialQuickAddType) {
+                // A lone plus needs its own glass circle so it reads as a button
+                // even when the menu background is off.
+                button.background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(Color.argb(56, 255, 255, 255))
+                    setStroke(dp(1).coerceAtLeast(1), Color.argb(110, 255, 255, 255))
+                }
+                button.elevation = dp(6).toFloat()
+            }
             val buttonLeft = itemCenterX - itemSize / 2
             val buttonTop = itemCenterY - itemSize / 2
             if (separateButtonBlur) {
-                // Every button stays in this one window. The display honours
-                // only its ten front-most blurred windows, so twelve separate
-                // blurred dialogs left the last two buttons without blur.
-                // Each button now gets its own crop of the blurred still.
-                button.background = radialPlate(null, radialPlateCorner(itemSize))
-                button.alpha = 0f
+                // Every button keeps its own small blurred window, the way the
+                // menu always looked. It opens with one window per button and
+                // the menu stops at ten slots, the display's limit for blurred
+                // windows, so no button loses its blur any more.
                 pendingRadialButtons.add(Triple(button, buttonLeft, buttonTop))
+            } else {
+                radialRoot.addView(button, FrameLayout.LayoutParams(itemSize, itemSize).apply {
+                    leftMargin = buttonLeft - windowLeft
+                    topMargin = buttonTop - windowTop
+                })
+                animateRadialButton(button, index)
             }
-            radialRoot.addView(button, FrameLayout.LayoutParams(itemSize, itemSize).apply {
-                leftMargin = buttonLeft - windowLeft
-                topMargin = buttonTop - windowTop
-            })
-            if (!separateButtonBlur) animateRadialButton(button, index)
         }
         radialMenuRoot = radialRoot
         val panelOnly = blurScope == AppPrefs.BLUR_SCOPE_PANEL
@@ -2224,10 +2249,9 @@ class FloatBallService : Service() {
         )
         if (separateButtonBlur) {
             var buttonsShown = false
-            val cornerPx = radialPlateCorner(itemSize)
-            // Same corner as the drawn button (in dp), so the blurred shape
+            // Same corner as the drawn button, in dp, so the blurred shape
             // matches every button shape from square to full circle.
-            val cornerDp = (AppPrefs.radialMenuItemSize(this) / 2f *
+            val corner = (AppPrefs.radialMenuItemSize(this) / 2f *
                 (AppPrefs.radialMenuCornerPercent(this) / 100f)).toInt()
             val reveal: (Bitmap?) -> Unit = { frame ->
                 if (!buttonsShown && popupDialog?.isShowing == true &&
@@ -2239,11 +2263,18 @@ class FloatBallService : Service() {
                     pendingRadialButtons.forEachIndexed { index, (button, left, top) ->
                         val backdrop = frame?.let {
                             runCatching {
-                                radialButtonBackdrop(it, left, top, itemSize, radius, cornerDp)
+                                radialButtonBackdrop(it, left, top, itemSize, radius, corner)
                             }.getOrNull()
                         }
-                        button.background = radialPlate(backdrop, cornerPx)
-                        animateRadialButton(button, index)
+                        showRadialActionButton(
+                            button,
+                            left,
+                            top,
+                            itemSize,
+                            corner,
+                            backdrop,
+                            index
+                        )
                     }
                     if (!WindowBlur.enabled(this) &&
                         AppPrefs.popupBlurMode(this) == AppPrefs.BLUR_MODE_AUTO
@@ -2252,41 +2283,15 @@ class FloatBallService : Service() {
                     }
                 }
             }
-            // The still must not contain the plates themselves, so keep the
-            // buttons invisible until the frame arrives (or the wait expires).
-            if (AccessibilityActionService.isEnabled(this)) {
+            if (blurScreenshotFallbackNeeded()) {
                 AccessibilityActionService.captureScreen { frame ->
                     handler.post { reveal(frame) }
                 }
                 handler.postDelayed({ reveal(null) }, 700L)
             } else {
-                handler.postDelayed({ reveal(null) }, 60L)
+                handler.post { reveal(null) }
             }
         }
-    }
-
-    /** Corner of the radial button plate, in pixels. */
-    private fun radialPlateCorner(itemSize: Int): Float =
-        itemSize / 2f * (AppPrefs.radialMenuCornerPercent(this) / 100f)
-
-    /**
-     * One plate for every radial button: the blurred crop (when there is one)
-     * under an opaque dark base and the light glass tint, so a bright page
-     * behind a button can never make it look lighter than its neighbours.
-     */
-    private fun radialPlate(backdrop: Drawable?, cornerPx: Float): LayerDrawable {
-        val glass = GradientDrawable().apply {
-            cornerRadius = cornerPx
-            setColor(Color.argb(44, 255, 255, 255))
-            setStroke(dp(1).coerceAtLeast(1), Color.argb(80, 255, 255, 255))
-        }
-        val base = GradientDrawable().apply {
-            cornerRadius = cornerPx
-            setColor(Color.argb(200, 20, 30, 46))
-        }
-        val layers = if (backdrop != null) arrayOf(backdrop, base, glass)
-            else arrayOf(base, glass)
-        return LayerDrawable(layers)
     }
 
     private var radialMenuRoot: View? = null
@@ -2320,28 +2325,33 @@ class FloatBallService : Service() {
         val safeLeft = itemSize / 2 + dp(8)
         val safeRight = (screenWidth - safeLeft).coerceAtLeast(safeLeft)
         val centerX = anchorX.coerceIn(safeLeft, safeRight)
-        val outerUsed = slots.take(AppPrefs.RADIAL_MENU_OUTER_SLOTS).any { it != null }
+        val outerItems = slots.take(AppPrefs.RADIAL_MENU_OUTER_SLOTS).filterNotNull()
+        val innerItems = slots.drop(AppPrefs.RADIAL_MENU_OUTER_SLOTS).filterNotNull()
         val chord = itemSize.toDouble() + dp(10)
         val arcSpan = Math.toRadians(148.0)
-        // Seven outer buttons step arcSpan/6 apart. Keep one chord gap for both
-        // rings: the outer radius fits one chord, and the inner ring gets a
-        // wider angular step because its radius is smaller.
-        val outerRadius = maxOf(
+        // Each ring keeps the radius that fits all of its slots with one chord
+        // between them, so turning slots off only widens the gaps. The outer
+        // ring then sits one chord further out, never on top of the inner one.
+        val innerRadius = maxOf(
             dp(AppPrefs.radialMenuActionDistance(this)).toDouble(),
-            chord / (2.0 * kotlin.math.sin(arcSpan / 12.0))
+            chord / (2.0 * kotlin.math.sin(
+                arcSpan / 2.0 / (AppPrefs.RADIAL_MENU_INNER_SLOTS - 1).coerceAtLeast(1)
+            ))
         )
-        val innerRadius = (outerRadius - chord).coerceAtLeast(chord * 0.34)
-        val innerStep = 2.0 * kotlin.math.asin(
-            (chord / (2.0 * innerRadius)).coerceIn(0.0, 0.98)
+        val outerRadius = maxOf(
+            innerRadius + chord,
+            chord / (2.0 * kotlin.math.sin(
+                arcSpan / 2.0 / (AppPrefs.RADIAL_MENU_OUTER_SLOTS - 1).coerceAtLeast(1)
+            ))
         )
-        val innerSpan = innerStep * (AppPrefs.RADIAL_MENU_INNER_SLOTS - 1)
-        val maxRadius = (if (outerUsed) outerRadius else innerRadius).coerceAtLeast(1.0)
+        val maxRadius = (if (outerItems.isNotEmpty()) outerRadius else innerRadius)
+            .coerceAtLeast(1.0)
         val leftSpace = centerX - safeLeft
         val rightSpace = safeRight - centerX
         val opensRight = rightSpace >= leftSpace
         val availableHorizontal = (if (opensRight) rightSpace else leftSpace).toFloat()
         val backSpace = (if (opensRight) leftSpace else rightSpace).toFloat()
-        val halfSpan = maxOf(arcSpan / 2.0, innerSpan / 2.0)
+        val halfSpan = arcSpan / 2.0
         val minCenterY = dp(8) + itemSize / 2
         val maxCenterY = (screenHeight - dp(8) - itemSize / 2).coerceAtLeast(minCenterY)
         val centerY = anchorY.coerceIn(minCenterY, maxCenterY)
@@ -2385,11 +2395,8 @@ class FloatBallService : Service() {
             maxAngle = (minAngle + span).coerceAtMost(maxAllowedBottom)
         }
         val placements = ArrayList<Triple<RadialMenuItem, Int, Int>>(slots.size)
-        val rowCount = (AppPrefs.RADIAL_MENU_OUTER_SLOTS - 1).coerceAtLeast(1)
-        // Slots keep their chosen row so the ring never re-balances itself.
-        fun placeItem(item: RadialMenuItem, fractionRaw: Double, ringIndex: Int) {
-            val fraction = fractionRaw.coerceIn(0.0, 1.0)
-            val topToBottomAngle = minAngle + (maxAngle - minAngle) * fraction
+        fun placeItem(item: RadialMenuItem, fraction: Double, ringIndex: Int) {
+            val topToBottomAngle = minAngle + (maxAngle - minAngle) * fraction.coerceIn(0.0, 1.0)
             val angle = if (opensRight) topToBottomAngle else Math.PI - topToBottomAngle
             val baseRadius = if (ringIndex == 0) innerRadius else outerRadius
             val radius = (baseRadius * radiusScale).toDouble()
@@ -2399,18 +2406,18 @@ class FloatBallService : Service() {
                 .coerceIn(minCenterY, maxCenterY)
             placements.add(Triple(item, itemCenterX, itemCenterY))
         }
-        slots.forEachIndexed { index, item ->
-            if (item == null) return@forEachIndexed
-            if (index < AppPrefs.RADIAL_MENU_OUTER_SLOTS) {
-                // Outer slots fan out over the full arc, top to bottom.
-                placeItem(item, index.toDouble() / rowCount.toDouble(), 1)
-            } else {
-                // Inner slots fan out over the same arc with their own step so
-                // the gap between neighbours matches the outer ring.
-                val innerCount = (AppPrefs.RADIAL_MENU_INNER_SLOTS - 1).coerceAtLeast(1)
-                placeItem(item, (index - AppPrefs.RADIAL_MENU_OUTER_SLOTS).toDouble() / innerCount, 0)
+        // Each ring spreads its own filled slots evenly over the whole arc and
+        // stays centred on it. A missing slot therefore leaves no gap on one
+        // side, and the two rings never balance each other.
+        fun placeRing(items: List<RadialMenuItem>, ringIndex: Int) {
+            items.forEachIndexed { index, item ->
+                val fraction = if (items.size <= 1) 0.5
+                    else index.toDouble() / (items.size - 1).toDouble()
+                placeItem(item, fraction, ringIndex)
             }
         }
+        placeRing(innerItems, 0)
+        placeRing(outerItems, 1)
 
         val panelOnly = blurScope == AppPrefs.BLUR_SCOPE_PANEL
         val separateButtonBlur = panelOnly &&
@@ -2466,16 +2473,35 @@ class FloatBallService : Service() {
         val location = IntArray(2)
         ball.getLocationOnScreen(location)
         val layout = computeRadialLayout(
-            AppPrefs.radialMenuSlots(this),
+            radialMenuShownSlots(),
             location[0] + ball.width / 2,
             location[1] + ball.height / 2,
             AppPrefs.radialMenuBlurScope(this)
         )
 
-        // Every button lives in the one radial window, so moving the window
-        // moves them all; nothing to do per button here.
-
-
+        if (state.separateButtonBlur) {
+            // Every button is its own small window, so move each one.
+            layout.placements.forEachIndexed { index, (_, centerX, centerY) ->
+                val dialog = radialActionDialogs.getOrNull(index) ?: return@forEachIndexed
+                val window = dialog.window ?: return@forEachIndexed
+                val attributes = window.attributes
+                attributes.gravity = Gravity.TOP or Gravity.START
+                attributes.x = centerX - layout.itemSize / 2
+                attributes.y = centerY - layout.itemSize / 2
+                window.attributes = attributes
+            }
+        } else {
+            (radialMenuRoot as? ViewGroup)?.let { root ->
+                layout.placements.forEachIndexed { index, (_, centerX, centerY) ->
+                    val child = root.getChildAt(index) ?: return@forEachIndexed
+                    val params = child.layoutParams as? FrameLayout.LayoutParams
+                        ?: return@forEachIndexed
+                    params.leftMargin = centerX - layout.itemSize / 2 - layout.windowLeft
+                    params.topMargin = centerY - layout.itemSize / 2 - layout.windowTop
+                    child.layoutParams = params
+                }
+            }
+        }
         val dialog = popupDialog ?: return
         val window = dialog.window ?: return
         val attributes = window.attributes
@@ -2523,6 +2549,93 @@ class FloatBallService : Service() {
             .coerceIn(1, frame.height - sourceTop)
         val crop = Bitmap.createBitmap(frame, sourceLeft, sourceTop, sourceWidth, sourceHeight)
         return BitmapDrawable(resources, blurredBackdrop(crop, radius, cornerDp))
+    }
+
+    /** One small overlay window per radial button, blurred on its own. */
+    private fun showRadialActionButton(
+        button: View,
+        left: Int,
+        top: Int,
+        size: Int,
+        cornerDp: Int,
+        screenshotBackdrop: Drawable?,
+        index: Int
+    ) {
+        val dialog = Dialog(this, R.style.GlassOverlayDialog)
+        dialog.setContentView(button)
+        dialog.setCancelable(false)
+        dialog.setCanceledOnTouchOutside(false)
+        val window = dialog.window ?: return
+        dialog.setOnDismissListener { radialActionDialogs.remove(dialog) }
+        radialActionDialogs.add(dialog)
+        try {
+            window.setType(overlayWindowType())
+            window.setFormat(PixelFormat.TRANSLUCENT)
+            window.setBackgroundDrawable(
+                screenshotBackdrop ?: GradientDrawable().apply {
+                    cornerRadius = dp(cornerDp).toFloat().coerceAtMost(size / 2f)
+                    setColor(Color.TRANSPARENT)
+                }
+            )
+            window.decorView.setPadding(0, 0, 0, 0)
+            window.addFlags(
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                    WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+            )
+            window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+            window.setLayout(size, size)
+            window.attributes = window.attributes.apply {
+                dimAmount = 0f
+                gravity = Gravity.TOP or Gravity.START
+                x = left
+                y = top
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                window.attributes = window.attributes.apply {
+                    layoutInDisplayCutoutMode =
+                        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                }
+                window.setDecorFitsSystemWindows(false)
+                window.decorView.setOnApplyWindowInsetsListener { _, _ ->
+                    android.view.WindowInsets.CONSUMED
+                }
+            } else {
+                @Suppress("DEPRECATION")
+                window.decorView.systemUiVisibility =
+                    window.decorView.systemUiVisibility or
+                        View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
+                        View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
+                        View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                @Suppress("DEPRECATION")
+                window.decorView.setOnApplyWindowInsetsListener { _, insets ->
+                    insets.consumeSystemWindowInsets()
+                }
+            }
+            dialog.show()
+            dialog.window?.let { shown ->
+                shown.setLayout(size, size)
+                shown.attributes = shown.attributes.apply {
+                    gravity = Gravity.TOP or Gravity.START
+                    x = left
+                    y = top
+                    dimAmount = 0f
+                }
+                shown.decorView.setPadding(0, 0, 0, 0)
+                applyPopupBlur(
+                    shown,
+                    OverlaySurface.RADIAL,
+                    requestedPopupBlurRadius(OverlaySurface.RADIAL)
+                )
+            }
+            animateRadialButton(button, index)
+        } catch (error: WindowManager.BadTokenException) {
+            radialActionDialogs.remove(dialog)
+            Log.e(TAG, "Unable to display a radial menu action", error)
+        } catch (error: SecurityException) {
+            radialActionDialogs.remove(dialog)
+            Log.e(TAG, "Overlay permission was revoked for a radial menu action", error)
+        }
     }
 
     private fun dismissRadialActionDialogs() {
