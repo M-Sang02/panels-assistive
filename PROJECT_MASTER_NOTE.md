@@ -1252,3 +1252,26 @@
 ### Kiểm chứng
 - Ngoặc `{`/`}` cân bằng: `FloatBallService.kt` 1128/1128, `GestureSettingsActivity.kt` 313/313.
 - Trên máy: mở menu vòng, giữ bóng nổi xem có mở trang cài đặt; mở trang bố trí nút xem ô "Máy tính" và ô app/lối tắt đã có icon thật.
+
+## v43 — Menu vòng cung dùng một cửa sổ, mỗi nút tự cắt ảnh nền mờ (nguyên nhân: giới hạn 10 cửa sổ mờ)
+
+### Yêu cầu (đã làm)
+- Hai ô trên cùng của menu vòng cung không mờ như các ô khác. Người dùng thử xoá 1 ô thì 1 ô gần trên cùng có mờ lại, xoá 2 ô thì mờ hết.
+- Kiểm tra xem có phải do giới hạn số lượng cửa sổ mờ không, sửa nếu được.
+
+### Nguyên nhân
+- Mỗi nút là một `Dialog` riêng, và mỗi cửa sổ xin làm mờ nền. AOSP giới hạn số yêu cầu làm mờ trên một màn hình là **10** và chỉ giữ 10 cửa sổ trên cùng (commit `Don't blur too many layers`, frameworks/native). Menu có 12 nút nên 2 nút bị bỏ mờ — đúng 2 ô trên cùng. Xoá bớt ô thì số cửa sổ xuống dưới 10 nên mờ lại.
+
+### Thay đổi trong mã
+- `FloatBallService`: bỏ hẳn 12 cửa sổ nút (`showRadialActionButton` đã xoá). Mọi nút vẫn nằm trong cửa sổ menu vòng cung duy nhất.
+- Thêm `radialPlate(backdrop, cornerPx)` (lớp ảnh nền mờ → lớp tối `argb(200, 20, 30, 46)` → lớp sáng + viền) và `radialPlateCorner(itemSize)`.
+- `showRadialMenu`: khi tách nền mờ từng nút, đặt nền `radialPlate(null, ...)` và `alpha = 0`, gom vào `pendingRadialButtons`. Sau khi cửa sổ hiện, chụp một khung hình bằng Trợ năng, cắt ảnh mờ cho từng nút rồi gắn `radialPlate(crop, ...)` và cho hiện dần. Hết 700 ms mà chưa có khung hình thì hiện nút với nền tối (vẫn đồng đều). Không cần Trợ năng thì hiện ngay.
+- `repositionRadialMenu`: bỏ nhánh di chuyển từng `Dialog`; nút nằm trong cửa sổ chung nên cửa sổ di chuyển là đủ.
+- Cửa sổ menu vẫn đặt bán kính mờ gốc = 0 khi tách nền mờ từng nút (`radialButtonsSeparateBlur`), nên không xin thêm cửa sổ mờ nào.
+
+### Chưa làm
+- Chưa biên dịch trên máy này (không có JDK/Android SDK).
+
+### Kiểm chứng
+- Ngoặc `{`/`}` cân bằng ở `FloatBallService.kt` (1110/1110), ngoặc tròn 3827/3827.
+- Trên máy: mở menu vòng cung đủ 12 ô, xem cả 12 nút cùng độ mờ; thử thêm/bớt ô; thử khi tắt Trợ năng (nút hiện nền tối, không mờ); kéo bóng nổi khi menu mở xem menu đi theo.
