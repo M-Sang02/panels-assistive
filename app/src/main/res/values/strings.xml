@@ -142,6 +142,7 @@
     <string name="panel_size_overlap">This size would overlap another item.</string>
     <string name="move_dialog_drag_handle">Move controls. Drag this title to reposition.</string>
     <string name="panel_item_removed">Item removed</string>
+    <string name="restore_item">Restore item</string>
     <string name="manage_panels">Manage panels</string>
     <string name="panel_actions">Panel actions</string>
     <string name="move_panel_up">Move panel up</string>

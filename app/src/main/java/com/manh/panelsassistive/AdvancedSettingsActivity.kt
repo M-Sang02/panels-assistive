@@ -284,14 +284,14 @@ class AdvancedSettingsActivity : Activity() {
         val activity = this@AdvancedSettingsActivity
         val choices = listOf(
             Triple(
-                AppPrefs.OUTSIDE_PANEL_DIRECT,
-                "Chạm ngoài để thao tác ngay",
-                "Giữ hành vi hiện tại: bảng đóng và thao tác được chuyển xuống ứng dụng bên dưới."
-            ),
-            Triple(
                 AppPrefs.OUTSIDE_PANEL_CLOSE_FIRST,
                 "Đóng bảng trước",
                 "Lần chạm hoặc vuốt ngoài chỉ đóng bảng. Cần chạm lần nữa để thao tác với ứng dụng."
+            ),
+            Triple(
+                AppPrefs.OUTSIDE_PANEL_DIRECT,
+                "Chạm ngoài để thao tác ngay",
+                "Bảng đóng và thao tác được chuyển xuống ứng dụng bên dưới."
             ),
             Triple(
                 AppPrefs.OUTSIDE_PANEL_CLOSE_ON_BALL,

@@ -1473,8 +1473,9 @@ class WidgetPanelSettingsActivity : Activity() {
             previewGrid,
             getString(R.string.panel_item_removed),
             onUndo = {
-                AppPrefs.addPanelItem(this, landscape, page.id, item)
-                renderPreview()
+                val restored = AppPrefs.restorePanelItem(this, landscape, page.id, item)
+                if (restored) renderPreview()
+                restored
             },
             onExpire = {
                 if (item.type == PanelItemType.WIDGET) {

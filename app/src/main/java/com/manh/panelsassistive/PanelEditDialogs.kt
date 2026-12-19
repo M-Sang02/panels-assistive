@@ -357,7 +357,7 @@ internal object PanelEditDialogs {
     fun showUndoNotice(
         container: FrameLayout,
         message: String,
-        onUndo: () -> Unit,
+        onUndo: () -> Boolean,
         onExpire: () -> Unit
     ) {
         notices.remove(container)?.finish(expire = true)
@@ -365,21 +365,39 @@ internal object PanelEditDialogs {
         val notice = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(context.dp(14), context.dp(8), context.dp(8), context.dp(8))
+            setPadding(context.dp(6), context.dp(5), context.dp(5), context.dp(5))
             background = panelBackground(context, 0xF018202C.toInt(), 18)
             elevation = context.dp(12).toFloat()
+            contentDescription = message
         }
-        notice.addView(TextView(context).apply {
-            text = message
-            textSize = 13f
-            setTextColor(Color.WHITE)
-        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        notice.addView(actionButton(context, context.getString(R.string.undo), emphasized = true) {
-            notices.remove(container)
-            val entry = notice.tag as? UndoNotice ?: return@actionButton
-            entry.finish(expire = false)
-            onUndo()
-        }, LinearLayout.LayoutParams(context.dp(92), context.dp(42)))
+        notice.addView(
+            LucideGlyphView(context, "trash-2", Color.WHITE),
+            LinearLayout.LayoutParams(context.dp(20), context.dp(20)).apply {
+                leftMargin = context.dp(4)
+                rightMargin = context.dp(6)
+            }
+        )
+        val restore = FrameLayout(context).apply {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(0xBB2869A5.toInt())
+            }
+            contentDescription = context.getString(R.string.restore_item)
+            isClickable = true
+            isFocusable = true
+            addView(
+                LucideGlyphView(context, "rotate-ccw", Color.WHITE),
+                FrameLayout.LayoutParams(context.dp(18), context.dp(18), Gravity.CENTER)
+            )
+            setOnClickListener {
+                val entry = notice.tag as? UndoNotice ?: return@setOnClickListener
+                if (onUndo()) {
+                    notices.remove(container)
+                    entry.finish(expire = false)
+                }
+            }
+        }
+        notice.addView(restore, LinearLayout.LayoutParams(context.dp(36), context.dp(36)))
         val entry = UndoNotice(container, notice, onExpire)
         notice.tag = entry
         notices[container] = entry
@@ -536,12 +554,10 @@ internal object PanelEditDialogs {
             if (view.parent != null) return
             val context = container.context
             container.addView(view, FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT,
                 Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
             ).apply {
-                leftMargin = context.dp(12)
-                rightMargin = context.dp(12)
                 bottomMargin = context.dp(12)
             })
         }
@@ -620,5 +636,5 @@ internal object PanelEditDialogs {
     /** One decimal is enough for a panel item and keeps the grid maths exact. */
     private fun roundSpan(value: Float): Float =
         (value * 10f).roundToInt() / 10f
-    private const val UNDO_DURATION_MS = 3_000L
+    private const val UNDO_DURATION_MS = 5_000L
 }

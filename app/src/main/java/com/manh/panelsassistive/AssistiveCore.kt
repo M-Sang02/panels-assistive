@@ -2039,6 +2039,81 @@ object AppPrefs {
         )
     }
 
+    /**
+     * Puts a removed item back with its saved position, offsets and spans.
+     * If the original spot is occupied, tries the same column and size on
+     * lower rows. Returns false when no matching row has room.
+     */
+    fun restorePanelItem(
+        context: Context,
+        landscape: Boolean,
+        panelId: String,
+        item: PanelItem
+    ): Boolean {
+        val page = panelPages(context, landscape).firstOrNull { it.id == panelId } ?: return false
+        val columns = page.columns.coerceIn(1, maxGridColumns(landscape))
+        val maxRows = page.rows.coerceIn(1, 30)
+        val freeMode = panelFreeMode(context)
+        val start = item.position.coerceAtLeast(0)
+        val baseColumn = start % columns
+        val baseRow = start / columns
+        val nameRows = labelRows(context, item.type)
+        fun upper(value: Float) = ceil(value - 0.001f).toInt()
+        fun collides(candidate: PanelItem): Boolean {
+            if (freeMode) return false
+            val candidateStart = candidate.position.coerceAtLeast(0)
+            val candidateColumn = candidateStart % columns
+            val candidateRow = candidateStart / columns
+            val left = floor(candidateColumn + candidate.offsetX).toInt()
+            val right = upper(candidateColumn + candidate.offsetX + candidate.spanX)
+            val top = floor(candidateRow + candidate.offsetY).toInt()
+            val bottom = upper(candidateRow + candidate.offsetY + candidate.spanY) + nameRows
+            return page.items.any { other ->
+                if (other.id == candidate.id) return@any false
+                val otherStart = other.position.coerceAtLeast(0)
+                val otherColumn = otherStart % columns
+                val otherRow = otherStart / columns
+                val otherLeft = floor(otherColumn + other.offsetX).toInt()
+                val otherRight = upper(otherColumn + other.offsetX + other.spanX)
+                val otherTop = floor(otherRow + other.offsetY).toInt()
+                val otherBottom = upper(otherRow + other.offsetY + other.spanY) +
+                    labelRows(context, other.type)
+                left < otherRight &&
+                    right > otherLeft &&
+                    top < otherBottom &&
+                    bottom > otherTop
+            }
+        }
+        fun fits(candidate: PanelItem): Boolean {
+            val candidateStart = candidate.position.coerceAtLeast(0)
+            val candidateColumn = candidateStart % columns
+            val candidateRow = candidateStart / columns
+            val originX = candidateColumn + candidate.offsetX
+            val originY = candidateRow + candidate.offsetY
+            if (originX < 0f || upper(originX + candidate.spanX) > columns) return false
+            if (originY < 0f || upper(originY + candidate.spanY) + nameRows > maxRows) return false
+            return !collides(candidate)
+        }
+        val normalized = item.copy(position = baseRow * columns + baseColumn)
+        val restored = if (fits(normalized)) {
+            normalized
+        } else {
+            var row = baseRow + 1
+            var placed: PanelItem? = null
+            while (row < maxRows) {
+                val candidate = normalized.copy(position = row * columns + baseColumn)
+                if (fits(candidate)) {
+                    placed = candidate
+                    break
+                }
+                row++
+            }
+            placed
+        } ?: return false
+        updatePanel(context, landscape, page.copy(items = page.items + restored))
+        return true
+    }
+
     fun removePanelItem(context: Context, landscape: Boolean, panelId: String, itemId: String) {
         val pages = panelPages(context, landscape).map { page ->
             if (page.id == panelId) page.copy(items = page.items.filterNot { it.id == itemId }) else page
@@ -2105,7 +2180,7 @@ object AppPrefs {
     const val OUTSIDE_PANEL_CLOSE_ON_BALL = 2
 
     fun outsidePanelAction(context: Context) =
-        store(context).getInt(KEY_OUTSIDE_PANEL_ACTION, OUTSIDE_PANEL_DIRECT)
+        store(context).getInt(KEY_OUTSIDE_PANEL_ACTION, OUTSIDE_PANEL_CLOSE_FIRST)
             .coerceIn(OUTSIDE_PANEL_DIRECT, OUTSIDE_PANEL_CLOSE_ON_BALL)
 
     fun setOutsidePanelAction(context: Context, action: Int) {
@@ -2120,7 +2195,7 @@ object AppPrefs {
             "widgets" -> KEY_OUTSIDE_WIDGET_ACTION
             "expansion" -> KEY_OUTSIDE_EXPANSION_ACTION
             "radial" -> KEY_OUTSIDE_RADIAL_ACTION
-            else -> return OUTSIDE_PANEL_DIRECT
+            else -> return OUTSIDE_PANEL_CLOSE_FIRST
         }
         return store(context).getInt(key, outsidePanelAction(context))
             .coerceIn(OUTSIDE_PANEL_DIRECT, OUTSIDE_PANEL_CLOSE_ON_BALL)

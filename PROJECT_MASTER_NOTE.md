@@ -1,5 +1,59 @@
 # Panels Assistive v0.3.0
 
+## 2026-12-19 — Nút thêm trong hộp sửa bảng, thông báo khôi phục gọn 5 giây và mặc định đóng bảng trước
+
+### Yêu cầu
+- Trong chế độ sửa bảng, khi mở rộng hộp công cụ có thêm nút “+” để thêm widget/lối tắt/ứng dụng/lối tắt ứng dụng như nhấn giữ ô trống trên bảng; chọn “+” không tự thu nhỏ hộp, chỉ thu nhỏ khi chọn các chế độ sửa khác.
+- Thông báo đã xoá mục gọn hơn, dùng biểu tượng thùng rác và nút biểu tượng khôi phục bên phải, hiển thị 5 giây.
+- Khôi phục trả mục về đúng vị trí, độ lệch và kích thước (tỉ lệ) cũ; nếu chỗ cũ đã bị chiếm thì đặt cùng cột, cùng kích thước xuống hàng dưới còn chỗ; nếu không đặt được thì giữ mục ở trạng thái tạm ẩn đến hết 5 giây mới xoá hẳn. Trong 5 giây đó vẫn thêm/di chuyển mục khác bình thường.
+- Chạm ngoài bảng mặc định là “Đóng bảng trước” cho cả ba loại bảng; đổi thứ tự lựa chọn trong Cài đặt nâng cao thành: Đóng bảng trước, Chạm ngoài để thao tác ngay, Đóng bằng nút bóng nổi.
+
+### Thay đổi trong mã
+- `FloatBallService.kt`:
+  - Hộp công cụ sửa bảng thêm nút `plus` (`popupEditToolbarAdd`, `popupEditToolbarAddGlyph`); mở rộng xếp 5 nút, thu gọn chỉ còn nút chế độ đang chọn. Chọn “+” gọi `showPopupAddOptions(firstFreePopupCell())` và giữ hộp đang mở; trạng thái mở rộng được giữ khi trình chọn tạm ẩn bảng, chỉ đặt lại khi vào lại chế độ sửa.
+  - `removePopupItem()` gọi `AppPrefs.restorePanelItem()` và chỉ vẽ lại bảng khi khôi phục thành công.
+- `AssistiveCore.kt`: thêm `restorePanelItem()` trả mục về đúng vị trí/độ lệch/kích thước cũ nếu còn chỗ; nếu vướng thì thử cùng cột và kích thước ở các hàng dưới; không đủ chỗ thì trả `false`. Đổi mặc định `outsidePanelAction()` và fallback theo từng bảng sang `OUTSIDE_PANEL_CLOSE_FIRST`.
+- `PanelEditDialogs.kt`: `showUndoNotice()` dùng biểu tượng `trash-2` và nút tròn `rotate-ccw`, khung `WRAP_CONTENT` ở giữa dưới, thời hạn 5 giây; `onUndo` trả `Boolean`, chỉ đóng thông báo khi khôi phục được, nếu không thì để thông báo hết giờ và xoá hẳn.
+- `WidgetPanelSettingsActivity.kt`: `removeItem()` dùng `restorePanelItem()` và giữ thông báo nếu chưa khôi phục được.
+- `AdvancedSettingsActivity.kt`: đổi thứ tự ba lựa chọn chạm ngoài bảng.
+- `values/strings.xml`, `values-vi/strings.xml`: thêm `restore_item`.
+
+### Tệp thay đổi
+- `PROJECT_MASTER_NOTE.md`
+- `app/src/main/java/com/manh/panelsassistive/FloatBallService.kt`
+- `app/src/main/java/com/manh/panelsassistive/AssistiveCore.kt`
+- `app/src/main/java/com/manh/panelsassistive/PanelEditDialogs.kt`
+- `app/src/main/java/com/manh/panelsassistive/AdvancedSettingsActivity.kt`
+- `app/src/main/java/com/manh/panelsassistive/WidgetPanelSettingsActivity.kt`
+- `app/src/main/res/values/strings.xml`
+- `app/src/main/res/values-vi/strings.xml`
+
+### Kiểm chứng
+- XML hợp lệ; `git diff --check` sạch cho các tệp vừa sửa; máy không có JDK/Android SDK nên chưa biên dịch APK — cần đưa lên GitHub để build.
+- Trên máy: vào sửa bảng, mở hộp công cụ, bấm “+” — chọn được loại mục và thêm vào bảng, hộp vẫn mở khi huỷ; chọn chế độ sửa khác — hộp thu nhỏ. Xoá một mục — thông báo nhỏ có thùng rác và nút khôi phục 5 giây; khôi phục khi chỗ trống — về đúng chỗ/kích thước; thêm mục khác chiếm chỗ rồi khôi phục — mục xuống hàng dưới cùng kích thước; hết 5 giây không khôi phục — mục bị xoá hẳn. Kiểm tra Cài đặt nâng cao → Khi chạm ngoài bảng có thứ tự mới và mặc định “Đóng bảng trước”.
+
+## 2026-12-19 — Sửa bảng: chạm ngoài không đóng, bóng nổi thoát sửa trước và tối ưu bóng tạm
+
+### Yêu cầu
+- Khi mở bảng tiện ích trong chế độ chỉnh sửa, chạm ngoài phạm vi bảng không đóng bảng.
+- Trong chế độ sửa, chạm lần 1 vào bóng nổi chỉ tắt chế độ sửa (lưu thay đổi trước) và trở lại bảng tiện ích bình thường; chạm lần nữa vào bóng nổi hoặc chạm ngoài bảng khi đó mới đóng bảng.
+- Bảng mở rộng (và thanh độ sáng) không gọi bóng nổi tạm thời khi đang tắt bóng nổi; chỉ bảng tiện ích và menu vòng dùng bóng tạm.
+
+### Thay đổi trong mã
+- `FloatBallService.kt`:
+  - Thêm `enterPanelEditMode()`, `exitPanelEditMode()` và `applyWidgetPanelOutsidePolicy()`: khi vào sửa bảng, cửa sổ bảng nhận chạm (touch-modal, bỏ `FLAG_NOT_FOCUSABLE`/`FLAG_NOT_TOUCH_MODAL`) và tắt `setCanceledOnTouchOutside` để chạm ngoài không đóng bảng, không lọt xuống ứng dụng phía sau; khi thoát sửa, khôi phục chính sách chạm ngoài theo cài đặt và vẽ lại bảng từ dữ liệu đã lưu.
+  - `handleTap()`: nếu đang sửa bảng thì gọi `exitPanelEditMode()` rồi thoát; lần chạm sau mới đóng bảng theo cơ chế hiện có. `longPressRunnable` dùng hai hàm vào/thoát sửa.
+  - `panelSwipeListener`: bỏ qua `ACTION_OUTSIDE` khi đang sửa bảng. `onDismissListener` gọi `PanelEditDialogs.dismissMove()` và đặt lại `popupEditModeKind`.
+  - Thêm `overlayNeedsTemporaryBall()` (chỉ `WIDGETS` và `RADIAL`) và `releaseTemporaryBallForOverlay()`; `showExpansionPanel()`, `showBrightnessSlider()` bỏ `showBallForOverlay()` và nhả bóng tạm; `keepFloatBallAvailable()` chỉ hiện bóng tạm cho hai loại bảng trên; `ACTION_REFRESH_WIDGETS` chỉ gọi `showBallForOverlay()` khi bảng tiện ích đang mở.
+
+### Tệp thay đổi
+- `PROJECT_MASTER_NOTE.md`
+- `app/src/main/java/com/manh/panelsassistive/FloatBallService.kt`
+
+### Kiểm chứng
+- `git diff --check` sạch; chưa biên dịch APK (không có JDK/Android SDK) — cần đưa lên GitHub để build.
+- Trên máy: mở bảng tiện ích, nhấn giữ bóng để vào sửa bảng — thử chạm ngoài bảng, bảng vẫn mở và không bấm vào app phía sau; chạm bóng lần 1 — thoát sửa, bảng vẫn mở bình thường; chạm bóng lần 2 hoặc chạm ngoài bảng (ở chế độ chạm ngoài cho phép đóng) — bảng đóng. Tắt bóng nổi, mở bảng mở rộng / thanh độ sáng bằng phím tắt — không có bóng tạm; mở bảng tiện ích / menu vòng — có bóng tạm và mất khi đóng.
+
 ## 2026-12-19 — Đổi mục đích di chuyển không cần đóng bảng di chuyển
 
 ### Yêu cầu
