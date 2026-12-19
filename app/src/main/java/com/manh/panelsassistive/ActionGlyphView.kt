@@ -21,6 +21,8 @@ class ActionGlyphView(
             ActionDispatcher.BRIGHTNESS_SLIDER -> "sun"
             ActionDispatcher.MEDIA_VOLUME -> "volume-2"
             ActionDispatcher.RINGER_PRESET -> "bell"
+            // Empty ring-menu slot in edit mode.
+            "__empty_slot__" -> "plus"
             ActionDispatcher.AUTO_ROTATION -> "smartphone"
             ActionDispatcher.KEEP_SCREEN_ON -> "coffee"
             ActionDispatcher.ROTATION_360 -> when (ActionDispatcher.rotationMode(action)) {

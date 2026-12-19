@@ -1156,3 +1156,22 @@
 ### Kiểm chứng
 - XML parse hợp lệ; ngoặc cân bằng; chưa biên dịch.
 - Trên máy: mở menu vòng cung — vòng ngoài phải có 7 nút ở xa bóng, vòng trong 5 nút; bật mờ và đổi độ bo góc để xem vùng mờ đổi hình theo nút; mở Cài đặt → Bảng mở rộng để kéo đổi thứ tự thanh và lối tắt.
+
+## v38 — Sửa ngay trong menu vòng cung + ô nút chuông kiểu thanh
+
+### Yêu cầu (đã làm)
+- Nhấn giữ khi menu vòng cung đang mở để vào chế độ sửa ngay trên menu.
+- Trong chế độ sửa: nút có x ở góc trên phải, biểu tượng giữ ở góc trên trái để kéo; ô trống hiện dấu +; kéo sang ô trống thì chuyển vào, kéo sang ô có nút thì đổi chỗ; nhấn ngoài không đóng; nhấn lại bóng nổi để lưu và đóng.
+- Ô “Nút chế độ chuông” trong cài đặt bảng mở rộng đổi sang kiểu ô như các thanh: icon, tên 2 dòng, công tắc.
+
+### Thay đổi trong mã
+- `FloatBallService.kt`: thêm `radialEditMode`; `computeRadialLayout(..., includeEmpty)` dựng thêm ô trống bằng mục `__empty_slot__` mang chỉ số ô; chế độ sửa tắt mờ tùng nút để kéo thả trong một cửa sổ; thêm `rebuildRadialMenu`, `openRadialSlotPicker`, `startRadialSlotDrag`, `attachRadialDrop`; nhấn giữ nền menu để vào chế độ sửa, nhấn ngoài bị bỏ qua, nhấn bóng tắt chế độ sửa và đóng; xoá ô bằng x, kéo đổi chỗ bằng `moveRadialMenuSlot`.
+- `ActionGlyphView.kt`: icon `plus` cho ô trống.
+- `ExpansionSettingsActivity.kt`: thẻ “Cài đặt chuông” hiển thị một ô kiểu thanh (icon, tên, công tắc bật/tắt cả thanh) và giữ dòng “Cài đặt lẻ cố định âm lượng và chuông”.
+
+### Chưa làm
+- Kéo ô trong menu vòng cung chưa hỗ trợ thả vào vùng nút riêng khi đang bật mờ từng nút (chế độ sửa tự tắt mờ từng nút).
+
+### Kiểm chứng
+- XML hợp lệ; ngoặc cân bằng; chưa biên dịch.
+- Trên máy: mở menu vòng cung, nhấn giữ nền để vào sửa, thử x, +, kéo đổi chỗ, nhấn ngoài và nhấn bóng để thoát; xem ô chuông trong Cài đặt → Bảng mở rộng.

@@ -207,33 +207,38 @@ class ExpansionSettingsActivity : Activity() {
             LinearLayout.LayoutParams.MATCH_PARENT,
             LinearLayout.LayoutParams.WRAP_CONTENT
         ).apply { topMargin = dp(6) })
-        AppPrefs.expansionRingerModes(this@ExpansionSettingsActivity).forEachIndexed { index, choice ->
-            val row = LinearLayout(this@ExpansionSettingsActivity).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(10), dp(8), dp(8), dp(8))
-                background = GlassUi.glassSurface(this@ExpansionSettingsActivity, 14)
-                alpha = if (choice.enabled) 1f else 0.55f
-                addView(LucideGlyphView(this@ExpansionSettingsActivity, ringerIcon(choice.key), GlassUi.ACCENT),
-                    LinearLayout.LayoutParams(dp(20), dp(20)))
-                addView(TextView(this@ExpansionSettingsActivity).apply {
-                    text = ringerLabel(choice.key)
-                    textSize = 14f
-                    setTextColor(GlassUi.TEXT_PRIMARY)
-                    setPadding(dp(10), 0, 0, 0)
-                }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-                addView(glyphButton("chevron-up", "Đưa lên") { moveRinger(index, -1) })
-                addView(glyphButton("chevron-down", "Đưa xuống") { moveRinger(index, 1) })
-                addView(GlassUi.switch(this@ExpansionSettingsActivity, choice.enabled) { on ->
-                    setRingerEnabled(choice.key, on)
-                }.apply { setPadding(0, 0, dp(4), 0) })
-            }
-            row.layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = dp(6) }
-            addView(row)
-        }
+        // One cell, styled like the slider bars: icon, name, switch.
+        val modes = AppPrefs.expansionRingerModes(this@ExpansionSettingsActivity)
+        val anyEnabled = modes.any { it.enabled }
+        addView(LinearLayout(this@ExpansionSettingsActivity).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(dp(2), dp(10), dp(2), dp(6))
+            background = GlassUi.glassSurface(this@ExpansionSettingsActivity, 14)
+            alpha = if (anyEnabled) 1f else 0.55f
+            addView(
+                LucideGlyphView(this@ExpansionSettingsActivity, "bell", GlassUi.ACCENT),
+                LinearLayout.LayoutParams(dp(20), dp(20))
+            )
+            addView(TextView(this@ExpansionSettingsActivity).apply {
+                text = "Chế độ chuông"
+                textSize = 10f
+                maxLines = 2
+                gravity = Gravity.CENTER
+                setTextColor(GlassUi.TEXT_PRIMARY)
+                setPadding(0, dp(4), 0, dp(2))
+            })
+            addView(GlassUi.switch(this@ExpansionSettingsActivity, anyEnabled) { on ->
+                AppPrefs.setExpansionRingerModes(
+                    this@ExpansionSettingsActivity,
+                    modes.map { it.copy(enabled = on) }
+                )
+                render()
+            })
+        }, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(6) })
     }
 
     private fun shortcutCard(): LinearLayout = GlassUi.glassCard(this).apply {

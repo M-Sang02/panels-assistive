@@ -1146,6 +1146,8 @@ class FloatBallService : Service() {
             return
         }
         if (isRadialMenuShowing()) {
+            // A ball tap leaves edit mode and closes the arc menu; every change is already saved.
+            radialEditMode = false
             removeRadialMenu()
             return
         }
@@ -2017,8 +2019,9 @@ class FloatBallService : Service() {
         val screenWidth = resources.displayMetrics.widthPixels
         val screenHeight = resources.displayMetrics.heightPixels
         val blurScope = AppPrefs.radialMenuBlurScope(this)
+        // Edit mode needs one window so buttons can be dragged and dropped inside it.
         val separateButtonBlur = blurScope == AppPrefs.BLUR_SCOPE_PANEL &&
-            requestedPopupBlurRadius(OverlaySurface.RADIAL) > 0
+            requestedPopupBlurRadius(OverlaySurface.RADIAL) > 0 && !radialEditMode
         radialButtonsSeparateBlur = separateButtonBlur
         val ballSize = dp(AppPrefs.floatBallSize(this))
         val location = IntArray(2)
@@ -2036,7 +2039,7 @@ class FloatBallService : Service() {
                 else (params?.x ?: 0) + ballSize / 2
             anchorY = (params?.y ?: screenHeight / 2) + ballSize / 2
         }
-        val layout = computeRadialLayout(slots, anchorX, anchorY, blurScope)
+        val layout = computeRadialLayout(slots, anchorX, anchorY, blurScope, radialEditMode)
         radialLayout = layout
         val placements = layout.placements
         val itemSize = layout.itemSize
@@ -2051,10 +2054,28 @@ class FloatBallService : Service() {
         val radialRoot = FrameLayout(this).apply {
             isClickable = true
             setBackgroundColor(Color.TRANSPARENT)
-            setOnClickListener { removeRadialMenu() }
+            setOnClickListener {
+                // During editing an outside tap must not close the menu.
+                if (!radialEditMode) removeRadialMenu()
+            }
+            setOnLongClickListener {
+                if (radialEditMode) {
+                    false
+                } else {
+                    radialEditMode = true
+                    handler.post { rebuildRadialMenu() }
+                    true
+                }
+            }
         }
         val pendingRadialButtons = ArrayList<Triple<View, Int, Int>>(layout.placements.size)
         placements.forEachIndexed { index, (item, itemCenterX, itemCenterY) ->
+            val isPlaceholder = item.type == RADIAL_EMPTY_TYPE
+            val slotIndex = if (isPlaceholder) {
+                item.value.toIntOrNull() ?: -1
+            } else {
+                slots.indexOfFirst { it === item }
+            }
             val action = if (item.type == ActionDispatcher.OPEN_SELECTED_APP ||
                 item.type == ActionDispatcher.OPEN_SELECTED_SHORTCUT
             ) {
@@ -2124,6 +2145,11 @@ class FloatBallService : Service() {
                     item.type == ActionDispatcher.RADIAL_MENU ||
                     item.type == ActionDispatcher.BRIGHTNESS_SLIDER
                 setOnClickListener {
+                    if (isPlaceholder) {
+                        if (slotIndex >= 0) openRadialSlotPicker(slotIndex)
+                        return@setOnClickListener
+                    }
+                    if (radialEditMode) return@setOnClickListener
                     if (item.type == ActionDispatcher.WIDGET_POPUP ||
                         item.type == ActionDispatcher.EXPANSION_PANEL ||
                         item.type == ActionDispatcher.BRIGHTNESS_SLIDER
@@ -2172,6 +2198,11 @@ class FloatBallService : Service() {
                     }
                 }
             }
+            if (radialEditMode && !separateButtonBlur) {
+                button.tag = slotIndex
+                attachRadialDrop(button, slotIndex)
+                button.setOnLongClickListener { startRadialSlotDrag(button, slotIndex) }
+            }
             val buttonLeft = itemCenterX - itemSize / 2
             val buttonTop = itemCenterY - itemSize / 2
             if (separateButtonBlur) {
@@ -2182,6 +2213,30 @@ class FloatBallService : Service() {
                     topMargin = buttonTop - windowTop
                 })
                 animateRadialButton(button, index)
+                if (radialEditMode && !isPlaceholder && slotIndex >= 0) {
+                    // X and grip sit on the button corners, like the settings grid.
+                    val xButton = LucideGlyphView(this, "x", Color.WHITE).apply {
+                        isClickable = true
+                        isFocusable = true
+                        setOnClickListener {
+                            AppPrefs.setRadialMenuSlot(this@FloatBallService, slotIndex, null)
+                            rebuildRadialMenu()
+                        }
+                    }
+                    radialRoot.addView(xButton, FrameLayout.LayoutParams(dp(20), dp(20)).apply {
+                        leftMargin = buttonLeft - windowLeft + itemSize - dp(20)
+                        topMargin = buttonTop - windowTop
+                    })
+                    val grip = LucideGlyphView(this, "grip", Color.WHITE).apply {
+                        isClickable = true
+                        isFocusable = true
+                        setOnLongClickListener { startRadialSlotDrag(button, slotIndex) }
+                    }
+                    radialRoot.addView(grip, FrameLayout.LayoutParams(dp(20), dp(20)).apply {
+                        leftMargin = buttonLeft - windowLeft
+                        topMargin = buttonTop - windowTop
+                    })
+                }
             }
         }
         radialMenuRoot = radialRoot
@@ -2250,6 +2305,9 @@ class FloatBallService : Service() {
 
     private var radialMenuRoot: View? = null
 
+    /** Long-press opens this mode: X, drag and + on the arc itself. */
+    private var radialEditMode = false
+
     private var radialLayout: RadialLayout? = null
 
     private data class RadialLayout(
@@ -2271,7 +2329,8 @@ class FloatBallService : Service() {
         slots: List<RadialMenuItem?>,
         anchorX: Int,
         anchorY: Int,
-        blurScope: String
+        blurScope: String,
+        includeEmpty: Boolean = false
     ): RadialLayout {
         val screenWidth = resources.displayMetrics.widthPixels
         val screenHeight = resources.displayMetrics.heightPixels
@@ -2346,7 +2405,12 @@ class FloatBallService : Service() {
                 .coerceIn(minCenterY, maxCenterY)
             placements.add(Triple(item, itemCenterX, itemCenterY))
         }
-        slots.forEachIndexed { index, item ->
+        slots.forEachIndexed { index, stored ->
+            val item = stored ?: if (includeEmpty) {
+                RadialMenuItem(RADIAL_EMPTY_TYPE, index.toString(), "+")
+            } else {
+                null
+            }
             if (item == null) return@forEachIndexed
             if (index < AppPrefs.RADIAL_MENU_OUTER_SLOTS) {
                 // Outer slots keep the larger radius, exactly like the left column in settings.
@@ -2359,7 +2423,7 @@ class FloatBallService : Service() {
 
         val panelOnly = blurScope == AppPrefs.BLUR_SCOPE_PANEL
         val separateButtonBlur = panelOnly &&
-            requestedPopupBlurRadius(OverlaySurface.RADIAL) > 0
+            requestedPopupBlurRadius(OverlaySurface.RADIAL) > 0 && !includeEmpty
         val windowLeft: Int
         val windowTop: Int
         val rootWidth: Int
@@ -2582,7 +2646,57 @@ class FloatBallService : Service() {
         radialActionDialogs.clear()
     }
 
+    /** Reopens the arc menu in place, keeping edit mode if it was on. */
+    private fun rebuildRadialMenu() {
+        val edit = radialEditMode
+        removeRadialMenu(restoreFloatBall = false)
+        radialEditMode = edit
+        handler.post { showRadialMenu() }
+    }
+
+    private fun openRadialSlotPicker(slot: Int) {
+        radialEditMode = false
+        removeRadialMenu(restoreFloatBall = false)
+        startActivity(
+            Intent(this, WidgetPickerActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                putExtra(WidgetPickerActivity.EXTRA_ITEM_TYPE, PanelItemType.ACTION)
+                putExtra(
+                    WidgetPickerActivity.EXTRA_ACTION_PICKER_TARGET,
+                    GestureSettingsActivity.ACTION_PICKER_RADIAL
+                )
+                putExtra(WidgetPickerActivity.EXTRA_RADIAL_SLOT, slot)
+            }
+        )
+    }
+
+    private fun startRadialSlotDrag(view: View, slot: Int): Boolean {
+        val clip = android.content.ClipData.newPlainText("radial-slot", slot.toString())
+        val shadow = View.DragShadowBuilder(view)
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            view.startDragAndDrop(clip, shadow, view, 0)
+        } else {
+            @Suppress("DEPRECATION")
+            view.startDrag(clip, shadow, view, 0)
+        }
+    }
+
+    /** A drop on [slot] moves the dragged button there; a filled target swaps. */
+    private fun attachRadialDrop(view: View, slot: Int) {
+        view.setOnDragListener { _, event ->
+            if (event.action == android.view.DragEvent.ACTION_DROP) {
+                val from = event.clipData?.getItemAt(0)?.text?.toString()?.toIntOrNull()
+                if (from != null && from != slot) {
+                    AppPrefs.moveRadialMenuSlot(this, from, slot)
+                    rebuildRadialMenu()
+                }
+            }
+            true
+        }
+    }
+
     private fun removeRadialMenu(restoreFloatBall: Boolean = true) {
+        radialEditMode = false
         radialMenuRoot?.let { root ->
             root.animate().cancel()
             if (root is ViewGroup) {
@@ -6247,6 +6361,8 @@ class FloatBallService : Service() {
         const val ACTION_SHOW_POPUP = "com.manh.panelsassistive.action.SHOW_WIDGET_POPUP"
         const val ACTION_HIDE_POPUP = "com.manh.panelsassistive.action.HIDE_WIDGET_POPUP"
         const val ACTION_REFRESH_WIDGETS = "com.manh.panelsassistive.action.REFRESH_WIDGETS"
+        /** Marker item that draws a + on an empty ring-menu slot while editing. */
+        private const val RADIAL_EMPTY_TYPE = "__empty_slot__"
         const val ACTION_REFRESH_PANEL_LAYOUT =
             "com.manh.panelsassistive.action.REFRESH_PANEL_LAYOUT"
         const val ACTION_UPDATE_FLOAT_BALL = "com.manh.panelsassistive.action.UPDATE_FLOAT_BALL"
