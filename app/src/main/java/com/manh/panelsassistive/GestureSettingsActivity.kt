@@ -115,244 +115,346 @@ class GestureSettingsActivity : Activity() {
             getString(R.string.radial_menu_title),
             getString(R.string.radial_menu_description)
         ))
-        root.addView(hint(getString(R.string.radial_menu_max_items)))
-        root.addView(hint(getString(R.string.radial_menu_drag_hint)))
 
-        val list = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(0, dp(8), 0, dp(12))
-        }
-        fun refreshItems() {
-            list.removeAllViews()
-            val items = AppPrefs.radialMenuItems(this)
-            if (items.isEmpty()) {
-                list.addView(hint(getString(R.string.radial_menu_empty)))
-                return
-            }
-            items.forEachIndexed { index, item ->
-                if (index == 0) list.addView(label(
-                    getString(R.string.radial_menu_inner_ring), 14, GlassUi.TEXT_PRIMARY, true
-                ).apply { setPadding(0, dp(10), 0, dp(6)) })
-                if (index == 5) list.addView(label(
-                    getString(R.string.radial_menu_outer_ring), 14, GlassUi.TEXT_PRIMARY, true
-                ).apply { setPadding(0, dp(14), 0, dp(6)) })
-                val row = LinearLayout(this).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    gravity = Gravity.CENTER_VERTICAL
-                    tag = index
-                    background = GlassUi.glassSurface(this@GestureSettingsActivity, 16)
-                    setPadding(dp(10), dp(8), dp(8), dp(8))
-                    addView(ActionGlyphView(
-                        this@GestureSettingsActivity,
-                        item.type,
-                        GlassUi.ACCENT
-                    ), LinearLayout.LayoutParams(dp(28), dp(28)).apply { marginEnd = dp(10) })
-                    addView(label(item.label, 14, GlassUi.TEXT_PRIMARY), LinearLayout.LayoutParams(
-                        0, dp(42), 1f
-                    ))
-                    addView(LucideGlyphView(this@GestureSettingsActivity, "grip", GlassUi.TEXT_MUTED),
-                        LinearLayout.LayoutParams(dp(18), dp(18)).apply { marginEnd = dp(8) })
-                    addView(LucideGlyphView(this@GestureSettingsActivity, "x", GlassUi.TEXT_MUTED).apply {
-                        isClickable = true
-                        isFocusable = true
-                        setOnClickListener {
-                            AppPrefs.setRadialMenuItems(
-                                this@GestureSettingsActivity,
-                                AppPrefs.radialMenuItems(this@GestureSettingsActivity)
-                                    .filterIndexed { itemIndex, _ -> itemIndex != index }
-                            )
-                            refreshItems()
-                        }
-                    }, LinearLayout.LayoutParams(dp(22), dp(22)))
-                    setOnLongClickListener {
-                        startRadialItemDrag(this, index)
-                    }
-                    setOnDragListener { target, event ->
-                        when (event.action) {
-                            android.view.DragEvent.ACTION_DRAG_STARTED -> true
-                            android.view.DragEvent.ACTION_DRAG_ENTERED -> {
-                                target.alpha = 0.65f
-                                true
-                            }
-                            android.view.DragEvent.ACTION_DRAG_EXITED -> {
-                                target.alpha = 1f
-                                true
-                            }
-                            android.view.DragEvent.ACTION_DROP -> {
-                                val from = (event.localState as? View)?.tag as? Int
-                                val to = target.tag as? Int
-                                val reordered = AppPrefs.radialMenuItems(this@GestureSettingsActivity).toMutableList()
-                                if (from != null && to != null && from in reordered.indices && to in reordered.indices) {
-                                    val moved = reordered.removeAt(from)
-                                    reordered.add(to, moved)
-                                    AppPrefs.setRadialMenuItems(this@GestureSettingsActivity, reordered)
-                                }
-                                target.alpha = 1f
-                                refreshItems()
-                                true
-                            }
-                            android.view.DragEvent.ACTION_DRAG_ENDED -> {
-                                target.alpha = 1f
-                                true
-                            }
-                            else -> true
-                        }
-                    }
-                }
-                val params = LinearLayout.LayoutParams(-1, dp(58)).apply {
-                    bottomMargin = dp(6)
-                }
-                list.addView(row, params)
-            }
-        }
-        val addActionButton = GlassUi.actionButton(
-            this,
-            getString(R.string.radial_menu_add_item),
-            prominent = true
-        ) {
-            if (AppPrefs.radialMenuItems(this).size >= AppPrefs.RADIAL_MENU_MAX_ITEMS) {
-                Toast.makeText(this, R.string.radial_menu_max_items, Toast.LENGTH_SHORT).show()
-                return@actionButton
-            }
-            startActivity(Intent(this, WidgetPickerActivity::class.java).apply {
-                putExtra(WidgetPickerActivity.EXTRA_ITEM_TYPE, PanelItemType.ACTION)
-                putExtra(
-                    WidgetPickerActivity.EXTRA_ACTION_PICKER_TARGET,
-                    ACTION_PICKER_RADIAL
-                )
-            })
-        }
-        root.addView(list)
-        root.addView(addActionButton)
-        root.addView(label(
-            getString(R.string.radial_menu_appearance),
-            16,
-            GlassUi.TEXT_PRIMARY,
-            true
-        ).apply { setPadding(0, dp(12), 0, dp(6)) })
-        root.addView(GlassUi.paletteRow(
-            this,
-            AppPrefs.panelPalette,
-            AppPrefs.radialMenuBackgroundColor(this),
-            getString(R.string.radial_menu_background_color),
-            opacityPercent = AppPrefs.radialMenuBackgroundOpacity(this),
-            opacityTitle = getString(R.string.radial_menu_background_opacity),
-            onOpacityChanged = { opacity ->
-                AppPrefs.setRadialMenuBackgroundOpacity(this, opacity)
-                FloatBallService.refreshPopupAppearance(this)
-            }
-        ) { color ->
-            AppPrefs.setRadialMenuBackgroundColor(this, color)
-            renderRadialMenuSettings()
-        })
-        root.addView(GlassUi.switch(this, AppPrefs.radialMenuShowPills(this)) { enabled ->
-            AppPrefs.setRadialMenuShowPills(this, enabled)
-        }.apply {
-            text = getString(R.string.radial_menu_show_pills)
-            setTextColor(GlassUi.TEXT_PRIMARY)
-        })
-        root.addView(GlassUi.switch(this, AppPrefs.radialMenuBlurEnabled(this)) { enabled ->
-            AppPrefs.setRadialMenuBlurEnabled(this, enabled)
-        }.apply {
-            text = getString(R.string.radial_menu_blur)
-            setTextColor(GlassUi.TEXT_PRIMARY)
-        })
-        root.addView(hint(getString(R.string.radial_menu_blur_hint)))
-        root.addView(label(
-            getString(R.string.radial_menu_blur_scope),
-            13,
-            GlassUi.TEXT_SECONDARY
-        ).apply { setPadding(0, dp(8), 0, dp(2)) })
-        val blurScope = AppPrefs.radialMenuBlurScope(this)
-        root.addView(LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            addView(GlassUi.actionButton(
-                this@GestureSettingsActivity,
-                getString(R.string.radial_menu_blur_scope_buttons),
-                prominent = blurScope == AppPrefs.BLUR_SCOPE_PANEL
-            ) {
-                AppPrefs.setRadialMenuBlurScope(this@GestureSettingsActivity, AppPrefs.BLUR_SCOPE_PANEL)
-                renderRadialMenuSettings()
-            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                marginEnd = dp(5)
-            })
-            addView(GlassUi.actionButton(
-                this@GestureSettingsActivity,
-                getString(R.string.radial_menu_blur_scope_screen),
-                prominent = blurScope == AppPrefs.BLUR_SCOPE_SCREEN
-            ) {
-                AppPrefs.setRadialMenuBlurScope(this@GestureSettingsActivity, AppPrefs.BLUR_SCOPE_SCREEN)
-                renderRadialMenuSettings()
-            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                marginStart = dp(5)
-            })
-        })
+        // 1. Action names.
         root.addView(GlassUi.switch(this, AppPrefs.radialMenuShowLabels(this)) { enabled ->
             AppPrefs.setRadialMenuShowLabels(this, enabled)
         }.apply {
             text = getString(R.string.radial_menu_show_labels)
             setTextColor(GlassUi.TEXT_PRIMARY)
         })
-        fun addRadialSlider(
-            title: Int,
-            minimum: Int,
-            maximum: Int,
-            initial: Int,
-            unit: String,
-            onChanged: (Int) -> Unit
-        ) {
-            root.addView(label(getString(title), 13, GlassUi.TEXT_SECONDARY).apply {
-                setPadding(0, dp(8), 0, 0)
-            })
-            val valueLabel = label("$initial$unit", 13, GlassUi.ACCENT, true)
-            root.addView(valueLabel)
-            root.addView(GlassUi.slider(this).apply {
-                max = maximum - minimum
-                progress = (initial - minimum).coerceIn(0, max)
-                GlassUi.setSliderValueRange(this, minimum.toDouble(), 1.0, unit)
-                setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
-                    override fun onProgressChanged(
-                        seekBar: android.widget.SeekBar?,
-                        progress: Int,
-                        fromUser: Boolean
-                    ) {
-                        if (!fromUser) return
-                        val value = minimum + progress
-                        valueLabel.text = "$value$unit"
-                        onChanged(value)
-                    }
 
-                    override fun onStartTrackingTouch(seekBar: android.widget.SeekBar?) = Unit
-                    override fun onStopTrackingTouch(seekBar: android.widget.SeekBar?) = Unit
+        // 2. Background blur: switch first, then area, then intensity.
+        root.addView(GlassUi.glassCard(this).apply {
+            addView(GlassUi.switch(
+                this@GestureSettingsActivity,
+                AppPrefs.radialMenuBlurEnabled(this@GestureSettingsActivity)
+            ) { enabled ->
+                AppPrefs.setRadialMenuBlurEnabled(this@GestureSettingsActivity, enabled)
+                renderRadialMenuSettings()
+            }.apply {
+                text = getString(R.string.radial_menu_blur)
+                setTextColor(GlassUi.TEXT_PRIMARY)
+            })
+            if (AppPrefs.radialMenuBlurEnabled(this@GestureSettingsActivity)) {
+                addView(hint(getString(R.string.radial_menu_blur_hint)))
+                addView(label(
+                    getString(R.string.radial_menu_blur_scope),
+                    13,
+                    GlassUi.TEXT_SECONDARY
+                ).apply { setPadding(0, dp(8), 0, dp(2)) })
+                val blurScope = AppPrefs.radialMenuBlurScope(this@GestureSettingsActivity)
+                addView(LinearLayout(this@GestureSettingsActivity).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    addView(GlassUi.actionButton(
+                        this@GestureSettingsActivity,
+                        getString(R.string.radial_menu_blur_scope_buttons),
+                        prominent = blurScope == AppPrefs.BLUR_SCOPE_PANEL
+                    ) {
+                        AppPrefs.setRadialMenuBlurScope(
+                            this@GestureSettingsActivity,
+                            AppPrefs.BLUR_SCOPE_PANEL
+                        )
+                        renderRadialMenuSettings()
+                    }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                        marginEnd = dp(5)
+                    })
+                    addView(GlassUi.actionButton(
+                        this@GestureSettingsActivity,
+                        getString(R.string.radial_menu_blur_scope_screen),
+                        prominent = blurScope == AppPrefs.BLUR_SCOPE_SCREEN
+                    ) {
+                        AppPrefs.setRadialMenuBlurScope(
+                            this@GestureSettingsActivity,
+                            AppPrefs.BLUR_SCOPE_SCREEN
+                        )
+                        renderRadialMenuSettings()
+                    }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                        marginStart = dp(5)
+                    })
                 })
+                sliderBlock(
+                    this@GestureSettingsActivity,
+                    this,
+                    getString(R.string.blur_intensity),
+                    1,
+                    80,
+                    AppPrefs.radialMenuBlurRadius(this@GestureSettingsActivity),
+                    "px"
+                ) {
+                    AppPrefs.setRadialMenuBlurRadius(this@GestureSettingsActivity, it)
+                    FloatBallService.refreshPopupAppearance(this@GestureSettingsActivity)
+                }
+            }
+        })
+
+        // 3. Button grid and button area.
+        val slots = AppPrefs.radialMenuSlots(this)
+        root.addView(GlassUi.glassCard(this).apply {
+            addView(label(
+                getString(R.string.radial_menu_layout),
+                15,
+                GlassUi.TEXT_PRIMARY,
+                true
+            ))
+            addView(hint(getString(R.string.radial_menu_layout_hint)))
+            for (row in 0 until AppPrefs.RADIAL_MENU_OUTER_SLOTS) {
+                addView(LinearLayout(this@GestureSettingsActivity).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    addView(
+                        radialSlotCell(row, slots.getOrNull(row)),
+                        LinearLayout.LayoutParams(0, dp(92), 1f).apply {
+                            marginEnd = dp(4)
+                            bottomMargin = dp(6)
+                        }
+                    )
+                    val innerIndex = if (row in 1..AppPrefs.RADIAL_MENU_INNER_SLOTS) {
+                        AppPrefs.RADIAL_MENU_OUTER_SLOTS + row - 1
+                    } else {
+                        -1
+                    }
+                    if (innerIndex >= 0) {
+                        addView(
+                            radialSlotCell(innerIndex, slots.getOrNull(innerIndex)),
+                            LinearLayout.LayoutParams(0, dp(92), 1f).apply {
+                                marginStart = dp(4)
+                                bottomMargin = dp(6)
+                            }
+                        )
+                    } else {
+                        addView(View(this@GestureSettingsActivity),
+                            LinearLayout.LayoutParams(0, dp(92), 1f).apply { marginStart = dp(4) })
+                    }
+                })
+            }
+            addView(GlassUi.divider(this@GestureSettingsActivity))
+            addView(label(
+                getString(R.string.radial_menu_button_area),
+                15,
+                GlassUi.TEXT_PRIMARY,
+                true
+            ).apply { setPadding(0, dp(10), 0, dp(2)) })
+            sliderBlock(
+                this@GestureSettingsActivity,
+                this,
+                getString(R.string.radial_menu_action_distance),
+                70,
+                220,
+                AppPrefs.radialMenuActionDistance(this@GestureSettingsActivity),
+                "dp"
+            ) { AppPrefs.setRadialMenuActionDistance(this@GestureSettingsActivity, it) }
+            sliderBlock(
+                this@GestureSettingsActivity,
+                this,
+                getString(R.string.radial_menu_item_size),
+                40,
+                80,
+                AppPrefs.radialMenuItemSize(this@GestureSettingsActivity),
+                "dp"
+            ) { AppPrefs.setRadialMenuItemSize(this@GestureSettingsActivity, it) }
+            sliderBlock(
+                this@GestureSettingsActivity,
+                this,
+                getString(R.string.radial_menu_corner),
+                0,
+                100,
+                AppPrefs.radialMenuCornerPercent(this@GestureSettingsActivity),
+                "%"
+            ) { AppPrefs.setRadialMenuCornerPercent(this@GestureSettingsActivity, it) }
+        })
+
+        // 4. Panel background.
+        root.addView(GlassUi.glassCard(this).apply {
+            addView(GlassUi.switch(
+                this@GestureSettingsActivity,
+                AppPrefs.radialMenuShowPills(this@GestureSettingsActivity)
+            ) { enabled ->
+                AppPrefs.setRadialMenuShowPills(this@GestureSettingsActivity, enabled)
+                renderRadialMenuSettings()
+            }.apply {
+                text = getString(R.string.radial_menu_background_toggle)
+                setTextColor(GlassUi.TEXT_PRIMARY)
+            })
+            if (AppPrefs.radialMenuShowPills(this@GestureSettingsActivity)) {
+                addView(GlassUi.paletteRow(
+                    this@GestureSettingsActivity,
+                    AppPrefs.panelPalette,
+                    AppPrefs.radialMenuBackgroundColor(this@GestureSettingsActivity),
+                    getString(R.string.radial_menu_background_color),
+                    opacityPercent = AppPrefs.radialMenuBackgroundOpacity(this@GestureSettingsActivity),
+                    opacityTitle = getString(R.string.radial_menu_background_opacity),
+                    onOpacityChanged = { opacity ->
+                        AppPrefs.setRadialMenuBackgroundOpacity(this@GestureSettingsActivity, opacity)
+                        FloatBallService.refreshPopupAppearance(this@GestureSettingsActivity)
+                    }
+                ) { color ->
+                    AppPrefs.setRadialMenuBackgroundColor(this@GestureSettingsActivity, color)
+                    renderRadialMenuSettings()
+                })
+            }
+        })
+        GlassUi.setPageContent(this, ScrollView(this).apply { addView(root) })
+    }
+
+    /** One square grid cell: icon on top, name below, grip and X in the top corners. */
+    private fun radialSlotCell(slot: Int, item: RadialMenuItem?): View {
+        val cell = FrameLayout(this).apply {
+            tag = slot
+            background = GlassUi.glassSurface(this@GestureSettingsActivity, 14)
+            isClickable = true
+            isFocusable = true
+        }
+        val body = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(dp(4), dp(20), dp(4), dp(4))
+            if (item == null) {
+                addView(
+                    LucideGlyphView(this@GestureSettingsActivity, "plus", GlassUi.ACCENT),
+                    LinearLayout.LayoutParams(dp(22), dp(22))
+                )
+                addView(TextView(this@GestureSettingsActivity).apply {
+                    text = getString(R.string.radial_menu_add_cell)
+                    textSize = 10f
+                    setTextColor(GlassUi.TEXT_MUTED)
+                    gravity = Gravity.CENTER
+                    setPadding(0, dp(3), 0, 0)
+                })
+            } else {
+                addView(
+                    ActionGlyphView(this@GestureSettingsActivity, item.type, GlassUi.TEXT_PRIMARY),
+                    LinearLayout.LayoutParams(dp(24), dp(24))
+                )
+                addView(TextView(this@GestureSettingsActivity).apply {
+                    text = item.label
+                    textSize = 10f
+                    maxLines = 2
+                    ellipsize = android.text.TextUtils.TruncateAt.END
+                    gravity = Gravity.CENTER
+                    setTextColor(GlassUi.TEXT_SECONDARY)
+                    setPadding(0, dp(3), 0, 0)
+                })
+            }
+        }
+        cell.addView(
+            body,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+        )
+        if (item != null) {
+            cell.addView(
+                LucideGlyphView(this, "grip", GlassUi.TEXT_MUTED).apply {
+                    isClickable = true
+                    isFocusable = true
+                    setOnLongClickListener { startRadialItemDrag(cell, slot) }
+                },
+                FrameLayout.LayoutParams(dp(18), dp(18), Gravity.TOP or Gravity.START).apply {
+                    leftMargin = dp(2)
+                    topMargin = dp(2)
+                }
+            )
+            cell.addView(
+                LucideGlyphView(this, "x", GlassUi.TEXT_MUTED).apply {
+                    isClickable = true
+                    isFocusable = true
+                    setOnClickListener {
+                        AppPrefs.setRadialMenuSlot(this@GestureSettingsActivity, slot, null)
+                        renderRadialMenuSettings()
+                    }
+                },
+                FrameLayout.LayoutParams(dp(18), dp(18), Gravity.TOP or Gravity.END).apply {
+                    rightMargin = dp(2)
+                    topMargin = dp(2)
+                }
+            )
+        }
+        cell.setOnClickListener {
+            startActivity(Intent(this, WidgetPickerActivity::class.java).apply {
+                putExtra(WidgetPickerActivity.EXTRA_ITEM_TYPE, PanelItemType.ACTION)
+                putExtra(
+                    WidgetPickerActivity.EXTRA_ACTION_PICKER_TARGET,
+                    ACTION_PICKER_RADIAL
+                )
+                putExtra(WidgetPickerActivity.EXTRA_RADIAL_SLOT, slot)
             })
         }
-        addRadialSlider(
-            R.string.blur_intensity,
-            1,
-            80,
-            AppPrefs.radialMenuBlurRadius(this),
-            "px"
-        ) {
-            AppPrefs.setRadialMenuBlurRadius(this, it)
-            FloatBallService.refreshPopupAppearance(this)
+        cell.setOnDragListener { target, event ->
+            when (event.action) {
+                android.view.DragEvent.ACTION_DRAG_ENTERED -> {
+                    target.alpha = 0.65f
+                    true
+                }
+                android.view.DragEvent.ACTION_DRAG_EXITED -> {
+                    target.alpha = 1f
+                    true
+                }
+                android.view.DragEvent.ACTION_DROP -> {
+                    val from = (event.localState as? View)?.tag as? Int
+                    val to = (target as? View)?.tag as? Int
+                    if (from != null && to != null && from != to) {
+                        AppPrefs.moveRadialMenuSlot(this@GestureSettingsActivity, from, to)
+                        renderRadialMenuSettings()
+                    }
+                    true
+                }
+                android.view.DragEvent.ACTION_DRAG_ENDED -> {
+                    target.alpha = 1f
+                    true
+                }
+                else -> true
+            }
         }
-        addRadialSlider(
-            R.string.radial_menu_action_distance,
-            70,
-            220,
-            AppPrefs.radialMenuActionDistance(this),
-            "dp"
-        ) { AppPrefs.setRadialMenuActionDistance(this, it) }
-        addRadialSlider(
-            R.string.radial_menu_item_size,
-            42,
-            84,
-            AppPrefs.radialMenuItemSize(this),
-            "dp"
-        ) { AppPrefs.setRadialMenuItemSize(this, it) }
-        refreshItems()
-        GlassUi.setPageContent(this, ScrollView(this).apply { addView(root) })
+        return cell
+    }
+
+    /** Small titled slider used by the ring menu card. */
+    private fun sliderBlock(
+        activity: Activity,
+        parent: LinearLayout,
+        title: String,
+        minimum: Int,
+        maximum: Int,
+        initial: Int,
+        unit: String,
+        onChanged: (Int) -> Unit
+    ) {
+        parent.addView(TextView(activity).apply {
+            text = title
+            textSize = 13f
+            setTextColor(GlassUi.TEXT_SECONDARY)
+            includeFontPadding = false
+            setPadding(0, dp(8), 0, 0)
+        })
+        val valueLabel = TextView(activity).apply {
+            text = "$initial$unit"
+            textSize = 13f
+            setTextColor(GlassUi.ACCENT)
+            includeFontPadding = false
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+        }
+        parent.addView(valueLabel)
+        parent.addView(GlassUi.slider(activity).apply {
+            max = maximum - minimum
+            progress = (initial - minimum).coerceIn(0, max)
+            GlassUi.setSliderValueRange(this, minimum.toDouble(), 1.0, unit)
+            setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(
+                    seekBar: android.widget.SeekBar?,
+                    progress: Int,
+                    fromUser: Boolean
+                ) {
+                    if (!fromUser) return
+                    val value = minimum + progress
+                    valueLabel.text = "$value$unit"
+                    onChanged(value)
+                }
+
+                override fun onStartTrackingTouch(seekBar: android.widget.SeekBar?) = Unit
+                override fun onStopTrackingTouch(seekBar: android.widget.SeekBar?) = Unit
+            })
+        })
     }
 
     private fun returnToGestureSettings() {
@@ -435,10 +537,10 @@ class GestureSettingsActivity : Activity() {
             setPadding(0, dp(10), 0, dp(5))
         })
         val defaultAction = when (gesture) {
-            Gesture.SINGLE_TAP -> ActionDispatcher.WIDGET_POPUP
-            Gesture.DOUBLE_TAP -> ActionDispatcher.FLASHLIGHT
-            Gesture.TRIPLE_TAP -> ActionDispatcher.EXPANSION_PANEL
-            Gesture.LONG_PRESS -> ActionDispatcher.TOGGLE_FLOAT_BALL
+            Gesture.SINGLE_TAP -> ActionDispatcher.EXPANSION_PANEL
+            Gesture.DOUBLE_TAP -> ActionDispatcher.WIDGET_POPUP
+            Gesture.TRIPLE_TAP -> ActionDispatcher.RADIAL_MENU
+            Gesture.LONG_PRESS -> ActionDispatcher.FLASHLIGHT
             Gesture.SWIPE_UP -> ActionDispatcher.WIDGET_POPUP
         }
         val savedAction = AppPrefs.action(this@GestureSettingsActivity, gesture, defaultAction)
@@ -1370,16 +1472,7 @@ class GestureSettingsActivity : Activity() {
                     pendingAccessibilityCommit = { onCommit(choice) }
                     ActionDispatcher.openAccessibilitySettings(this)
                 }
-                else -> {
-                    onCommit(choice)
-                    if (choice.id == ActionDispatcher.RADIAL_MENU &&
-                        pickerTarget != ACTION_PICKER_RADIAL
-                    ) {
-                        intent.putExtra(EXTRA_RADIAL_MENU_SETTINGS, true)
-                        intent.putExtra(EXTRA_RADIAL_SETTINGS_FROM_GESTURES, true)
-                        render()
-                    }
-                }
+                else -> onCommit(choice)
             }
         }
         val items = actions.map { choice ->

@@ -259,6 +259,15 @@
     <string name="radial_menu_outer_ring">Vòng ngoài</string>
     <string name="radial_menu_add_item">Thêm mục</string>
     <string name="radial_menu_empty">Chưa có hành động. Thêm mục bằng bộ chọn dùng chung.</string>
+    <string name="radial_menu_empty_title">Chưa gán hành động</string>
+    <string name="radial_menu_empty_message">Menu vòng cung chưa có nút nào. Nhấn + để thêm nhanh một lối tắt.</string>
+    <string name="radial_menu_empty_add">Thêm</string>
+    <string name="radial_menu_layout">Bố trí nút</string>
+    <string name="radial_menu_layout_hint">Cột trái là vòng ngoài (7 ô). Cột phải là vòng trong (5 ô ở giữa).</string>
+    <string name="radial_menu_add_cell">Thêm</string>
+    <string name="radial_menu_button_area">Khu vực chỉnh bóng lối tắt</string>
+    <string name="radial_menu_corner">Độ bo góc nút</string>
+    <string name="radial_menu_background_toggle">Màu nền nút</string>
     <string name="radial_menu_max_items">Tối đa 12 hành động. Mục sau năm mục đầu sẽ nằm ở vòng ngoài.</string>
     <string name="radial_menu_drag_hint">Nhấn giữ và kéo một mục để sắp xếp lại.</string>
     <string name="radial_menu_appearance">Giao diện và bố cục menu</string>

@@ -131,16 +131,7 @@ class SettingsScreen(private val activity: Activity) {
             icon = "square-stack",
             title = "Bảng tiện ích",
             subtitle = "Bố cục, kích thước ô và nền riêng",
-            tab = Tab.ACTIONS_AND_PANELS,
-            checked = AppPrefs.widgetPopupEnabled(activity),
-            onChecked = { enabled ->
-                AppPrefs.setWidgetPopupEnabled(activity, enabled)
-                if (!enabled && FloatBallService.running) {
-                    activity.startService(Intent(activity, FloatBallService::class.java).apply {
-                        action = FloatBallService.ACTION_HIDE_POPUP
-                    })
-                }
-            }
+            tab = Tab.ACTIONS_AND_PANELS
         ) {
             activity.startActivity(
                 Intent(activity, WidgetPanelSettingsActivity::class.java)

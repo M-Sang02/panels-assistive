@@ -1087,3 +1087,31 @@
 ### Kiểm chứng
 - Toàn bộ XML parse hợp lệ; Kotlin chỉ soát tĩnh (không có JDK/SDK trên máy) — chạy GitHub Actions “Android build”.
 - Trên máy: ghim cả hai widget nhạc rồi phát một bài có ảnh bìa màu — thẻ mới phải mờ nền theo bìa, chữ trắng rõ, nút giữa đổi play/pause; thử tiêu đề dài (cắt “…”, không tràn), trạng thái chưa phát (kính mờ + gợi ý), chạm thân thẻ mở đúng app, gán app riêng cho từng widget và “Phát nhạc ngay”; kiểm tra hai thẻ cùng cập nhật khi bấm prev/next.
+
+## v35 — Mặc định mới + dựng lại cài đặt menu vòng cung
+
+### Yêu cầu (đã làm)
+- Bỏ công tắc bật/tắt bảng tiện ích: chỉ mở khi có hành động gọi.
+- Cửa sổ tự do: mặc định chạm mở toàn màn hình, nhấn giữ mở cửa sổ nổi.
+- Mức hiển thị bóng: mặc định “Tự động theo Trợ năng”, xếp lên đầu rồi đến “Chỉ hiển thị trên ứng dụng khác”; bỏ lựa chọn “Dùng Trợ năng”.
+- Khoanh vùng tìm kiếm: mặc định tắt rung.
+- Cử chỉ mặc định: chạm 1 = bảng mở rộng, chạm 2 = bảng tiện ích, chạm 3 = menu vòng cung, nhấn giữ = đèn pin.
+- Gán hành động menu vòng cung không tự nhảy vào mục cài đặt.
+- Cài đặt menu vòng cung: lưới 2 cột (trái 7 ô vòng ngoài, phải 5 ô giữa vòng trong), ô trống có dấu +, icon trên tên dưới (tên 2 dòng), nút giữ để kéo ở góc trái trên và nút x góc phải trên; vị trí nút trong menu cố định theo ô; tên hành động mặc định tắt; làm mờ mặc định tắt (bật mới hiện khu vực + mức mờ); gộp khoảng cách, kích thước (mặc định 40dp, tối đa 80dp) và độ bo góc (mặc định 100%) vào “Khu vực chỉnh bóng lối tắt”; nền nút thành công tắc bật/tắt màu nền (độ trong suốt mặc định 50%).
+- Menu vòng cung chưa gán gì: không hiện nút nào, hiện hộp thoại báo chưa gán kèm nút + thêm nhanh (mục mới vào ô giữa vòng trong).
+
+### Thay đổi trong mã
+- `SettingsScreen.kt`: bỏ `checked`/`onChecked` của hàng “Bảng tiện ích”.
+- `AssistiveCore.kt`: `widgetPopupEnabled` luôn true; `circleSearchVibrate` mặc định false; `freeformPolicy` mặc định 2 = FULLSCREEN_LONG_FREE_WINDOW; `floatBallDisplayMode` mặc định AUTO (giá trị “accessibility” cũ tự thành AUTO); thêm mô hình ô cố định `radialMenuSlots`/`setRadialMenuSlots`/`setRadialMenuSlot`/`moveRadialMenuSlot` (hoán đổi)/`addRadialMenuItem` (ưu tiên ô 9 giữa vòng trong) + di trú từ danh sách cũ; `radialMenuCornerPercent` (khóa mới `radial_menu_corner`, mặc định 100%); mặc định mới: tên tắt, mờ tắt, nền nút tắt, độ trong suốt 50%, kích thước nút 40dp (40–80).
+- `FloatBallService.kt`: bỏ chặn `widgetPopupEnabled`; mặc định cử chỉ mới; `showRadialMenu` đọc ô, dựng nút theo ô cố định (vòng ngoài hàng 0–6, vòng trong hàng 1–5), bo góc theo `radialMenuCornerPercent`; thêm `showRadialMenuEmptyDialog` (Tiêu đề “Chưa gán hành động” + nút Thêm mở bộ chọn, thêm vào ô 9).
+- `GestureSettingsActivity.kt`: viết lại `renderRadialMenuSettings` thành 4 khối theo thứ tự tên → mờ → lưới nút + khu vực chỉnh bóng → nền bảng; thêm `radialSlotCell` (ô vuông, icon trên, tên 2 dòng, giữ để kéo, x để xóa, chạm để chọn/gán) và `sliderBlock`; bỏ tự mở cài đặt khi gán RADIAL_MENU; cập nhật cử chỉ mặc định.
+- `WidgetPickerActivity.kt`: thêm `EXTRA_RADIAL_SLOT`, ghi thẳng vào ô khi có slot, ngược lại thêm vào ô trống.
+- `values/strings.xml`, `values-vi/strings.xml`: thêm chuỗi hộp thoại trống, “Bố trí nút”, “Khu vực chỉnh bóng lối tắt”, “Độ bo góc nút”, “Màu nền nút”.
+
+### Chưa làm trong vòng này
+- Chế độ sửa ngay trong menu vòng cung (x/kéo/+ và nhấn ngoài không đóng) — mục 8 phần sau.
+- Dựng lại cài đặt bảng mở rộng (5 thanh dọc, nút chuông, lối tắt 8 ô) — mục 9 và 10.
+
+### Kiểm chứng
+- XML parse hợp lệ; số ngoặc `{`/`}` cân bằng ở các tệp đã sửa; máy không có JDK/SDK nên chưa biên dịch — chạy GitHub Actions.
+- Trên máy: kiểm tra lưới 12 ô, kéo đổi ô, xóa, thêm; menu hiện đúng vị trí ô; hộp thoại khi chưa gán; mặc định cử chỉ mới sau khi cài mới (bản cũ giữ giá trị đã lưu).

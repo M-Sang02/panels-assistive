@@ -48,6 +48,7 @@ class WidgetPickerActivity : Activity() {
     private var panelId: String = ""
     private var targetPosition: Int = -1
     private var expansionSlot: Int = -1
+    private var radialSlot: Int = -1
     private var actionPickerTarget: String? = null
     private var currentType: String = PanelItemType.WIDGET
     private var pauseAccessibilityBeforeLaunch = false
@@ -73,6 +74,7 @@ class WidgetPickerActivity : Activity() {
             ?: AppPrefs.currentPanelId(this, landscapeLayout)
         targetPosition = intent.getIntExtra(EXTRA_POSITION, -1)
         expansionSlot = intent.getIntExtra(EXTRA_EXPANSION_SLOT, -1)
+        radialSlot = intent.getIntExtra(EXTRA_RADIAL_SLOT, -1)
         actionPickerTarget = intent.getStringExtra(EXTRA_ACTION_PICKER_TARGET)
         currentType = intent.getStringExtra(EXTRA_ITEM_TYPE) ?: PanelItemType.WIDGET
         val initialAppAction = ActionDispatcher.selectedAppAction(
@@ -1160,15 +1162,15 @@ class WidgetPickerActivity : Activity() {
             }
         }
         if (target == GestureSettingsActivity.ACTION_PICKER_RADIAL) {
-            val items = AppPrefs.radialMenuItems(this)
-            if (items.size >= AppPrefs.RADIAL_MENU_MAX_ITEMS) {
+            val item = RadialMenuItem(type, value, label, pauseAccessibility)
+            if (radialSlot in 0 until AppPrefs.RADIAL_MENU_SLOT_COUNT) {
+                AppPrefs.setRadialMenuSlot(this, radialSlot, item)
+                return true
+            }
+            if (!AppPrefs.addRadialMenuItem(this, item)) {
                 Toast.makeText(this, R.string.radial_menu_max_items, Toast.LENGTH_SHORT).show()
                 return false
             }
-            AppPrefs.setRadialMenuItems(
-                this,
-                items + RadialMenuItem(type, value, label, pauseAccessibility)
-            )
             return true
         }
         val gesture = Gesture.values().firstOrNull { it.preferenceKey == target }
@@ -1376,6 +1378,7 @@ class WidgetPickerActivity : Activity() {
         const val EXTRA_PANEL_ID = "com.manh.panelsassistive.extra.PANEL_ID"
         const val EXTRA_POSITION = "com.manh.panelsassistive.extra.POSITION"
         const val EXTRA_EXPANSION_SLOT = "com.manh.panelsassistive.extra.EXPANSION_SLOT"
+        const val EXTRA_RADIAL_SLOT = "com.manh.panelsassistive.extra.RADIAL_SLOT"
         const val EXTRA_ACTION_PICKER_TARGET = "com.manh.panelsassistive.extra.ACTION_PICKER_TARGET"
         const val EXTRA_INITIAL_ACTION = "com.manh.panelsassistive.extra.INITIAL_ACTION"
         const val ACTION_PICKER_ASSISTANT = "assistant"

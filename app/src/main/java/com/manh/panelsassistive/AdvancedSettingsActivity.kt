@@ -81,16 +81,6 @@ class AdvancedSettingsActivity : Activity() {
             )
             return
         }
-        if (mode == AppPrefs.FLOAT_BALL_DISPLAY_ACCESSIBILITY &&
-            !AccessibilityActionService.isEnabled(this)
-        ) {
-            AppPrefs.setFloatBallDisplayMode(this, AppPrefs.FLOAT_BALL_DISPLAY_NORMAL)
-            render()
-            Toast.makeText(this, "Hãy bật Trợ năng cho Panels", Toast.LENGTH_LONG).show()
-            HideFromRecents.beginExternalResult()
-            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-            return
-        }
         AppPrefs.setFloatBallDisplayMode(this, mode)
         // Choosing an Accessibility level also turns the ball on, so the main
         // switch and the visible ball never disagree.
@@ -387,27 +377,22 @@ class AdvancedSettingsActivity : Activity() {
         val activity = this@AdvancedSettingsActivity
         addView(cardHeader("accessibility", "Mức hiển thị bóng nổi"))
         addView(label(
-            "Chọn mức hiển thị cho bóng nổi. Mức Trợ năng hiển thị trên cả màn hình khoá, " +
-                "thông báo và cài đặt.",
+            "Chọn mức hiển thị cho bóng nổi. Mức tự động theo Trợ năng hiển thị trên cả " +
+                "màn hình khoá, thông báo và cài đặt.",
             13,
             GlassUi.TEXT_SECONDARY
         ).apply { setPadding(0, dp(8), 0, dp(6)) })
         val selected = AppPrefs.floatBallDisplayMode(activity)
         val choices = listOf(
             Triple(
-                AppPrefs.FLOAT_BALL_DISPLAY_NORMAL,
-                "Chỉ hiển thị trên ứng dụng khác",
-                "Mặc định. Bóng nổi dùng quyền hiển thị trên ứng dụng khác, không cần Trợ năng."
-            ),
-            Triple(
-                AppPrefs.FLOAT_BALL_DISPLAY_ACCESSIBILITY,
-                "Dùng Trợ năng",
-                "Kiểm tra và mở cài đặt Trợ năng nếu chưa bật. Khi Trợ năng tắt, tự về lựa chọn 1."
-            ),
-            Triple(
                 AppPrefs.FLOAT_BALL_DISPLAY_AUTO,
                 "Tự động theo Trợ năng",
-                "Tự dùng mức Trợ năng khi Trợ năng bật và về mức thường khi Trợ năng tắt, không cần chọn lại."
+                "Mặc định. Dùng mức Trợ năng khi Trợ năng bật, về mức thường khi Trợ năng tắt."
+            ),
+            Triple(
+                AppPrefs.FLOAT_BALL_DISPLAY_NORMAL,
+                "Chỉ hiển thị trên ứng dụng khác",
+                "Bóng nổi chỉ dùng quyền hiển thị trên ứng dụng khác."
             )
         )
         choices.forEach { (mode, title, description) ->

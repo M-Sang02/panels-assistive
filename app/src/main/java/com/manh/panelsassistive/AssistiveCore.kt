@@ -241,6 +241,7 @@ object AppPrefs {
     private const val KEY_CIRCLE_SEARCH_VIBRATE = "circle_search_vibrate"
     private const val KEY_EXPANSION_SHORTCUTS = "expansion_shortcuts"
     private const val KEY_RADIAL_MENU_ITEMS = "radial_menu_items"
+    private const val KEY_RADIAL_MENU_SLOTS = "radial_menu_slots"
     private const val KEY_RADIAL_MENU_PILLS = "radial_menu_pills"
     private const val KEY_RADIAL_MENU_BLUR = "radial_menu_blur"
     private const val KEY_RADIAL_MENU_BLUR_SCOPE = "radial_menu_blur_scope"
@@ -250,6 +251,7 @@ object AppPrefs {
     private const val KEY_RADIAL_MENU_LABELS = "radial_menu_labels"
     private const val KEY_RADIAL_MENU_DISTANCE = "radial_menu_distance"
     private const val KEY_RADIAL_MENU_ITEM_SIZE = "radial_menu_item_size"
+    private const val KEY_RADIAL_MENU_CORNER = "radial_menu_corner"
     private const val MAX_FLOAT_BALL_ICON_BYTES = 16 * 1024 * 1024
     private const val KEY_FLOAT_BALL_SIZE = "float_ball_size"
     private const val KEY_FLOAT_BALL_X = "float_ball_x"
@@ -644,16 +646,9 @@ object AppPrefs {
     fun floatBallDisplayMode(context: Context): String {
         val prefs = store(context)
         val saved = prefs.getString(KEY_FLOAT_BALL_DISPLAY_MODE, null)
-        if (saved == FLOAT_BALL_DISPLAY_NORMAL ||
-            saved == FLOAT_BALL_DISPLAY_ACCESSIBILITY ||
-            saved == FLOAT_BALL_DISPLAY_AUTO
-        ) return saved
-        // Older builds stored a simple on/off flag for the Accessibility level.
-        return if (prefs.getBoolean(KEY_FLOAT_BALL_ACCESSIBILITY_MODE, false)) {
-            FLOAT_BALL_DISPLAY_ACCESSIBILITY
-        } else {
-            FLOAT_BALL_DISPLAY_NORMAL
-        }
+        if (saved == FLOAT_BALL_DISPLAY_NORMAL || saved == FLOAT_BALL_DISPLAY_AUTO) return saved
+        // The fixed Accessibility level is gone: it now follows Accessibility automatically.
+        return FLOAT_BALL_DISPLAY_AUTO
     }
 
     fun setFloatBallDisplayMode(context: Context, mode: String) {
@@ -742,7 +737,7 @@ object AppPrefs {
     }
 
     fun circleSearchVibrate(context: Context) =
-        store(context).getBoolean(KEY_CIRCLE_SEARCH_VIBRATE, true)
+        store(context).getBoolean(KEY_CIRCLE_SEARCH_VIBRATE, false)
 
     fun setCircleSearchVibrate(context: Context, enabled: Boolean) {
         store(context).edit().putBoolean(KEY_CIRCLE_SEARCH_VIBRATE, enabled).apply()
@@ -791,8 +786,51 @@ object AppPrefs {
     }
 
     const val RADIAL_MENU_MAX_ITEMS = 12
+    const val RADIAL_MENU_OUTER_SLOTS = 7
+    const val RADIAL_MENU_INNER_SLOTS = 5
+    const val RADIAL_MENU_SLOT_COUNT = RADIAL_MENU_OUTER_SLOTS + RADIAL_MENU_INNER_SLOTS
 
-    fun radialMenuItems(context: Context): List<RadialMenuItem> {
+    /**
+     * Fixed menu slots. Index 0..6 is the outer ring from top to bottom; index
+     * 7..11 is the inner ring on the five middle rows. A null slot is empty.
+     */
+    fun radialMenuSlots(context: Context): List<RadialMenuItem?> {
+        val saved = store(context).getString(KEY_RADIAL_MENU_SLOTS, null)
+        if (saved == null) return legacyRadialSlots(context)
+        return try {
+            val array = JSONArray(saved)
+            List(RADIAL_MENU_SLOT_COUNT) { index ->
+                if (index >= array.length() || array.isNull(index)) null
+                else array.getJSONObject(index).let { item ->
+                    RadialMenuItem(
+                        item.getString("type"),
+                        item.getString("value"),
+                        item.getString("label"),
+                        item.optBoolean("pauseAccessibilityBeforeLaunch", false)
+                    )
+                }
+            }
+        } catch (error: JSONException) {
+            Log.e("PanelsAssistive", "Unable to read radial menu slots", error)
+            List(RADIAL_MENU_SLOT_COUNT) { null }
+        }
+    }
+
+    /** Old builds stored one flat list: five inner items, then the outer ones. */
+    private fun legacyRadialSlots(context: Context): List<RadialMenuItem?> {
+        val items = legacyRadialItems(context)
+        if (items.isEmpty()) return List(RADIAL_MENU_SLOT_COUNT) { null }
+        val slots = MutableList<RadialMenuItem?>(RADIAL_MENU_SLOT_COUNT) { null }
+        items.drop(5).take(RADIAL_MENU_OUTER_SLOTS).forEachIndexed { index, item ->
+            slots[index] = item
+        }
+        items.take(5).forEachIndexed { index, item ->
+            slots[RADIAL_MENU_OUTER_SLOTS + index] = item
+        }
+        return slots
+    }
+
+    private fun legacyRadialItems(context: Context): List<RadialMenuItem> {
         val saved = store(context).getString(KEY_RADIAL_MENU_ITEMS, null) ?: return emptyList()
         return try {
             val array = JSONArray(saved)
@@ -812,29 +850,85 @@ object AppPrefs {
         }
     }
 
-    fun setRadialMenuItems(context: Context, items: List<RadialMenuItem>) {
+    fun setRadialMenuSlots(context: Context, slots: List<RadialMenuItem?>) {
         val array = JSONArray()
-        items.take(RADIAL_MENU_MAX_ITEMS).forEach { item ->
-            array.put(
-                JSONObject()
-                    .put("type", item.type)
-                    .put("value", item.value)
-                    .put("label", item.label)
-                    .put("pauseAccessibilityBeforeLaunch", item.pauseAccessibilityBeforeLaunch)
-            )
+        repeat(RADIAL_MENU_SLOT_COUNT) { index ->
+            val item = slots.getOrNull(index)
+            if (item == null) {
+                array.put(JSONObject.NULL)
+            } else {
+                array.put(
+                    JSONObject()
+                        .put("type", item.type)
+                        .put("value", item.value)
+                        .put("label", item.label)
+                        .put("pauseAccessibilityBeforeLaunch", item.pauseAccessibilityBeforeLaunch)
+                )
+            }
         }
-        store(context).edit().putString(KEY_RADIAL_MENU_ITEMS, array.toString()).apply()
+        store(context).edit()
+            .putString(KEY_RADIAL_MENU_SLOTS, array.toString())
+            .remove(KEY_RADIAL_MENU_ITEMS)
+            .apply()
+    }
+
+    fun setRadialMenuSlot(context: Context, index: Int, item: RadialMenuItem?) {
+        if (index !in 0 until RADIAL_MENU_SLOT_COUNT) return
+        val slots = radialMenuSlots(context).toMutableList()
+        slots[index] = item
+        setRadialMenuSlots(context, slots)
+    }
+
+    /** Moves a slot; the target item, if any, swaps into the source slot. */
+    fun moveRadialMenuSlot(context: Context, from: Int, to: Int) {
+        if (from == to) return
+        val slots = radialMenuSlots(context).toMutableList()
+        if (from !in slots.indices || to !in slots.indices) return
+        while (slots.size < RADIAL_MENU_SLOT_COUNT) slots.add(null)
+        val moved = slots[from]
+        slots[from] = slots[to]
+        slots[to] = moved
+        setRadialMenuSlots(context, slots)
+    }
+
+    /** Adds an item to the first free slot; the inner middle slot wins first. */
+    fun addRadialMenuItem(context: Context, item: RadialMenuItem): Boolean {
+        val slots = radialMenuSlots(context).toMutableList()
+        val preferred = intArrayOf(9, 8, 10, 7, 11)
+        val target = preferred.firstOrNull { slots.getOrNull(it) == null }
+            ?: slots.indexOfFirst { it == null }
+        if (target < 0 || target >= RADIAL_MENU_SLOT_COUNT) return false
+        slots[target] = item
+        setRadialMenuSlots(context, slots)
+        return true
+    }
+
+    fun radialMenuItemCount(context: Context): Int =
+        radialMenuSlots(context).count { it != null }
+
+    fun radialMenuItems(context: Context): List<RadialMenuItem> =
+        radialMenuSlots(context).filterNotNull()
+
+    fun setRadialMenuItems(context: Context, items: List<RadialMenuItem>) {
+        val slots = radialMenuSlots(context).toMutableList()
+        val extra = items.toMutableList()
+        for (index in slots.indices) {
+            if (slots[index] != null) continue
+            slots[index] = extra.removeFirstOrNull() ?: break
+        }
+        setRadialMenuSlots(context, slots)
     }
 
     fun radialMenuShowPills(context: Context) =
-        store(context).getBoolean(KEY_RADIAL_MENU_PILLS, true)
+        store(context).getBoolean(KEY_RADIAL_MENU_PILLS, false)
 
     fun setRadialMenuShowPills(context: Context, enabled: Boolean) {
         store(context).edit().putBoolean(KEY_RADIAL_MENU_PILLS, enabled).apply()
     }
 
+
     fun radialMenuBlurEnabled(context: Context) =
-        store(context).getBoolean(KEY_RADIAL_MENU_BLUR, true)
+        store(context).getBoolean(KEY_RADIAL_MENU_BLUR, false)
 
     fun setRadialMenuBlurEnabled(context: Context, enabled: Boolean) {
         store(context).edit().putBoolean(KEY_RADIAL_MENU_BLUR, enabled).apply()
@@ -863,14 +957,14 @@ object AppPrefs {
     }
 
     fun radialMenuBackgroundOpacity(context: Context) =
-        store(context).getInt(KEY_RADIAL_MENU_OPACITY, popupPanelOpacity(context)).coerceIn(0, 100)
+        store(context).getInt(KEY_RADIAL_MENU_OPACITY, 50).coerceIn(0, 100)
 
     fun setRadialMenuBackgroundOpacity(context: Context, opacity: Int) {
         store(context).edit().putInt(KEY_RADIAL_MENU_OPACITY, opacity.coerceIn(0, 100)).apply()
     }
 
     fun radialMenuShowLabels(context: Context) =
-        store(context).getBoolean(KEY_RADIAL_MENU_LABELS, true)
+        store(context).getBoolean(KEY_RADIAL_MENU_LABELS, false)
 
     fun setRadialMenuShowLabels(context: Context, enabled: Boolean) {
         store(context).edit().putBoolean(KEY_RADIAL_MENU_LABELS, enabled).apply()
@@ -884,11 +978,20 @@ object AppPrefs {
     }
 
     fun radialMenuItemSize(context: Context) =
-        store(context).getInt(KEY_RADIAL_MENU_ITEM_SIZE, 62).coerceIn(42, 84)
+        store(context).getInt(KEY_RADIAL_MENU_ITEM_SIZE, 40).coerceIn(40, 80)
 
     fun setRadialMenuItemSize(context: Context, sizeDp: Int) {
-        store(context).edit().putInt(KEY_RADIAL_MENU_ITEM_SIZE, sizeDp.coerceIn(42, 84)).apply()
+        store(context).edit().putInt(KEY_RADIAL_MENU_ITEM_SIZE, sizeDp.coerceIn(40, 80)).apply()
     }
+
+    /** Corner radius of an action button, in percent of a full circle. */
+    fun radialMenuCornerPercent(context: Context) =
+        store(context).getInt(KEY_RADIAL_MENU_CORNER, 100).coerceIn(0, 100)
+
+    fun setRadialMenuCornerPercent(context: Context, percent: Int) {
+        store(context).edit().putInt(KEY_RADIAL_MENU_CORNER, percent.coerceIn(0, 100)).apply()
+    }
+
 
     /** Ordered keys shown as vertical bars in the expansion panel; media sits last by default. */
     val EXPANSION_SLIDER_KEYS = listOf("brightness", "ring", "notification", "alarm", "media")
@@ -2144,8 +2247,8 @@ object AppPrefs {
         store(context).edit().putBoolean(KEY_LANDSCAPE_LAYOUT_ENABLED, enabled).apply()
     }
 
-    fun widgetPopupEnabled(context: Context) =
-        store(context).getBoolean(KEY_WIDGET_POPUP_ENABLED, true)
+    /** The widget panel is always available; it opens only when an action calls it. */
+    fun widgetPopupEnabled(context: Context) = true
 
     fun setWidgetPopupEnabled(context: Context, enabled: Boolean) {
         store(context).edit().putBoolean(KEY_WIDGET_POPUP_ENABLED, enabled).apply()
@@ -2571,7 +2674,7 @@ object AppPrefs {
 
     /** 0 = always fullscreen … 3 = freeform, long-press fullscreen (see FloatingApps.Policy). */
     fun freeformPolicy(context: Context) =
-        store(context).getInt(KEY_FREEFORM_POLICY, 1)
+        store(context).getInt(KEY_FREEFORM_POLICY, 2)
 
     fun setFreeformPolicy(context: Context, id: Int) {
         store(context).edit().putInt(KEY_FREEFORM_POLICY, id).apply()
@@ -4363,13 +4466,8 @@ object ActionDispatcher {
         }
         when (action) {
             NONE -> Unit
-            WIDGET_POPUP -> {
-                if (AppPrefs.widgetPopupEnabled(context)) {
-                    FloatBallService.start(context, FloatBallService.ACTION_SHOW_POPUP)
-                } else {
-                    Toast.makeText(context, R.string.widget_popup_disabled, Toast.LENGTH_SHORT).show()
-                }
-            }
+            WIDGET_POPUP ->
+                FloatBallService.start(context, FloatBallService.ACTION_SHOW_POPUP)
             EXPANSION_PANEL ->
                 FloatBallService.start(context, FloatBallService.ACTION_SHOW_EXPANSION_PANEL)
             RADIAL_MENU ->

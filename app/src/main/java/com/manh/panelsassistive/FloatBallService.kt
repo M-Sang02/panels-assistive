@@ -207,7 +207,7 @@ class FloatBallService : Service() {
         } else {
             ActionDispatcher.dispatch(
                 this,
-                AppPrefs.action(this, Gesture.LONG_PRESS, ActionDispatcher.TOGGLE_FLOAT_BALL)
+                AppPrefs.action(this, Gesture.LONG_PRESS, ActionDispatcher.FLASHLIGHT)
             )
         }
     }
@@ -232,9 +232,9 @@ class FloatBallService : Service() {
             return
         }
         val action = when (taps) {
-            1 -> AppPrefs.action(this, Gesture.SINGLE_TAP, ActionDispatcher.WIDGET_POPUP)
-            2 -> AppPrefs.action(this, Gesture.DOUBLE_TAP, ActionDispatcher.FLASHLIGHT)
-            3 -> AppPrefs.action(this, Gesture.TRIPLE_TAP, ActionDispatcher.EXPANSION_PANEL)
+            1 -> AppPrefs.action(this, Gesture.SINGLE_TAP, ActionDispatcher.EXPANSION_PANEL)
+            2 -> AppPrefs.action(this, Gesture.DOUBLE_TAP, ActionDispatcher.WIDGET_POPUP)
+            3 -> AppPrefs.action(this, Gesture.TRIPLE_TAP, ActionDispatcher.RADIAL_MENU)
             else -> AppPrefs.tapGestures(this).firstOrNull { it.count == taps }?.action
         } ?: return
         ActionDispatcher.dispatch(this, action)
@@ -332,10 +332,6 @@ class FloatBallService : Service() {
                 return START_NOT_STICKY
             }
             ACTION_SHOW_POPUP -> {
-                if (!AppPrefs.widgetPopupEnabled(this)) {
-                    Toast.makeText(this, R.string.widget_popup_disabled, Toast.LENGTH_SHORT).show()
-                    return START_STICKY
-                }
                 intent.getStringExtra(EXTRA_PANEL_ID)?.let {
                     AppPrefs.setCurrentPanel(this, usesLandscapeLayout(), it)
                 }
@@ -1984,11 +1980,34 @@ class FloatBallService : Service() {
         }, SCREEN_SEARCH_HIDE_DELAY_MS)
     }
 
+    /** Empty menu: explain it and offer one quick add that lands in the inner middle slot. */
+    private fun showRadialMenuEmptyDialog() {
+        showOverlayDialog(
+            AlertDialog.Builder(this)
+                .setTitle(R.string.radial_menu_empty_title)
+                .setMessage(R.string.radial_menu_empty_message)
+                .setPositiveButton(R.string.radial_menu_empty_add) { _, _ ->
+                    startActivity(
+                        Intent(this, WidgetPickerActivity::class.java).apply {
+                            putExtra(WidgetPickerActivity.EXTRA_ITEM_TYPE, PanelItemType.ACTION)
+                            putExtra(
+                                WidgetPickerActivity.EXTRA_ACTION_PICKER_TARGET,
+                                GestureSettingsActivity.ACTION_PICKER_RADIAL
+                            )
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                    )
+                    if (!AppPrefs.floatBallEnabled(this)) keepFloatBallAvailable()
+                }
+                .setNegativeButton(android.R.string.cancel, null)
+        )
+    }
+
     private fun showRadialMenu() {
-        val items = AppPrefs.radialMenuItems(this)
-        if (items.isEmpty()) {
-            Toast.makeText(this, R.string.radial_menu_empty, Toast.LENGTH_SHORT).show()
+        val slots = AppPrefs.radialMenuSlots(this)
+        if (slots.all { it == null }) {
             keepFloatBallAvailable()
+            showRadialMenuEmptyDialog()
             return
         }
         cancelIdleTimer()
@@ -2017,7 +2036,7 @@ class FloatBallService : Service() {
                 else (params?.x ?: 0) + ballSize / 2
             anchorY = (params?.y ?: screenHeight / 2) + ballSize / 2
         }
-        val layout = computeRadialLayout(items, anchorX, anchorY, blurScope)
+        val layout = computeRadialLayout(slots, anchorX, anchorY, blurScope)
         radialLayout = layout
         val placements = layout.placements
         val itemSize = layout.itemSize
@@ -2034,7 +2053,7 @@ class FloatBallService : Service() {
             setBackgroundColor(Color.TRANSPARENT)
             setOnClickListener { removeRadialMenu() }
         }
-        val pendingRadialButtons = ArrayList<Triple<View, Int, Int>>(items.size)
+        val pendingRadialButtons = ArrayList<Triple<View, Int, Int>>(layout.placements.size)
         placements.forEachIndexed { index, (item, itemCenterX, itemCenterY) ->
             val action = if (item.type == ActionDispatcher.OPEN_SELECTED_APP ||
                 item.type == ActionDispatcher.OPEN_SELECTED_SHORTCUT
@@ -2056,8 +2075,8 @@ class FloatBallService : Service() {
                 contentDescription = item.label
                 background = if (showPills) GradientDrawable().apply {
                     shape = GradientDrawable.RECTANGLE
-                    cornerRadius = dp(AppPrefs.popupPanelCorner(this@FloatBallService))
-                        .toFloat().coerceAtMost(itemSize / 2f)
+                    cornerRadius = itemSize / 2f *
+                        (AppPrefs.radialMenuCornerPercent(this@FloatBallService) / 100f)
                     setColor(Color.argb(
                         (pillAlpha * 255 / 100).coerceIn(0, 255),
                         Color.red(pillColor),
@@ -2246,7 +2265,7 @@ class FloatBallService : Service() {
      * ([anchorX], [anchorY]).
      */
     private fun computeRadialLayout(
-        items: List<RadialMenuItem>,
+        slots: List<RadialMenuItem?>,
         anchorX: Int,
         anchorY: Int,
         blurScope: String
@@ -2257,11 +2276,10 @@ class FloatBallService : Service() {
         val safeLeft = itemSize / 2 + dp(8)
         val safeRight = (screenWidth - safeLeft).coerceAtLeast(safeLeft)
         val centerX = anchorX.coerceIn(safeLeft, safeRight)
-        val firstRing = items.take(5)
-        val outerRing = items.drop(5)
+        val outerUsed = slots.take(AppPrefs.RADIAL_MENU_OUTER_SLOTS).any { it != null }
         val innerRadius = dp(AppPrefs.radialMenuActionDistance(this))
         val outerRadius = innerRadius + dp(74)
-        val maxRadius = (if (outerRing.isEmpty()) innerRadius else outerRadius).coerceAtLeast(1)
+        val maxRadius = (if (outerUsed) outerRadius else innerRadius).coerceAtLeast(1)
         val leftSpace = centerX - safeLeft
         val rightSpace = safeRight - centerX
         val opensRight = rightSpace >= leftSpace
@@ -2310,11 +2328,11 @@ class FloatBallService : Service() {
             minAngle = topLimitForward
             maxAngle = (minAngle + arcSpan).coerceAtMost(maxAllowedBottom)
         }
-        val placements = ArrayList<Triple<RadialMenuItem, Int, Int>>(items.size)
-        fun placeItem(item: RadialMenuItem, index: Int, ringIndex: Int, ringItems: List<RadialMenuItem>) {
-            val slot = index - if (ringIndex == 0) 0 else 5
-            val fraction = if (ringItems.size <= 1) 0.5
-                else slot.toDouble() / (ringItems.size - 1).toDouble()
+        val placements = ArrayList<Triple<RadialMenuItem, Int, Int>>(slots.size)
+        val rowCount = (AppPrefs.RADIAL_MENU_OUTER_SLOTS - 1).coerceAtLeast(1)
+        // Slots keep their chosen row so the ring never re-balances itself.
+        fun placeItem(item: RadialMenuItem, row: Int, ringIndex: Int) {
+            val fraction = (row.toDouble() / rowCount.toDouble()).coerceIn(0.0, 1.0)
             val topToBottomAngle = minAngle + (maxAngle - minAngle) * fraction
             val angle = if (opensRight) topToBottomAngle else Math.PI - topToBottomAngle
             val baseRadius = if (ringIndex == 0) innerRadius else outerRadius
@@ -2325,9 +2343,14 @@ class FloatBallService : Service() {
                 .coerceIn(minCenterY, maxCenterY)
             placements.add(Triple(item, itemCenterX, itemCenterY))
         }
-        firstRing.forEachIndexed { index, item -> placeItem(item, index, 0, firstRing) }
-        outerRing.forEachIndexed { offset, item ->
-            placeItem(item, offset + 5, 1, outerRing)
+        slots.forEachIndexed { index, item ->
+            if (item == null) return@forEachIndexed
+            if (index < AppPrefs.RADIAL_MENU_OUTER_SLOTS) {
+                placeItem(item, index, 0)
+            } else {
+                // The inner ring uses the five middle rows to line up with the outer one.
+                placeItem(item, index - AppPrefs.RADIAL_MENU_OUTER_SLOTS + 1, 1)
+            }
         }
 
         val panelOnly = blurScope == AppPrefs.BLUR_SCOPE_PANEL
@@ -2384,7 +2407,7 @@ class FloatBallService : Service() {
         val location = IntArray(2)
         ball.getLocationOnScreen(location)
         val layout = computeRadialLayout(
-            state.placements.map { it.first },
+            AppPrefs.radialMenuSlots(this),
             location[0] + ball.width / 2,
             location[1] + ball.height / 2,
             AppPrefs.radialMenuBlurScope(this)
