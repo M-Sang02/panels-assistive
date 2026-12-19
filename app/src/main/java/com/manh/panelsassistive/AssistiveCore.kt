@@ -235,6 +235,7 @@ object AppPrefs {
     private const val KEY_FLOAT_BALL_ACCESSIBILITY_MODE = "float_ball_accessibility_mode"
     private const val KEY_FLOAT_BALL_DISPLAY_MODE = "float_ball_display_mode"
     private const val KEY_FLOAT_BALL_HIDDEN_UNTIL = "float_ball_hidden_until"
+    private const val KEY_FLOAT_BALL_AUTO_HIDE_FULLSCREEN = "float_ball_auto_hide_fullscreen"
     private const val KEY_START_ON_BOOT = "start_on_boot"
     private const val KEY_CIRCLE_SEARCH_DELAY = "circle_search_delay"
     private const val KEY_CIRCLE_SEARCH_VIBRATE = "circle_search_vibrate"
@@ -716,6 +717,14 @@ object AppPrefs {
 
     fun setFloatBallHiddenUntil(context: Context, until: Long) {
         store(context).edit().putLong(KEY_FLOAT_BALL_HIDDEN_UNTIL, until).apply()
+    }
+
+    /** True when the ball hides itself while an app runs in fullscreen. */
+    fun floatBallAutoHideFullscreen(context: Context) =
+        store(context).getBoolean(KEY_FLOAT_BALL_AUTO_HIDE_FULLSCREEN, false)
+
+    fun setFloatBallAutoHideFullscreen(context: Context, enabled: Boolean) {
+        store(context).edit().putBoolean(KEY_FLOAT_BALL_AUTO_HIDE_FULLSCREEN, enabled).apply()
     }
 
     fun startOnBoot(context: Context) =
@@ -5524,12 +5533,16 @@ object PanelsAccessibilityEnvironment {
     private var lastEventPackage: String? = null
     @Volatile
     private var blockedPackage: String? = null
+    @Volatile
+    private var fullscreen = false
 
     private val listeners = CopyOnWriteArrayList<() -> Unit>()
     private val handler = Handler(Looper.getMainLooper())
     private var scheduled = false
 
     fun blockedPackage(): String? = blockedPackage
+
+    fun isFullscreen(): Boolean = fullscreen
 
     fun isBlocked(context: Context): Boolean =
         AppPrefs.isBlacklisted(context, blockedPackage)
@@ -5549,8 +5562,9 @@ object PanelsAccessibilityEnvironment {
 
     fun detach(service: AccessibilityService) {
         if (serviceRef === service) serviceRef = null
-        if (blockedPackage != null) {
+        if (blockedPackage != null || fullscreen) {
             blockedPackage = null
+            fullscreen = false
             notifyListeners()
         }
     }
@@ -5582,19 +5596,64 @@ object PanelsAccessibilityEnvironment {
 
     private fun refresh(service: AccessibilityService) {
         val windows = runCatching { service.windows }.getOrNull().orEmpty()
-        var foreground: String? = null
-        windows.forEach { window ->
-            if (window.type == AccessibilityWindowInfo.TYPE_APPLICATION && window.isFocused) {
-                foreground = runCatching { window.root?.packageName?.toString() }.getOrNull()
-            }
+        val focusedWindow = windows.firstOrNull { window ->
+            window.type == AccessibilityWindowInfo.TYPE_APPLICATION && window.isFocused
         }
-        if (foreground.isNullOrBlank()) foreground = lastEventPackage
+        val foreground = focusedWindow?.let { window ->
+            runCatching { window.root?.packageName?.toString() }.getOrNull()
+        }?.takeIf { it.isNotBlank() } ?: lastEventPackage
         val blocked = foreground?.takeIf {
             it != service.packageName && AppPrefs.isBlacklisted(service, it)
         }
-        val changed = blocked != blockedPackage
+        val fullscreenNow = focusedWindow != null &&
+            !foreground.isNullOrBlank() &&
+            foreground != service.packageName &&
+            isFullscreenWindow(service, windows, focusedWindow)
+        val changed = blocked != blockedPackage || fullscreenNow != fullscreen
         blockedPackage = blocked
+        fullscreen = fullscreenNow
         if (changed) notifyListeners()
+    }
+
+    /** True when the focused app window fills the screen and no status bar shows. */
+    private fun isFullscreenWindow(
+        service: AccessibilityService,
+        windows: List<AccessibilityWindowInfo>,
+        focused: AccessibilityWindowInfo
+    ): Boolean = runCatching {
+        val bounds = android.graphics.Rect()
+        focused.getBoundsInScreen(bounds)
+        val screen = screenSize(service)
+        if (bounds.width() < screen.x - 8 || bounds.height() < screen.y - 8) {
+            return@runCatching false
+        }
+        // A visible status bar window means the app is not in fullscreen.
+        val statusBarVisible = windows.any { window ->
+            if (window.type != AccessibilityWindowInfo.TYPE_SYSTEM) return@any false
+            val bar = android.graphics.Rect()
+            window.getBoundsInScreen(bar)
+            bar.top <= 0 && bar.height() in 1..(screen.y / 6) &&
+                bar.width() >= screen.x * 9 / 10
+        }
+        !statusBarVisible
+    }.getOrDefault(false)
+
+    private fun screenSize(service: AccessibilityService): android.graphics.Point {
+        val manager = service.getSystemService(Context.WINDOW_SERVICE) as? WindowManager
+        if (manager != null) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                val bounds = manager.maximumWindowMetrics.bounds
+                return android.graphics.Point(bounds.width(), bounds.height())
+            }
+            @Suppress("DEPRECATION")
+            val display = manager.defaultDisplay
+            val point = android.graphics.Point()
+            @Suppress("DEPRECATION")
+            display.getRealSize(point)
+            return point
+        }
+        val metrics = service.resources.displayMetrics
+        return android.graphics.Point(metrics.widthPixels, metrics.heightPixels)
     }
 
     private fun notifyListeners() {

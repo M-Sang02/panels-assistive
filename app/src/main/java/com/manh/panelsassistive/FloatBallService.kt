@@ -5,6 +5,7 @@ import android.animation.ValueAnimator
 import android.app.Dialog
 import android.app.AlertDialog
 import android.app.Notification
+import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.appwidget.AppWidgetHost
@@ -59,6 +60,9 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import java.util.function.Consumer
 import kotlin.math.ceil
 import kotlin.math.roundToInt
@@ -69,7 +73,7 @@ class FloatBallService : Service() {
     private var floatBallWindowManager: WindowManager? = null
     private lateinit var widgetHost: AppWidgetHost
     private val handler = Handler(Looper.getMainLooper())
-    private val environmentListener: () -> Unit = { handler.post { applyEnvironment() } }
+    private val environmentListener: () -> Unit = { handler.post { onEnvironmentChanged() } }
     private val idleModeRunnable = Runnable { enterIdleMode() }
     private var floatBall: FloatBallIconView? = null
     private var floatBallParams: WindowManager.LayoutParams? = null
@@ -92,6 +96,9 @@ class FloatBallService : Service() {
     private var floatBallDragging = false
     /** Ball shown only while a shortcut-opened overlay is on screen. */
     private var temporaryFloatBall = false
+    private var fullscreenActive = false
+    private var fullscreenShowOnce = false
+    private var fullscreenNoticeShown = false
     private var screenInteractive = true
     private var popup: View? = null
     private var popupDialog: Dialog? = null
@@ -268,6 +275,8 @@ class FloatBallService : Service() {
         NotificationChannels.ensure(this)
         startInForeground()
         PanelsAccessibilityEnvironment.addListener(environmentListener)
+        // Pick up a fullscreen state that started before this service did.
+        handler.post { onEnvironmentChanged() }
         val filter = IntentFilter().apply {
             addAction(Intent.ACTION_CONFIGURATION_CHANGED)
             addAction(Intent.ACTION_SCREEN_OFF)
@@ -325,6 +334,8 @@ class FloatBallService : Service() {
         when (intent?.action) {
             ACTION_STOP -> {
                 AppPrefs.setFloatBallEnabled(this, false)
+                AppPrefs.setFloatBallHiddenUntil(this, 0L)
+                cancelBallNotifications()
                 stopSelf()
                 return START_NOT_STICKY
             }
@@ -385,6 +396,27 @@ class FloatBallService : Service() {
                 }
                 return START_STICKY
             }
+            ACTION_CANCEL_HIDE -> {
+                hideRestore?.let { handler.removeCallbacks(it) }
+                hideRestore = null
+                AppPrefs.setFloatBallHiddenUntil(this, 0L)
+                cancelHideNotification()
+                if (AppPrefs.floatBallEnabled(this)) applyEnvironment()
+                return START_STICKY
+            }
+            ACTION_FULLSCREEN_SHOW_ONCE -> {
+                fullscreenShowOnce = true
+                cancelFullscreenNotification()
+                applyEnvironment()
+                return START_STICKY
+            }
+            ACTION_DISABLE_FULLSCREEN_HIDE -> {
+                AppPrefs.setFloatBallAutoHideFullscreen(this, false)
+                fullscreenShowOnce = false
+                cancelFullscreenNotification()
+                applyEnvironment()
+                return START_STICKY
+            }
             ACTION_HIDE_BALL -> {
                 hideFloatBall(intent.getIntExtra(EXTRA_HIDE_MINUTES, 0))
                 return START_STICKY
@@ -430,6 +462,7 @@ class FloatBallService : Service() {
                 return START_STICKY
             }
             ACTION_UPDATE_FLOAT_BALL -> {
+                syncFullscreenState()
                 applyEnvironment()
                 return START_STICKY
             }
@@ -477,6 +510,7 @@ class FloatBallService : Service() {
             hideRestore?.let { handler.removeCallbacks(it) }
             hideRestore = null
             AppPrefs.setFloatBallHiddenUntil(this, 0L)
+            cancelHideNotification()
         }
         scheduleFloatBallRestore()
         AppPrefs.setFloatBallEnabled(this, true)
@@ -516,6 +550,7 @@ class FloatBallService : Service() {
         removePopup(stopIfEmpty = false)
         removeRadialMenu(restoreFloatBall = false)
         removeFloatBall()
+        cancelBallNotifications()
         stopWidgetUpdates()
         QuickSettingsTiles.updateListeningServices(this)
         super.onDestroy()
@@ -568,6 +603,82 @@ class FloatBallService : Service() {
             .build()
     }
 
+    private fun notificationBuilder(channel: String): Notification.Builder =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Notification.Builder(this, channel)
+        } else {
+            @Suppress("DEPRECATION")
+            Notification.Builder(this).apply {
+                @Suppress("DEPRECATION")
+                setPriority(Notification.PRIORITY_LOW)
+            }
+        }
+
+    private fun notificationServiceIntent(action: String, requestCode: Int): PendingIntent =
+        PendingIntent.getService(
+            this,
+            requestCode,
+            Intent(this, FloatBallService::class.java).setAction(action),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+    /** Dismissable notice for a timed hide; tapping it ends the hide. */
+    private fun showHideNotification(minutes: Int, until: Long) {
+        val manager = getSystemService(NOTIFICATION_SERVICE) as? NotificationManager ?: return
+        val clock = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(until))
+        val text = getString(R.string.hide_notification_text, minutes, clock)
+        val notification = notificationBuilder(NotificationChannels.OTHER)
+            .setSmallIcon(
+                android.graphics.drawable.Icon.createWithBitmap(ballNotificationBitmap(96, true))
+            )
+            .setContentTitle(getString(R.string.hide_notification_title))
+            .setContentText(text)
+            .setStyle(Notification.BigTextStyle().bigText(text))
+            .setContentIntent(notificationServiceIntent(ACTION_CANCEL_HIDE, 4201))
+            .setAutoCancel(true)
+            .setOnlyAlertOnce(true)
+            .build()
+        manager.notify(HIDE_NOTIFICATION_ID, notification)
+    }
+
+    /** Dismissable notice while fullscreen auto-hide is active. */
+    private fun showFullscreenNotification() {
+        val manager = getSystemService(NOTIFICATION_SERVICE) as? NotificationManager ?: return
+        val text = getString(R.string.fullscreen_hide_notification_text)
+        val notification = notificationBuilder(NotificationChannels.OTHER)
+            .setSmallIcon(
+                android.graphics.drawable.Icon.createWithBitmap(ballNotificationBitmap(96, true))
+            )
+            .setContentTitle(getString(R.string.fullscreen_hide_notification_title))
+            .setContentText(text)
+            .setStyle(Notification.BigTextStyle().bigText(text))
+            .setContentIntent(notificationServiceIntent(ACTION_FULLSCREEN_SHOW_ONCE, 4202))
+            .addAction(
+                0,
+                getString(R.string.fullscreen_auto_hide_disable_action),
+                notificationServiceIntent(ACTION_DISABLE_FULLSCREEN_HIDE, 4203)
+            )
+            .setAutoCancel(true)
+            .setOnlyAlertOnce(true)
+            .build()
+        manager.notify(FULLSCREEN_NOTIFICATION_ID, notification)
+    }
+
+    private fun cancelHideNotification() {
+        (getSystemService(NOTIFICATION_SERVICE) as? NotificationManager)
+            ?.cancel(HIDE_NOTIFICATION_ID)
+    }
+
+    private fun cancelFullscreenNotification() {
+        (getSystemService(NOTIFICATION_SERVICE) as? NotificationManager)
+            ?.cancel(FULLSCREEN_NOTIFICATION_ID)
+    }
+
+    private fun cancelBallNotifications() {
+        cancelHideNotification()
+        cancelFullscreenNotification()
+    }
+
     private fun ballNotificationBitmap(sizePx: Int, silhouette: Boolean): Bitmap {
         val bitmap = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
@@ -580,7 +691,8 @@ class FloatBallService : Service() {
 
     private fun showFloatBall(ignoreHidden: Boolean = false) {
         if (floatBall != null || idleBarView != null || BackgroundRecordingService.isActive ||
-            floatBallSuppressed() || (!ignoreHidden && floatBallHidden())
+            floatBallSuppressed() || fullscreenHidesBall() ||
+            (!ignoreHidden && floatBallHidden())
         ) return
         val size = dp(AppPrefs.floatBallSize(this))
         val view = FloatBallIconView(this).apply {
@@ -827,12 +939,11 @@ class FloatBallService : Service() {
 
     private fun hideFloatBall(minutes: Int) {
         if (minutes <= 0) return
-        AppPrefs.setFloatBallHiddenUntil(
-            this,
-            System.currentTimeMillis() + minutes * 60_000L
-        )
+        val until = System.currentTimeMillis() + minutes * 60_000L
+        AppPrefs.setFloatBallHiddenUntil(this, until)
         removeFloatBall()
         scheduleFloatBallRestore()
+        showHideNotification(minutes, until)
     }
 
     /** Keeps the hide across service restarts; fires once the deadline passes. */
@@ -842,15 +953,59 @@ class FloatBallService : Service() {
         val delay = AppPrefs.floatBallHiddenUntil(this) - System.currentTimeMillis()
         if (delay <= 0) {
             AppPrefs.setFloatBallHiddenUntil(this, 0L)
+            cancelHideNotification()
             return
         }
         val runnable = Runnable {
             hideRestore = null
             AppPrefs.setFloatBallHiddenUntil(this, 0L)
+            cancelHideNotification()
             applyEnvironment()
         }
         hideRestore = runnable
         handler.postDelayed(runnable, delay)
+    }
+
+    /** True while the fullscreen auto-hide keeps the ball off screen. */
+    private fun fullscreenHidesBall(): Boolean =
+        AppPrefs.floatBallAutoHideFullscreen(this) &&
+            PanelsAccessibilityEnvironment.isFullscreen() &&
+            !fullscreenShowOnce
+
+    private fun onEnvironmentChanged() {
+        syncFullscreenState()
+        applyEnvironment()
+    }
+
+    private fun syncFullscreenState() {
+        val fullscreen = PanelsAccessibilityEnvironment.isFullscreen()
+        if (!fullscreen) {
+            fullscreenActive = false
+            fullscreenShowOnce = false
+            fullscreenNoticeShown = false
+            cancelFullscreenNotification()
+            return
+        }
+        if (!fullscreenActive) {
+            fullscreenActive = true
+            fullscreenShowOnce = false
+            fullscreenNoticeShown = false
+        }
+        val enabled = AppPrefs.floatBallAutoHideFullscreen(this) &&
+            AppPrefs.floatBallEnabled(this) &&
+            AppPrefs.hasOverlayPermission(this)
+        if (!enabled) {
+            fullscreenShowOnce = false
+            fullscreenNoticeShown = false
+            cancelFullscreenNotification()
+            return
+        }
+        if (fullscreenShowOnce) {
+            cancelFullscreenNotification()
+        } else if (!fullscreenNoticeShown) {
+            fullscreenNoticeShown = true
+            showFullscreenNotification()
+        }
     }
 
     private fun applyEnvironment() {
@@ -858,7 +1013,7 @@ class FloatBallService : Service() {
         if (floatBall != null && floatBallParams?.type != floatBallWindowType()) {
             removeFloatBall()
         }
-        if (floatBallSuppressed() || floatBallHidden()) {
+        if (floatBallSuppressed() || floatBallHidden() || fullscreenHidesBall()) {
             removeFloatBall()
             return
         }
@@ -4727,6 +4882,7 @@ class FloatBallService : Service() {
     private fun removePopup(stopIfEmpty: Boolean = true) {
         popupTemporarilyHidden = false
         popupEditMode = false
+        PanelEditDialogs.dismissMove()
         if (overlaySurface == OverlaySurface.RADIAL) {
             radialMenuRoot?.let { root ->
                 root.animate().cancel()
@@ -4771,7 +4927,7 @@ class FloatBallService : Service() {
         if (screenSearchActive) return
         if (AppPrefs.floatBallEnabled(this) && AppPrefs.hasOverlayPermission(this)) {
             temporaryFloatBall = false
-            if (floatBallHidden()) removeFloatBall() else showFloatBall()
+            if (floatBallHidden() || fullscreenHidesBall()) removeFloatBall() else showFloatBall()
             return
         }
         val overlayOpen = popup != null || popupDialog?.isShowing == true || radialMenuRoot != null
@@ -4790,7 +4946,7 @@ class FloatBallService : Service() {
      */
     private fun showBallForOverlay() {
         if (floatBall != null || !AppPrefs.hasOverlayPermission(this)) return
-        if (floatBallSuppressed() || BackgroundRecordingService.isActive) return
+        if (floatBallSuppressed() || fullscreenHidesBall() || BackgroundRecordingService.isActive) return
         temporaryFloatBall = !AppPrefs.floatBallEnabled(this)
         if (floatBallHidden() && !temporaryFloatBall) return
         showFloatBall(ignoreHidden = temporaryFloatBall)
@@ -4801,7 +4957,7 @@ class FloatBallService : Service() {
     private fun bringFloatBallToFront() {
         if (floatBall == null) return
         if (!AppPrefs.floatBallEnabled(this) && !temporaryFloatBall) return
-        if (floatBallSuppressed()) return
+        if (floatBallSuppressed() || fullscreenHidesBall()) return
         removeFloatBall()
         showFloatBall(ignoreHidden = temporaryFloatBall)
     }
@@ -5935,6 +6091,14 @@ class FloatBallService : Service() {
         const val WIDGET_HOST_ID = 0x5041
         private const val TAG = "FloatBallService"
         private const val NOTIFICATION_ID = 41
+        private const val HIDE_NOTIFICATION_ID = 42
+        private const val FULLSCREEN_NOTIFICATION_ID = 43
+        private const val ACTION_CANCEL_HIDE =
+            "com.manh.panelsassistive.action.CANCEL_HIDE_BALL"
+        private const val ACTION_FULLSCREEN_SHOW_ONCE =
+            "com.manh.panelsassistive.action.FULLSCREEN_SHOW_ONCE"
+        private const val ACTION_DISABLE_FULLSCREEN_HIDE =
+            "com.manh.panelsassistive.action.DISABLE_FULLSCREEN_HIDE"
         @Volatile
         var running: Boolean = false
             private set

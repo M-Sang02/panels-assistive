@@ -31,6 +31,9 @@ import kotlin.math.roundToInt
 internal object PanelEditDialogs {
     private val noticeHandler = Handler(Looper.getMainLooper())
     private val notices = WeakHashMap<FrameLayout, UndoNotice>()
+    private var moveDialog: Dialog? = null
+    private var moveDialogTitle: TextView? = null
+    private var moveDialogOnMove: ((Float, Float) -> Unit)? = null
 
     fun showSize(
         context: Context,
@@ -115,7 +118,24 @@ internal object PanelEditDialogs {
         title: String,
         onMove: (Float, Float) -> Unit
     ) {
+        // A move dialog that is already open just switches to the new item,
+        // so another item's move handle can be tapped without closing it first.
+        val openTitle = moveDialogTitle
+        if (moveDialog?.isShowing == true && openTitle != null) {
+            openTitle.text = title
+            moveDialogOnMove = onMove
+            return
+        }
         val dialog = Dialog(context)
+        moveDialog = dialog
+        moveDialogOnMove = onMove
+        dialog.setOnDismissListener {
+            if (moveDialog === dialog) {
+                moveDialog = null
+                moveDialogTitle = null
+                moveDialogOnMove = null
+            }
+        }
         val root = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(context.dp(12), context.dp(8), context.dp(12), context.dp(12))
@@ -132,6 +152,7 @@ internal object PanelEditDialogs {
             setPadding(context.dp(8), context.dp(10), context.dp(8), context.dp(10))
             contentDescription = context.getString(R.string.move_dialog_drag_handle)
         }
+        moveDialogTitle = titleView
         header.addView(titleView, LinearLayout.LayoutParams(0, context.dp(42), 1f))
         header.addView(actionButton(context, "×", description = R.string.close) {
             dialog.dismiss()
@@ -148,7 +169,7 @@ internal object PanelEditDialogs {
         fun addDirection(label: String, description: Int, dx: Int, dy: Int, row: Int, column: Int) {
             val button = actionButton(context, label, emphasized = true, description = description) {
                 val step = AppPrefs.panelMoveStep(context)
-                onMove(dx * step, dy * step)
+                moveDialogOnMove?.invoke(dx * step, dy * step)
             }
             directions.addView(button, GridLayout.LayoutParams(
                 GridLayout.spec(row),
@@ -201,7 +222,16 @@ internal object PanelEditDialogs {
         val window = dialog.window ?: return
         window.setLayout(context.dp(238), ViewGroup.LayoutParams.WRAP_CONTENT)
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)
+        // Let taps outside the move card reach the panel, so another item's
+        // move handle switches the target; no dim so the panel stays readable.
+        window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+        window.addFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL)
         positionMoveDialog(dialog, context, titleView)
+    }
+
+    /** Closes the move dialog if it is open, e.g. when the panel closes. */
+    fun dismissMove() {
+        moveDialog?.dismiss()
     }
 
     /**

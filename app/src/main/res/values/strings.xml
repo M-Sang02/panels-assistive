@@ -242,6 +242,13 @@
     <string name="swipe_up">Swipe up</string>
     <string name="start_on_boot">Start in background on device boot</string>
     <string name="start_on_boot_description">Restart the float ball automatically after the device starts.</string>
+    <string name="float_ball_auto_hide_fullscreen">Auto-hide in fullscreen</string>
+    <string name="float_ball_auto_hide_fullscreen_description">Hide the Float Ball while an app runs in fullscreen, for example a video. Needs the Panels Assistive Accessibility service and notification permission.</string>
+    <string name="hide_notification_title">Float Ball is hidden</string>
+    <string name="hide_notification_text">Hidden for %1$d minutes. It returns at %2$s. Tap the notification to cancel the hide.</string>
+    <string name="fullscreen_hide_notification_title">Hidden in fullscreen</string>
+    <string name="fullscreen_hide_notification_text">Tap to show the Float Ball again for this time. It hides again on the next fullscreen app.</string>
+    <string name="fullscreen_auto_hide_disable_action">Turn off fullscreen auto-hide</string>
     <string name="back_previous_section">Returned to the previous section.</string>
     <string name="back_press_again_to_exit">Press Back again to exit.</string>
     <string name="action_widget_popup">Widget Panel</string>

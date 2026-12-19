@@ -621,6 +621,17 @@ class FloatBallSettingsActivity : Activity() {
             setTextColor(GlassUi.TEXT_PRIMARY)
         })
         addView(hint(getString(R.string.snap_to_edge_description)))
+        addView(GlassUi.switch(
+            this@FloatBallSettingsActivity,
+            AppPrefs.floatBallAutoHideFullscreen(this@FloatBallSettingsActivity)
+        ) { enabled ->
+            AppPrefs.setFloatBallAutoHideFullscreen(this@FloatBallSettingsActivity, enabled)
+            updateFloatBall()
+        }.apply {
+            text = getString(R.string.float_ball_auto_hide_fullscreen)
+            setTextColor(GlassUi.TEXT_PRIMARY)
+        })
+        addView(hint(getString(R.string.float_ball_auto_hide_fullscreen_description)))
     }
 
     private fun idleModeCard(): LinearLayout = GlassUi.glassCard(this).apply {

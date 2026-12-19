@@ -240,6 +240,13 @@
     <string name="swipe_up">Kéo lên</string>
     <string name="start_on_boot">Chạy ngầm khi khởi động thiết bị</string>
     <string name="start_on_boot_description">Tự khởi động lại bóng nổi sau khi thiết bị khởi động.</string>
+    <string name="float_ball_auto_hide_fullscreen">Tự ẩn khi mở toàn màn hình</string>
+    <string name="float_ball_auto_hide_fullscreen_description">Tự ẩn bóng nổi khi ứng dụng chạy toàn màn hình, ví dụ khi xem video. Cần bật dịch vụ trợ năng Panels Assistive và cho phép thông báo.</string>
+    <string name="hide_notification_title">Bóng nổi đang tạm ẩn</string>
+    <string name="hide_notification_text">Đã tạm ẩn %1$d phút, tự hiện lúc %2$s. Nhấn vào thông báo để hủy chế độ ẩn.</string>
+    <string name="fullscreen_hide_notification_title">Đang tạm ẩn ở chế độ toàn màn hình</string>
+    <string name="fullscreen_hide_notification_text">Bấm để tạm thời mở lại lần này. Lần toàn màn hình tiếp theo sẽ ẩn lại.</string>
+    <string name="fullscreen_auto_hide_disable_action">Tắt tự ẩn toàn màn hình</string>
     <string name="back_previous_section">Đã quay về phần trước.</string>
     <string name="back_press_again_to_exit">Nhấn Back lần nữa để thoát.</string>
     <string name="action_widget_popup">Bảng tiện ích</string>

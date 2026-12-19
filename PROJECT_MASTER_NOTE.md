@@ -1,5 +1,58 @@
 # Panels Assistive v0.3.0
 
+## 2026-12-19 — Đổi mục đích di chuyển không cần đóng bảng di chuyển
+
+### Yêu cầu
+- Trong chế độ sửa bảng, khi bảng di chuyển của một widget đang mở, chạm nút di chuyển của widget khác thì chuyển ngay sang di chuyển widget đó, không cần bấm dấu × đóng rồi chạm lại.
+- Tên trên bảng di chuyển đổi theo widget mới.
+- (Phần tự ẩn toàn màn hình đã tự hiện lại khi thoát toàn màn hình và ẩn lại ở lần toàn màn hình sau — giữ nguyên.)
+
+### Thay đổi trong mã
+- `PanelEditDialogs.kt`: `showMove()` dùng lại hộp thoại đang mở — nếu đã mở thì chỉ đổi tiêu đề và hàm `onMove`; lưu `moveDialog`, `moveDialogTitle`, `moveDialogOnMove`, xoá khi hộp thoại đóng. Bỏ lớp mờ và thêm `FLAG_NOT_TOUCH_MODAL` để chạm ra ngoài hộp thoại vẫn tới nút di chuyển của widget khác. Thêm `dismissMove()`. Áp dụng cho cả bảng sửa nổi và trình sửa xem trước vì cùng gọi `showMove()`.
+- `FloatBallService.kt`: `removePopup()` gọi `PanelEditDialogs.dismissMove()` để đóng bảng di chuyển khi bảng tiện ích đóng.
+
+### Tệp thay đổi
+- `PROJECT_MASTER_NOTE.md`
+- `app/src/main/java/com/manh/panelsassistive/PanelEditDialogs.kt`
+- `app/src/main/java/com/manh/panelsassistive/FloatBallService.kt`
+
+### Kiểm chứng
+- `git diff --check` sạch; chưa biên dịch APK (không có JDK/Android SDK) — cần đưa lên GitHub để build.
+- Trên máy: mở bảng tiện ích, bật sửa bảng, chạm nút di chuyển của widget A — bảng di chuyển hiện tên A; chạm nút di chuyển của widget B — bảng đổi tên B và mũi tên di chuyển B; bấm × — bảng đóng.
+
+## 2026-12-19 — Tự ẩn khi toàn màn hình và thông báo tạm ẩn
+
+### Yêu cầu
+- Thêm công tắc “Tự ẩn khi mở toàn màn hình” trong cài đặt bóng nổi để khi xem video / dùng ứng dụng toàn màn hình không bị bóng nổi che.
+- Thông báo tạm ẩn bóng nổi: “Đã tạm ẩn [30] phút, tự hiện lúc [giờ:phút]. Nhấn vào thông báo để hủy chế độ ẩn.” Thông báo xoá được như thông báo thường.
+- Khi bật tự ẩn toàn màn hình và đang ở toàn màn hình: hiện thông báo “Đang tạm ẩn ở chế độ toàn màn hình”. Bấm thông báo để tạm thời mở lại lần này (lần toàn màn hình sau ẩn lại). Có nút “Tắt tự ẩn toàn màn hình” dưới thông báo để tắt hẳn tính năng.
+- Thông báo đặt ở nhóm “Thông báo khác” (kênh `panels_other`), không trộn vào kênh “ứng dụng hoạt động nền”.
+
+### Thay đổi trong mã
+- `AssistiveCore.kt`:
+  - `AppPrefs`: thêm khóa `float_ball_auto_hide_fullscreen`, `floatBallAutoHideFullscreen()`, `setFloatBallAutoHideFullscreen()`.
+  - `PanelsAccessibilityEnvironment`: theo dõi trạng thái toàn màn hình theo sự kiện bằng `service.windows` — cửa sổ ứng dụng đang focus phủ kín màn hình và không có cửa sổ thanh trạng thái; bỏ qua ứng dụng của chính Panels. Thêm `isFullscreen()`; `blockedPackage` hoặc trạng thái toàn màn hình đổi thì báo cho listener.
+- `FloatBallService.kt`:
+  - `onEnvironmentChanged()` gọi `syncFullscreenState()` rồi `applyEnvironment()`; thêm `syncFullscreenState()`, `fullscreenHidesBall()`, các cờ `fullscreenActive`, `fullscreenShowOnce`, `fullscreenNoticeShown` (đặt lại khi thoát toàn màn hình).
+  - Thêm thông báo `showHideNotification()` (kênh `Other`, id 42) và `showFullscreenNotification()` (kênh `Other`, id 43, có nút tắt tự ẩn); thêm `cancelHideNotification()`, `cancelFullscreenNotification()`, `cancelBallNotifications()`.
+  - Thêm hành động `ACTION_CANCEL_HIDE` (xóa thời gian tạm ẩn, hiện bóng lại), `ACTION_FULLSCREEN_SHOW_ONCE` (mở lại lần này), `ACTION_DISABLE_FULLSCREEN_HIDE` (tắt công tắc tự ẩn toàn màn hình).
+  - `hideFloatBall()` lưu mốc hết hạn, hiện thông báo tạm ẩn; hết giờ hoặc bật bóng lại thì xoá thông báo. `applyEnvironment()`, `showFloatBall()`, `showBallForOverlay()`, `bringFloatBallToFront()`, `keepFloatBallAvailable()` tôn trọng `fullscreenHidesBall()`.
+  - `ACTION_UPDATE_FLOAT_BALL` gọi thêm `syncFullscreenState()` để công tắc trong cài đặt có hiệu lực ngay; `onCreate()` chạy `onEnvironmentChanged()` một lần để nhận trạng thái toàn màn hình có sẵn; `onDestroy()` và `ACTION_STOP` xoá thông báo.
+- `FloatBallSettingsActivity.kt`: thêm công tắc “Tự ẩn khi mở toàn màn hình” trong thẻ “Hành vi” (giữa mục ghim cạnh và hết thẻ).
+- `values/strings.xml`, `values-vi/strings.xml`: thêm chuỗi cho công tắc, thông báo tạm ẩn và thông báo toàn màn hình.
+
+### Tệp thay đổi
+- `PROJECT_MASTER_NOTE.md`
+- `app/src/main/java/com/manh/panelsassistive/AssistiveCore.kt`
+- `app/src/main/java/com/manh/panelsassistive/FloatBallService.kt`
+- `app/src/main/java/com/manh/panelsassistive/FloatBallSettingsActivity.kt`
+- `app/src/main/res/values/strings.xml`
+- `app/src/main/res/values-vi/strings.xml`
+
+### Kiểm chứng
+- XML hợp lệ; `git diff --check` sạch cho các tệp vừa sửa; máy không có JDK/Android SDK nên chưa biên dịch APK — cần đưa lên GitHub để build.
+- Trên máy: bật “Tự ẩn khi mở toàn màn hình” (có bật trợ năng Panels và quyền thông báo), mở video toàn màn hình — bóng ẩn, có thông báo; bấm thông báo — bóng hiện lại lần này, thoát vào lại toàn màn hình — bóng ẩn lại; bấm nút “Tắt tự ẩn toàn màn hình” — bóng hiện lại và công tắc tắt. Dùng hành động “Tạm ẩn bóng nổi” — có thông báo kèm giờ tự hiện, bấm thông báo — bóng hiện lại ngay; vuốt xoá thông báo bình thường.
+
 ## 2026-12-18 — Hộp công cụ theo cỡ bóng và bóng nổi tạm thời khi tắt bóng nhưng dùng phím tắt
 
 ### Yêu cầu
