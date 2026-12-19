@@ -1,8 +1,10 @@
 package com.manh.panelsassistive
 
 import android.app.Activity
+import android.content.ClipData
 import android.content.ComponentName
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
@@ -57,32 +59,55 @@ class ExpansionSettingsActivity : Activity() {
     }
 
     private fun sliderCard(): LinearLayout = GlassUi.glassCard(this).apply {
-        addView(cardHeader("sliders-horizontal", "Thanh điều khiển"))
-        addView(hint("Ẩn hoặc đổi thứ tự các thanh trong bảng mở rộng. Media mặc định nằm ngoài cùng bên phải."))
-        val visible = AppPrefs.expansionSliders(this@ExpansionSettingsActivity)
-        val hidden = AppPrefs.EXPANSION_SLIDER_KEYS.filter { it !in visible }
-        (visible + hidden).forEach { key ->
-            val shown = key in visible
-            val row = LinearLayout(this@ExpansionSettingsActivity).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(10), dp(8), dp(8), dp(8))
-                background = GlassUi.glassSurface(this@ExpansionSettingsActivity, 14)
-                alpha = if (shown) 1f else 0.55f
-                addView(LucideGlyphView(this@ExpansionSettingsActivity, sliderIcon(key), GlassUi.ACCENT),
-                    LinearLayout.LayoutParams(dp(20), dp(20)))
-                addView(TextView(this@ExpansionSettingsActivity).apply {
-                    text = sliderLabel(key)
-                    textSize = 14f
-                    setTextColor(GlassUi.TEXT_PRIMARY)
-                    setPadding(dp(10), 0, 0, 0)
-                }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-                if (shown) {
-                    addView(glyphButton("chevron-up", "Đưa lên") { moveSlider(key, -1) })
-                    addView(glyphButton("chevron-down", "Đưa xuống") { moveSlider(key, 1) })
+        addView(cardHeader("sliders-vertical", "Thanh điều khiển"))
+        addView(hint("5 thanh dọc trong bảng mở rộng. Giữ nút ở dưới để đổi thứ tự, tắt công tắc để ẩn thanh."))
+        val order = sliderOrder()
+        val row = LinearLayout(this@ExpansionSettingsActivity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(6), 0, 0)
+        }
+        order.forEach { key ->
+            row.addView(
+                sliderCell(key),
+                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    marginEnd = dp(4)
                 }
-            }
-            row.addView(GlassUi.switch(this@ExpansionSettingsActivity, shown) { enabled ->
+            )
+        }
+        addView(row)
+    }
+
+    /** All five slider keys in saved order; missing keys go to the end. */
+    private fun sliderOrder(): List<String> {
+        val saved = AppPrefs.expansionSliders(this)
+        return (saved + AppPrefs.EXPANSION_SLIDER_KEYS).distinct()
+    }
+
+    /** One vertical bar cell: icon, name (up to two lines), switch, drag handle. */
+    private fun sliderCell(key: String): View {
+        val shown = key in AppPrefs.expansionSliders(this)
+        val restAlpha = if (shown) 1f else 0.55f
+        val cell = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(dp(2), dp(8), dp(2), dp(4))
+            background = GlassUi.glassSurface(this@ExpansionSettingsActivity, 14)
+            alpha = restAlpha
+            tag = key
+            addView(
+                LucideGlyphView(this@ExpansionSettingsActivity, sliderIcon(key), GlassUi.ACCENT),
+                LinearLayout.LayoutParams(dp(20), dp(20))
+            )
+            addView(TextView(this@ExpansionSettingsActivity).apply {
+                text = sliderLabel(key)
+                textSize = 10f
+                maxLines = 2
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                gravity = Gravity.CENTER
+                setTextColor(GlassUi.TEXT_PRIMARY)
+                setPadding(0, dp(4), 0, dp(2))
+            })
+            addView(GlassUi.switch(this@ExpansionSettingsActivity, shown) { enabled ->
                 val keys = AppPrefs.expansionSliders(this@ExpansionSettingsActivity).toMutableList()
                 if (enabled) {
                     if (key !in keys) keys.add(key)
@@ -93,18 +118,95 @@ class ExpansionSettingsActivity : Activity() {
                 }
                 AppPrefs.setExpansionSliders(this@ExpansionSettingsActivity, keys)
                 render()
-            }.apply { setPadding(0, 0, dp(4), 0) })
-            row.layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = dp(6) }
-            addView(row)
+            })
+            addView(
+                LucideGlyphView(this@ExpansionSettingsActivity, "grip", GlassUi.TEXT_MUTED).apply {
+                    isClickable = true
+                    isFocusable = true
+                    tag = key
+                    contentDescription = "Giữ để di chuyển"
+                    setOnLongClickListener { startOrderDrag(this) }
+                },
+                LinearLayout.LayoutParams(dp(20), dp(18))
+            )
+        }
+        cell.setOnDragListener { target, event ->
+            when (event.action) {
+                android.view.DragEvent.ACTION_DRAG_ENTERED -> {
+                    target.alpha = 0.7f
+                    true
+                }
+                android.view.DragEvent.ACTION_DRAG_EXITED -> {
+                    target.alpha = restAlpha
+                    true
+                }
+                android.view.DragEvent.ACTION_DROP -> {
+                    val from = (event.localState as? View)?.tag as? String
+                    val to = (target as? View)?.tag as? String
+                    if (from != null && to != null && from != to) reorderSliders(from, to)
+                    true
+                }
+                android.view.DragEvent.ACTION_DRAG_ENDED -> {
+                    target.alpha = restAlpha
+                    true
+                }
+                else -> true
+            }
+        }
+        return cell
+    }
+
+    /** Starts a drag that carries the view tag (slider key or shortcut index). */
+    private fun startOrderDrag(view: View): Boolean {
+        val clip = ClipData.newPlainText("order", view.tag?.toString().orEmpty())
+        val shadow = View.DragShadowBuilder(view)
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            view.startDragAndDrop(clip, shadow, view, 0)
+        } else {
+            view.startDrag(clip, shadow, view, 0)
         }
     }
 
+    private fun reorderSliders(from: String, to: String) {
+        val list = sliderOrder().toMutableList()
+        val fromIndex = list.indexOf(from)
+        val toIndex = list.indexOf(to)
+        if (fromIndex < 0 || toIndex < 0 || fromIndex == toIndex) return
+        val moved = list.removeAt(fromIndex)
+        list.add(toIndex, moved)
+        AppPrefs.setExpansionSliders(this, list)
+        render()
+    }
+
     private fun ringerCard(): LinearLayout = GlassUi.glassCard(this).apply {
-        addView(cardHeader("bell", "Nút chế độ chuông"))
+        addView(cardHeader("bell", "Cài đặt chuông"))
         addView(hint("Bật/tắt từng nút chuông, rung, im lặng và đổi thứ tự của chúng dưới các thanh âm lượng. Tắt hết sẽ ẩn cả thanh."))
+        addView(LinearLayout(this@ExpansionSettingsActivity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(10), dp(8), dp(8), dp(8))
+            background = GlassUi.glassSurface(this@ExpansionSettingsActivity, 14)
+            isClickable = true
+            isFocusable = true
+            addView(
+                LucideGlyphView(this@ExpansionSettingsActivity, "sliders-vertical", GlassUi.ACCENT),
+                LinearLayout.LayoutParams(dp(20), dp(20))
+            )
+            addView(TextView(this@ExpansionSettingsActivity).apply {
+                text = "Cài đặt lẻ cố định âm lượng và chuông"
+                textSize = 14f
+                setTextColor(GlassUi.TEXT_PRIMARY)
+                setPadding(dp(10), 0, dp(8), 0)
+            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            addView(LucideGlyphView(this@ExpansionSettingsActivity, "chevron-right", GlassUi.TEXT_MUTED),
+                LinearLayout.LayoutParams(dp(18), dp(18)))
+            setOnClickListener {
+                startActivity(RingerPresetActivity.intent(this@ExpansionSettingsActivity, null))
+            }
+        }, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(6) })
         AppPrefs.expansionRingerModes(this@ExpansionSettingsActivity).forEachIndexed { index, choice ->
             val row = LinearLayout(this@ExpansionSettingsActivity).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -135,12 +237,12 @@ class ExpansionSettingsActivity : Activity() {
     }
 
     private fun shortcutCard(): LinearLayout = GlassUi.glassCard(this).apply {
-        addView(cardHeader("corner-up-right", "Lối tắt"))
-        addView(hint("Thêm, đổi, xoá hoặc đổi thứ tự lối tắt tại đây. Nhấn giữ lối tắt ứng dụng trong bảng để mở cửa sổ nổi; bảng tự thu gọn khi không có lối tắt."))
+        addView(cardHeader("grid-2x2", "Lối tắt bảng"))
+        addView(hint("Lưới 8 ô (4 trên, 4 dưới). Nhấn ô trống để thêm. Nút x ở góc trên bên phải để xoá. Giữ nút ở góc dưới bên trái để đổi chỗ."))
         addView(LinearLayout(this@ExpansionSettingsActivity).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(10), dp(8), dp(4), dp(8))
+            setPadding(dp(10), dp(8), dp(8), dp(8))
             background = GlassUi.glassSurface(this@ExpansionSettingsActivity, 14)
             addView(
                 LucideGlyphView(this@ExpansionSettingsActivity, "log-out", GlassUi.ACCENT),
@@ -172,49 +274,136 @@ class ExpansionSettingsActivity : Activity() {
             LinearLayout.LayoutParams.WRAP_CONTENT
         ).apply { topMargin = dp(6) })
         val shortcuts = AppPrefs.expansionShortcuts(this@ExpansionSettingsActivity)
-        val grid = LinearLayout(this@ExpansionSettingsActivity).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(0, dp(6), 0, 0)
-        }
-        shortcuts.forEachIndexed { index, shortcut ->
-            val row = LinearLayout(this@ExpansionSettingsActivity).apply {
+        for (gridRow in 0 until 2) {
+            addView(LinearLayout(this@ExpansionSettingsActivity).apply {
                 orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(10), dp(6), dp(6), dp(6))
-                background = GlassUi.glassSurface(this@ExpansionSettingsActivity, 14)
-                contentDescription = shortcut?.label ?: "Ô lối tắt trống ${index + 1}"
-                isClickable = true
-                isFocusable = true
-                setOnClickListener { launchPicker(index) }
-                if (shortcut != null) {
-                    addView(shortcutIcon(shortcut), LinearLayout.LayoutParams(dp(26), dp(26)))
-                } else {
-                    addView(LucideGlyphView(this@ExpansionSettingsActivity, "plus", GlassUi.TEXT_MUTED),
-                        LinearLayout.LayoutParams(dp(20), dp(20)).apply { marginStart = dp(3) })
+                setPadding(0, dp(6), 0, 0)
+                for (column in 0 until 4) {
+                    val index = gridRow * 4 + column
+                    addView(
+                        shortcutCell(index, shortcuts.getOrNull(index)),
+                        LinearLayout.LayoutParams(0, dp(96), 1f).apply {
+                            marginEnd = dp(4)
+                        }
+                    )
                 }
+            })
+        }
+    }
+
+    /** One shortcut cell: icon on top, name (up to three lines), X top-right, grip bottom-left. */
+    private fun shortcutCell(index: Int, shortcut: ExpansionShortcut?): View {
+        val cell = FrameLayout(this).apply {
+            tag = index
+            background = GlassUi.glassSurface(this@ExpansionSettingsActivity, 14)
+            isClickable = true
+            isFocusable = true
+            contentDescription = shortcut?.label ?: "Ô lối tắt trống ${index + 1}"
+            setOnClickListener { launchPicker(index) }
+        }
+        val body = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(dp(4), dp(22), dp(4), dp(18))
+            if (shortcut != null) {
+                addView(
+                    shortcutIcon(shortcut),
+                    LinearLayout.LayoutParams(dp(24), dp(24))
+                )
                 addView(TextView(this@ExpansionSettingsActivity).apply {
-                    text = shortcut?.label ?: "Thêm lối tắt"
-                    textSize = 13f
-                    setTextColor(if (shortcut != null) GlassUi.TEXT_PRIMARY else GlassUi.TEXT_MUTED)
-                    maxLines = 1
+                    text = shortcut.label
+                    textSize = 10f
+                    maxLines = 3
                     ellipsize = android.text.TextUtils.TruncateAt.END
-                    setPadding(dp(10), 0, 0, 0)
-                }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-                if (shortcut != null) {
-                    addView(glyphButton("chevron-up", "Đưa lên") { moveShortcut(index, -1) })
-                    addView(glyphButton("chevron-down", "Đưa xuống") { moveShortcut(index, 1) })
-                    addView(glyphButton("trash-2", "Xoá lối tắt") {
+                    gravity = Gravity.CENTER
+                    setTextColor(GlassUi.TEXT_PRIMARY)
+                    setPadding(0, dp(3), 0, 0)
+                })
+            } else {
+                addView(
+                    LucideGlyphView(this@ExpansionSettingsActivity, "plus", GlassUi.TEXT_MUTED),
+                    LinearLayout.LayoutParams(dp(20), dp(20))
+                )
+                addView(TextView(this@ExpansionSettingsActivity).apply {
+                    text = "Thêm lối tắt"
+                    textSize = 10f
+                    gravity = Gravity.CENTER
+                    setTextColor(GlassUi.TEXT_MUTED)
+                    setPadding(0, dp(3), 0, 0)
+                })
+            }
+        }
+        cell.addView(
+            body,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+        )
+        if (shortcut != null) {
+            cell.addView(
+                LucideGlyphView(this, "x", GlassUi.TEXT_MUTED).apply {
+                    isClickable = true
+                    isFocusable = true
+                    setOnClickListener {
                         AppPrefs.setExpansionShortcut(this@ExpansionSettingsActivity, index, null)
                         render()
-                    })
+                    }
+                },
+                FrameLayout.LayoutParams(dp(18), dp(18), Gravity.TOP or Gravity.END).apply {
+                    rightMargin = dp(2)
+                    topMargin = dp(2)
                 }
-            }
-            row.layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(46)
-            ).apply { topMargin = dp(4) }
-            grid.addView(row)
+            )
+            cell.addView(
+                LucideGlyphView(this, "grip", GlassUi.TEXT_MUTED).apply {
+                    isClickable = true
+                    isFocusable = true
+                    tag = index
+                    setOnLongClickListener { startOrderDrag(this) }
+                },
+                FrameLayout.LayoutParams(dp(18), dp(18), Gravity.BOTTOM or Gravity.START).apply {
+                    leftMargin = dp(3)
+                    bottomMargin = dp(2)
+                }
+            )
         }
-        addView(grid)
+        cell.setOnDragListener { target, event ->
+            when (event.action) {
+                android.view.DragEvent.ACTION_DRAG_ENTERED -> {
+                    target.alpha = 0.7f
+                    true
+                }
+                android.view.DragEvent.ACTION_DRAG_EXITED -> {
+                    target.alpha = 1f
+                    true
+                }
+                android.view.DragEvent.ACTION_DROP -> {
+                    val from = (event.localState as? View)?.tag as? Int
+                    val to = (target as? View)?.tag as? Int
+                    if (from != null && to != null && from != to) swapShortcuts(from, to)
+                    true
+                }
+                android.view.DragEvent.ACTION_DRAG_ENDED -> {
+                    target.alpha = 1f
+                    true
+                }
+                else -> true
+            }
+        }
+        return cell
+    }
+
+    /** Swaps two cells; an empty target takes the moved shortcut. */
+    private fun swapShortcuts(from: Int, to: Int) {
+        val items = AppPrefs.expansionShortcuts(this).toMutableList()
+        if (from !in items.indices || to !in items.indices) return
+        val moved = items[from]
+        items[from] = items[to]
+        items[to] = moved
+        AppPrefs.setExpansionShortcut(this, from, items[from])
+        AppPrefs.setExpansionShortcut(this, to, items[to])
+        render()
     }
 
     /** Two quick buttons flanking the ringer pill; sits right below the ringer settings. */

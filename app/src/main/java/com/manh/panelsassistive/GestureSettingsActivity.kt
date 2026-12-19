@@ -29,6 +29,8 @@ import android.widget.Toast
 class GestureSettingsActivity : Activity() {
     /** Set when the user leaves for accessibility settings; applied on return. */
     private var pendingAccessibilityCommit: (() -> Unit)? = null
+    /** Receives the encoded "Cài đặt chuông" action after the setup screen returns. */
+    private var pendingRingerPresetCommit: ((String) -> Unit)? = null
     /** Shortcut creator state: chosen action, icon source and mask switch. */
     private var pendingShortcutAction: String? = null
     private var pendingShortcutBase: Bitmap? = null
@@ -793,7 +795,9 @@ class GestureSettingsActivity : Activity() {
             "Tính năng chạy khi chạm lối tắt"
         ) { picked ->
             val choice = actions.firstOrNull { it.id == picked.id } ?: return@show
-            if (choice.id == ActionDispatcher.ROTATION_360) {
+            if (choice.id == ActionDispatcher.RINGER_PRESET) {
+                pickRingerPreset(null) { openShortcutCreator(it) }
+            } else if (choice.id == ActionDispatcher.ROTATION_360) {
                 // The rotation entry is a group: finish choosing the direction
                 // before the shortcut is pinned.
                 ActionDispatcher.pickRotationMode(this, null) { mode ->
@@ -1005,6 +1009,13 @@ class GestureSettingsActivity : Activity() {
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQUEST_RINGER_PRESET) {
+            val commit = pendingRingerPresetCommit
+            pendingRingerPresetCommit = null
+            val encoded = data?.getStringExtra(RingerPresetActivity.EXTRA_PRESET)
+            if (resultCode == RESULT_OK && commit != null && !encoded.isNullOrBlank()) commit(encoded)
+            return
+        }
         if (requestCode != REQUEST_SHORTCUT_ICON || resultCode != RESULT_OK) return
         val uri = data?.data ?: return
         val bitmap = decodeShortcutImage(uri)
@@ -1345,6 +1356,7 @@ class GestureSettingsActivity : Activity() {
             ?: ActionDispatcher.advancedLabel(this, selectedAction)
             ?: ActionDispatcher.hideBallLabel(this, selectedAction)
             ?: ActionDispatcher.rotationLabel(this, selectedAction)
+            ?: ActionDispatcher.ringerPresetLabel(this, selectedAction)
             ?: selected.label
         val selectedLabel = TextView(this).apply {
             text = selectedName
@@ -1385,9 +1397,9 @@ class GestureSettingsActivity : Activity() {
 
     private fun selectedActionIconView(action: String): View {
         val selectedApp = ActionDispatcher.selectedAppAction(action)
-            ?: return ActionGlyphView(this, action, GlassUi.ACCENT)
+            ?: return ActionGlyphView(this, ActionDispatcher.selectedActionType(action), GlassUi.ACCENT)
         val component = ComponentName.unflattenFromString(selectedApp.componentName)
-            ?: return ActionGlyphView(this, action, GlassUi.ACCENT)
+            ?: return ActionGlyphView(this, ActionDispatcher.selectedActionType(action), GlassUi.ACCENT)
         val appIcon = runCatching { packageManager.getActivityIcon(component) }.getOrNull()
             ?: return ActionGlyphView(this, action, GlassUi.ACCENT)
         val resolvedIcon = IconPacks.resolve(
@@ -1528,6 +1540,8 @@ class GestureSettingsActivity : Activity() {
                 ActionDispatcher.pickAdvancedShortcut(this, currentId) { chosen ->
                     commit(chosen)
                 }
+            } else if (choice.id == ActionDispatcher.RINGER_PRESET) {
+                pickRingerPreset(selectedAction) { commit(it) }
             } else if (choice.id == ActionDispatcher.ROTATION_360) {
                 ActionDispatcher.pickRotationMode(
                     this,
@@ -1543,6 +1557,46 @@ class GestureSettingsActivity : Activity() {
                 }
             } else {
                 commit(choice)
+            }
+        }
+    }
+
+    /** Shared "Cài đặt chuông" chooser: three modes plus the fixed volume setup. */
+    private fun pickRingerPreset(current: String?, onChosen: (ActionChoice) -> Unit) {
+        val options = listOf(
+            ActionChoice("normal", getString(R.string.ringer_mode_normal)),
+            ActionChoice("vibrate", getString(R.string.ringer_mode_vibrate)),
+            ActionChoice("silent", getString(R.string.ringer_mode_silent)),
+            ActionChoice("custom", getString(R.string.ringer_preset_custom))
+        )
+        GlassDialogs.show(
+            this,
+            getString(R.string.action_ringer_preset),
+            options.map { GlassDialogs.Item(id = it.id, label = it.label, actionId = null) },
+            getString(R.string.ringer_preset_choose)
+        ) { picked ->
+            val option = options.firstOrNull { it.id == picked.id } ?: return@show
+            if (option.id == "custom") {
+                pendingRingerPresetCommit = { encoded ->
+                    onChosen(
+                        ActionChoice(
+                            encoded,
+                            ActionDispatcher.ringerPresetLabel(this, encoded) ?: option.label
+                        )
+                    )
+                }
+                startActivityForResult(
+                    RingerPresetActivity.intent(this, current),
+                    REQUEST_RINGER_PRESET
+                )
+            } else {
+                val encoded = ActionDispatcher.ringerPresetId(option.id)
+                onChosen(
+                    ActionChoice(
+                        encoded,
+                        ActionDispatcher.ringerPresetLabel(this, encoded) ?: option.label
+                    )
+                )
             }
         }
     }
@@ -1627,6 +1681,7 @@ class GestureSettingsActivity : Activity() {
         private const val REQUEST_ASSISTANT_ROLE = 201
         private const val REQUEST_RECORDING_PERMISSION = 202
         private const val REQUEST_SHORTCUT_ICON = 203
+        private const val REQUEST_RINGER_PRESET = 204
         private const val SHORTCUT_ICON_DEFAULT = "default"
         private const val SHORTCUT_ICON_PACK = "pack"
         private const val SHORTCUT_ICON_IMAGE = "image"

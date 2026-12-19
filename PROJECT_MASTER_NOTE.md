@@ -1115,3 +1115,44 @@
 ### Kiểm chứng
 - XML parse hợp lệ; số ngoặc `{`/`}` cân bằng ở các tệp đã sửa; máy không có JDK/SDK nên chưa biên dịch — chạy GitHub Actions.
 - Trên máy: kiểm tra lưới 12 ô, kéo đổi ô, xóa, thêm; menu hiện đúng vị trí ô; hộp thoại khi chưa gán; mặc định cử chỉ mới sau khi cài mới (bản cũ giữ giá trị đã lưu).
+
+## v36 — “Cài đặt chuông” gộp 3 chế độ + preset âm lượng cố định
+
+### Yêu cầu (đã làm)
+- Gộp 3 dòng chế độ chuông lẻ (bình thường / chỉ rung / im lặng) vào một mục tên “Cài đặt chuông”.
+- Trong bộ chọn hành động, “Cài đặt chuông” có 4 dòng: 3 chế độ chuông trước, dòng 4 là “Cài đặt lẻ cố định âm lượng và chuông”.
+- Dòng 4 mở bảng có 4 thanh trượt (Media, Gọi, Báo thức, Thông báo) và 3 nút chế độ chuông; nút ✓ “Lưu và áp dụng” thay cho nút mũi tên.
+- Nhấn ✓ lưu giá trị vào chính hành động đang gán, áp dụng ngay và hiện thông báo nhỏ “Đã áp dụng chuông tùy chỉnh”.
+- Lần gán lối tắt mới sẽ mở bảng mới và lưu riêng cho hành động đó; ghim ra màn hình chính thì chạm lối tắt là áp dụng preset đã lưu.
+
+### Thay đổi trong mã
+- `AssistiveCore.kt`: thêm `RingerPreset` và `RINGER_PRESET` (nhóm hành động). Mã hành động dạng `ringer_preset:<mode>:<media>:<call>:<alarm>:<notify>` (phần trăm 0–100, -1 = giữ nguyên). Thêm `ringerPresetId(...)`, `ringerPreset(action)`, `ringerPresetLabel(...)`, `applyRingerPreset(...)` (đặt 4 mức âm lượng bằng `setStreamVolume`, đặt chế độ chuông bằng `runCatching`, hiện toast); `dispatch` xử lý preset trước `when`; thêm dòng vào `orderedActions` và vào `SELECTABLE_ACTION_IDS` để ghim được lối tắt.
+- `RingerPresetActivity.kt` (mới): 4 thanh trượt âm lượng (khởi tạo theo mức hiện tại của máy), 3 nút chế độ chuông, nút ✓ “Lưu và áp dụng”; trả mã hành động qua `EXTRA_PRESET`.
+- `GestureSettingsActivity.kt`: thêm `pickRingerPreset(...)` dùng chung cho bộ chọn hành động và màn hình tạo lối tắt; xử lý kết quả `REQUEST_RINGER_PRESET` qua `pendingRingerPresetCommit`; nhãn/icon của hành động preset hiển thị đúng; thêm preset vào danh sách tính năng ghim.
+- `ExpansionSettingsActivity.kt`: đổi tên thẻ thành “Cài đặt chuông” và thêm dòng “Cài đặt lẻ cố định âm lượng và chuông” mở `RingerPresetActivity`.
+- `ActionGlyphView.kt`: icon `bell` cho `RINGER_PRESET`.
+- `AndroidManifest.xml`: khai báo `.RingerPresetActivity`.
+- Chuỗi mới ở `values/strings.xml` và `values-vi/strings.xml`.
+
+### Kiểm chứng
+- XML (2 tệp chuỗi + manifest) parse hợp lệ; ngoặc cân bằng ở các tệp Kotlin đã sửa; chưa biên dịch vì máy không có JDK/SDK.
+- Trên máy: gán “Cài đặt chuông” cho một cử chỉ, chọn chế độ lẻ và kiểm tra áp dụng; chọn dòng 4, kéo thanh, chọn chế độ, nhấn ✓ và xem toast; ghim lối tắt ra màn hình chính rồi chạm thử.
+
+## v37 — Sửa vòng ngoài/vòng trong và làm mờ nút; dựng lại cài đặt bảng mở rộng
+
+### Yêu cầu (đã làm)
+- Menu vòng cung bị ngược so với cài đặt: ô ngoài phải là 7 ô ở vòng lớn, ô trong là 5 ô ở vòng nhỏ như lưới cài đặt.
+- Làm mờ khu vực nút chỉ đúng khi nút tròn; khi đổi sang nút vuông/bo góc nhẹ lại phải tắt mờ. Cần mờ theo đúng hình nút.
+- Cài đặt bảng mở rộng: 5 thanh dọc một hàng, mỗi ô có icon, tên (2 dòng), công tắc, nút giữ để kéo; lối tắt 8 ô (4 trên, 4 dưới) với x góc trên phải, nút kéo góc dưới trái.
+
+### Thay đổi trong mã
+- `FloatBallService.kt`: `computeRadialLayout` đổi chỉ số vòng — ô 0–6 (vòng ngoài) dùng bán kính ngoài, ô 7–11 (vòng trong) dùng bán kính trong. Độ mờ từng nút (`radialButtonBackdrop`) dùng cùng góc bo với nút vẽ ra: `radialMenuItemSize/2 × radialMenuCornerPercent%` (tính bằng dp) thay cho `popupPanelCorner`, nên mờ đúng từ vuông đến tròn.
+- `ExpansionSettingsActivity.kt`: `sliderCard` thành một hàng 5 ô dọc (`sliderCell`: icon, tên 2 dòng, công tắc ẩn/hiện, nút giữ kéo đổi thứ tự — `sliderOrder`/`reorderSliders`); `shortcutCard` thành lưới 4×2 (`shortcutCell`: icon, tên 3 dòng, x góc trên phải, nút giữ góc dưới trái, kéo đổi chỗ — `swapShortcuts`); thêm `startOrderDrag`, import `ClipData`, `Build`.
+
+### Chưa làm
+- Chế độ sửa ngay trong menu vòng cung (x/kéo/+ và nhấn ngoài không đóng).
+- Ô “Nút chế độ chuông” trong cài đặt chưa đổi sang kiểu ô thanh dọc như các thanh âm lượng.
+
+### Kiểm chứng
+- XML parse hợp lệ; ngoặc cân bằng; chưa biên dịch.
+- Trên máy: mở menu vòng cung — vòng ngoài phải có 7 nút ở xa bóng, vòng trong 5 nút; bật mờ và đổi độ bo góc để xem vùng mờ đổi hình theo nút; mở Cài đặt → Bảng mở rộng để kéo đổi thứ tự thanh và lối tắt.

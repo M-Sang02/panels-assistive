@@ -2210,7 +2210,10 @@ class FloatBallService : Service() {
                 ) {
                     buttonsShown = true
                     val radius = requestedPopupBlurRadius(OverlaySurface.RADIAL)
-                    val corner = AppPrefs.popupPanelCorner(this)
+                    // Same corner as the drawn button (in dp), so the blurred shape
+                    // matches every button shape from square to full circle.
+                    val corner = (AppPrefs.radialMenuItemSize(this) / 2f *
+                        (AppPrefs.radialMenuCornerPercent(this) / 100f)).toInt()
                     pendingRadialButtons.forEachIndexed { index, (button, left, top) ->
                         val backdrop = frame?.let {
                             radialButtonBackdrop(it, left, top, itemSize, radius, corner)
@@ -2346,10 +2349,11 @@ class FloatBallService : Service() {
         slots.forEachIndexed { index, item ->
             if (item == null) return@forEachIndexed
             if (index < AppPrefs.RADIAL_MENU_OUTER_SLOTS) {
-                placeItem(item, index, 0)
+                // Outer slots keep the larger radius, exactly like the left column in settings.
+                placeItem(item, index, 1)
             } else {
                 // The inner ring uses the five middle rows to line up with the outer one.
-                placeItem(item, index - AppPrefs.RADIAL_MENU_OUTER_SLOTS + 1, 1)
+                placeItem(item, index - AppPrefs.RADIAL_MENU_OUTER_SLOTS + 1, 0)
             }
         }
 

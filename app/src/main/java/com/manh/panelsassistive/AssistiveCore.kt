@@ -3900,6 +3900,15 @@ data class ActionChoice(
     val requiresAccessibility: Boolean = false
 )
 
+/** Volume percentages (0-100, -1 = keep) plus the ringer mode for a saved preset. */
+data class RingerPreset(
+    val mode: String,
+    val media: Int = -1,
+    val call: Int = -1,
+    val alarm: Int = -1,
+    val notification: Int = -1
+)
+
 data class SelectedAppAction(
     val componentName: String,
     val label: String,
@@ -3912,6 +3921,8 @@ object ActionDispatcher {
     const val RADIAL_MENU = "radial_menu"
     const val BRIGHTNESS_SLIDER = "brightness_slider"
     const val MEDIA_VOLUME = "media_volume"
+    /** Group entry; the encoded preset is "ringer_preset:<mode>:<media>:<call>:<alarm>:<notify>". */
+    const val RINGER_PRESET = "ringer_preset"
     const val FLASHLIGHT = "flashlight"
     const val TOGGLE_FLOAT_BALL = "toggle_float_ball"
     /** Group entry; the chosen duration is stored after the colon ("hide_float_ball:15"). */
@@ -3962,7 +3973,8 @@ object ActionDispatcher {
     )
 
     private val SELECTABLE_ACTION_IDS = QUICK_ACTION_IDS + setOf(
-        EXPANSION_PANEL, MEDIA_VOLUME, BRIGHTNESS_SLIDER, TOGGLE_FLOAT_BALL, OPEN_APP
+        EXPANSION_PANEL, MEDIA_VOLUME, BRIGHTNESS_SLIDER, TOGGLE_FLOAT_BALL, OPEN_APP,
+        RINGER_PRESET
     )
 
     /** Single source of truth for the order shown by every action picker. */
@@ -3977,6 +3989,7 @@ object ActionDispatcher {
         add(ActionChoice(EXPANSION_PANEL, context.getString(R.string.action_expansion_panel)))
         add(ActionChoice(RADIAL_MENU, context.getString(R.string.action_radial_menu)))
         add(ActionChoice(MEDIA_VOLUME, context.getString(R.string.action_media_volume)))
+        add(ActionChoice(RINGER_PRESET, context.getString(R.string.action_ringer_preset)))
         add(ActionChoice(BRIGHTNESS_SLIDER, context.getString(R.string.action_brightness_slider)))
         add(ActionChoice(BACKGROUND_RECORDING, context.getString(R.string.action_background_recording)))
         add(ActionChoice(FLASHLIGHT, context.getString(R.string.action_flashlight)))
@@ -4061,6 +4074,61 @@ object ActionDispatcher {
 
     fun navLabel(context: Context, id: String): String? =
         navChoices(context).firstOrNull { it.id == id }?.label
+
+    /** Mode only keeps the volumes: the four percentages stay at -1. */
+    fun ringerPresetId(preset: RingerPreset): String =
+        "$RINGER_PRESET:${preset.mode}:${preset.media}:${preset.call}:${preset.alarm}:${preset.notification}"
+
+    fun ringerPresetId(mode: String): String = ringerPresetId(RingerPreset(mode))
+
+    fun ringerPreset(action: String): RingerPreset? {
+        if (!action.startsWith("$RINGER_PRESET:")) return null
+        val parts = action.split(':')
+        if (parts.size < 6) return null
+        val mode = parts[1].takeIf { it in AppPrefs.RINGER_MODE_KEYS } ?: return null
+        fun percent(index: Int): Int = parts[index].toIntOrNull()?.coerceIn(-1, 100) ?: -1
+        return RingerPreset(mode, percent(2), percent(3), percent(4), percent(5))
+    }
+
+    fun ringerPresetLabel(context: Context, action: String): String? {
+        val preset = ringerPreset(action) ?: return null
+        val modeLabel = when (preset.mode) {
+            "vibrate" -> context.getString(R.string.ringer_mode_vibrate)
+            "silent" -> context.getString(R.string.ringer_mode_silent)
+            else -> context.getString(R.string.ringer_mode_normal)
+        }
+        val hasVolumes = preset.media >= 0 || preset.call >= 0 ||
+            preset.alarm >= 0 || preset.notification >= 0
+        return if (hasVolumes) {
+            context.getString(R.string.ringer_preset_label, modeLabel)
+        } else {
+            modeLabel
+        }
+    }
+
+    /** Applies the saved volumes and ringer mode; shows the small confirmation toast. */
+    fun applyRingerPreset(context: Context, preset: RingerPreset): Boolean {
+        val audio = context.getSystemService(AudioManager::class.java) ?: return false
+        fun setStream(stream: Int, percent: Int) {
+            if (percent < 0) return
+            val max = runCatching { audio.getStreamMaxVolume(stream) }.getOrDefault(0)
+            if (max <= 0) return
+            val index = ((max * percent + 50) / 100).coerceIn(0, max)
+            runCatching { audio.setStreamVolume(stream, index, AudioManager.FLAG_SHOW_UI) }
+        }
+        setStream(AudioManager.STREAM_MUSIC, preset.media)
+        setStream(AudioManager.STREAM_VOICE_CALL, preset.call)
+        setStream(AudioManager.STREAM_ALARM, preset.alarm)
+        setStream(AudioManager.STREAM_NOTIFICATION, preset.notification)
+        val mode = when (preset.mode) {
+            "vibrate" -> AudioManager.RINGER_MODE_VIBRATE
+            "silent" -> AudioManager.RINGER_MODE_SILENT
+            else -> AudioManager.RINGER_MODE_NORMAL
+        }
+        runCatching { audio.ringerMode = mode }
+        Toast.makeText(context, R.string.ringer_preset_applied, Toast.LENGTH_SHORT).show()
+        return true
+    }
 
     fun hideBallId(minutes: Int) = "$HIDE_FLOAT_BALL:$minutes"
 
@@ -4462,6 +4530,10 @@ object ActionDispatcher {
         }
         rotationMode(action)?.let { mode ->
             RotationController.toggle(context, mode)
+            return
+        }
+        ringerPreset(action)?.let { preset ->
+            applyRingerPreset(context, preset)
             return
         }
         when (action) {

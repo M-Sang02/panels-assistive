@@ -20,6 +20,7 @@ class ActionGlyphView(
             ActionDispatcher.RADIAL_MENU -> "orbit"
             ActionDispatcher.BRIGHTNESS_SLIDER -> "sun"
             ActionDispatcher.MEDIA_VOLUME -> "volume-2"
+            ActionDispatcher.RINGER_PRESET -> "bell"
             ActionDispatcher.AUTO_ROTATION -> "smartphone"
             ActionDispatcher.KEEP_SCREEN_ON -> "coffee"
             ActionDispatcher.ROTATION_360 -> when (ActionDispatcher.rotationMode(action)) {
