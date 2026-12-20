@@ -1,5 +1,36 @@
 # Panels Assistive v0.3.0
 
+## 2026-12-20 (4) — Gộp thanh bên vào một file + thêm màu
+
+- Gộp `EdgeSidebarPrefs.kt` + `EdgeSidebar.kt` + `EdgeSidebarSettingsActivity.kt` thành một file `EdgeSidebar.kt` (prefs, config, component, host, màn hình cài đặt). Xoá hai file cũ; tên activity giữ nguyên nên manifest không đổi.
+- Thêm khoá màu dải: `edge_sidebar_color` (mặc định `#18293D`) và `edge_sidebar_color_opacity` (mặc định 80%). Dùng `PanelColorPicker` như các mục khác.
+- Cài đặt gọn còn: bật/tắt, hành động khi kéo, mép, chiều dài, độ dày, màu, tự làm mờ (bật, số giây, độ mờ).
+
+## 2026-12-20 (3) — Sửa hộp "Cài đặt chuông"
+
+- `GlassDialogs.sheet()` / `sheetOverlay()` có tham số `glyph`: hộp hiện icon của tính năng thay cho ảnh bóng nổi. Hộp "Cài đặt chuông" và "Bố cục âm lượng tùy chỉnh" dùng glyph `bell`.
+- `RingerPresetDialog`: bỏ nút ✕ ở cả hai hộp; hộp bố cục âm lượng chỉ còn nút ✓. Ba nút chế độ chuông giữ nguyên kiểu chip nhưng được căn giữa dòng.
+
+## 2026-12-20 (2) — Thanh bên thành nút gán hành động, bỏ bảng
+
+### Yêu cầu
+- Bỏ toàn bộ bảng thanh bên; chỉ giữ nút. Gộp cài đặt vào một chỗ, bớt mục trùng.
+- Thanh bên vẫn có công tắc bật/tắt, nhưng không tạo bảng: nó gán một hành động, dùng chung danh sách hành động với mục "Thao tác và cử chỉ".
+- Kéo nút để chạy hành động đã gán. Nếu hành động mở giao diện của bóng nổi (bảng tiện ích, menu vòng, bảng mở rộng, thanh độ sáng) thì nút tạm ẩn đến khi giao diện đó đóng.
+- Thanh bên chạy độc lập với bóng nổi: vẫn hiện khi bóng nổi tắt.
+- Nút nằm sát mép, cách mép tối đa 1dp để tránh kéo trượt.
+
+### Thay đổi trong mã
+- `EdgeSidebarPrefs.kt`: viết lại gọn — chỉ còn bật/tắt, mép, chiều dài, độ dày, hành động đã gán và chế độ nghỉ. Bỏ toàn bộ khoá bảng, mờ, tỉ lệ, trang, màu dải. Hằng `STRIP_GAP_DP = 1`.
+- `EdgeSidebar.kt`: viết lại thành một cửa sổ overlay duy nhất (dải chạm). Kéo ngang vào ≥ 24dp thì gọi `ActionDispatcher.dispatch` với hành động đã gán; vuốt dọc trả lại màn hình. Bỏ `EdgeSidebarState`, `EdgeSidebarItem`, bảng, thanh công cụ sửa.
+  - `EdgeSidebarHost.sync()` tự khởi động `FloatBallService` bằng `ACTION_SYNC_OVERLAYS` khi chỉ thanh bên bật, nên không phụ thuộc bóng nổi.
+  - `EdgeSidebarHost.setCovered()` ẩn/hiện nút.
+- `FloatBallService.kt`: thêm `ACTION_SYNC_OVERLAYS` (bật/dừng service chỉ vì thanh bên); `refreshFloatBallCloseState()` gọi `EdgeSidebarHost.setCovered(this, overlaySurface != NONE)`; `keepFloatBallAvailable()` chỉ `stopSelf()` khi cả bóng nổi và thanh bên đều tắt.
+- `EdgeSidebarSettingsActivity.kt`: một màn hình gọn — bật/tắt, hành động khi kéo (cùng bộ chọn hành động của cử chỉ, có bước phụ cho ẩn bóng nổi, điều hướng, lối tắt nâng cao, chuông, xoay 360, mở app/lối tắt), mép trái/phải, chiều dài, độ dày, chế độ nghỉ. Bỏ ba dòng/hộp cài đặt bảng cũ.
+- `WidgetPickerActivity.kt`: thêm đích `ACTION_PICKER_EDGE_SIDEBAR`, lưu qua `EdgeSidebarPrefs.setAction`.
+- `SettingsScreen.kt`: mô tả dòng "Thanh bên" đổi thành "Kéo dải ở mép để chạy hành động đã gán".
+- `BootReceiver.kt`: khởi động lại service cho thanh bên sau khi khởi động máy khi bóng nổi tắt.
+
 ## 2026-12-20 — Thanh bên (Edge Sidebar) + mặc định bóng nổi 40dp / nền 30%
 
 ### Yêu cầu
