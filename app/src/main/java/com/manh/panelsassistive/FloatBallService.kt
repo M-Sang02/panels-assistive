@@ -274,6 +274,9 @@ class FloatBallService : Service() {
         NotificationChannels.ensure(this)
         startInForeground()
         PanelsAccessibilityEnvironment.addListener(environmentListener)
+        // The edge sidebar lives and dies with the ball service so both
+        // overlays follow the same overlay-permission and stop path.
+        EdgeSidebarHost.sync(this)
         // Pick up a fullscreen state that started before this service did.
         handler.post { onEnvironmentChanged() }
         val filter = IntentFilter().apply {
@@ -522,6 +525,7 @@ class FloatBallService : Service() {
 
     override fun onDestroy() {
         running = false
+        EdgeSidebarHost.release()
         cancelIdleTimer()
         cancelIdleAnimation()
         PanelsAccessibilityEnvironment.removeListener(environmentListener)
@@ -4791,40 +4795,70 @@ class FloatBallService : Service() {
     private fun promptBlurModeFallback() {
         if (blurModePrompted) return
         blurModePrompted = true
-        val accessibilityOn = AccessibilityActionService.isEnabled(this)
-        showOverlayDialog(AlertDialog.Builder(this)
-            .setTitle("Chưa có nền mờ")
-            .setMessage(
-                if (accessibilityOn) {
-                    "Hệ thống đang tắt làm mờ cửa sổ nên bảng chưa có nền mờ. Chuyển sang chế độ \"Dùng Trợ năng\" để bảng vẫn mờ bằng ảnh chụp nền tĩnh?"
-                } else {
-                    "Hệ thống đang tắt làm mờ cửa sổ nên bảng chưa có nền mờ. Chế độ \"Dùng Trợ năng\" cần bật Trợ năng cho Panels — mở cài đặt Trợ năng ngay?"
-                }
+        // The blur could not be switched on, so its switch is turned off here;
+        // the user may still switch it back on by hand.
+        AppPrefs.setPopupBlurEnabled(this, false)
+        val sheet = GlassDialogs.sheetOverlay(
+            this,
+            getString(R.string.blur_fail_title),
+            getString(R.string.blur_fail_auto_off),
+            cancelLabel = null,
+            closeButton = true
+        )
+        sheet.widthFraction = 0.78f
+        sheet.content.addView(GlassUi.bodyText(
+            this,
+            getString(R.string.blur_fail_hint),
+            13f,
+            GlassUi.TEXT_SECONDARY
+        ).apply { setPadding(0, dp(4), 0, dp(6)) })
+        sheet.content.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            minimumHeight = dp(48)
+            addView(
+                GlassUi.bodyText(this@FloatBallService, getString(R.string.popup_blur), 14f, GlassUi.TEXT_PRIMARY),
+                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             )
-            .setPositiveButton(if (accessibilityOn) "Dùng Trợ năng" else "Mở Trợ năng") { _, _ ->
-                AppPrefs.setPopupBlurMode(this, AppPrefs.BLUR_MODE_ACCESSIBILITY)
-                if (accessibilityOn) {
-                    refreshPopupAppearance(this)
-                } else {
-                    removePopup()
-                    try {
-                        startActivity(
-                            Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
-                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        )
-                    } catch (error: Exception) {
-                        Log.w(TAG, "Unable to open accessibility settings", error)
-                    }
+            addView(GlassUi.switch(
+                this@FloatBallService,
+                AppPrefs.popupBlurEnabled(this@FloatBallService)
+            ) { enabled ->
+                AppPrefs.setPopupBlurEnabled(this@FloatBallService, enabled)
+                refreshPopupAppearance(this@FloatBallService)
+            })
+        })
+        sheet.content.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            minimumHeight = dp(48)
+            isClickable = true
+            isFocusable = true
+            addView(
+                GlassUi.bodyText(
+                    this@FloatBallService,
+                    getString(R.string.blur_fail_choose_mode),
+                    14f,
+                    GlassUi.TEXT_PRIMARY
+                ),
+                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            )
+            addView(
+                LucideGlyphView(this@FloatBallService, "chevron-right", GlassUi.TEXT_MUTED),
+                LinearLayout.LayoutParams(dp(18), dp(18))
+            )
+            setOnClickListener {
+                sheet.dismiss()
+                removePopup()
+                runCatching {
+                    startActivity(
+                        Intent(this@FloatBallService, EffectsSettingsActivity::class.java)
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    )
                 }
             }
-            .setNegativeButton("Tắt làm mờ") { _, _ ->
-                AppPrefs.setPopupBlurEnabled(this, false)
-                Toast.makeText(
-                    this,
-                    "Đã tắt làm mờ. Bật lại trong Hiệu ứng khi cần.",
-                    Toast.LENGTH_SHORT
-                ).show()
-            })
+        })
+        sheet.show(overlayWindowType())
     }
 
     /**

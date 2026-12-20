@@ -40,6 +40,8 @@ class FloatBallSettingsActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        // Keep the display level in line with the real Accessibility state.
+        AppPrefs.syncFloatBallDisplayMode(this)
         render()
     }
 
@@ -63,7 +65,8 @@ class FloatBallSettingsActivity : Activity() {
             root.addView(displayCard())
             root.addView(appearanceCard())
             root.addView(behaviorCard())
-            root.addView(edgeHideCard())
+            root.addView(mirrorCard())
+            root.addView(accessibilityCard())
         }
         GlassUi.setPageContent(this, ScrollView(this).apply { addView(root) })
     }
@@ -627,17 +630,98 @@ class FloatBallSettingsActivity : Activity() {
             setTextColor(GlassUi.TEXT_PRIMARY)
         })
         addView(hint(getString(R.string.snap_to_edge_description)))
+    }
+
+    /**
+     * Trợ năng zone at the end of the ball tab: the display level the ball uses
+     * and the fullscreen auto-hide, both driven by the Accessibility service.
+     */
+    private fun accessibilityCard(): LinearLayout = GlassUi.glassCard(this).apply {
+        val activity = this@FloatBallSettingsActivity
+        addView(cardTitle("Trợ năng"))
+        addView(hint(
+            "Chọn mức hiển thị cho bóng nổi. Mức tự động theo Trợ năng hiển thị trên cả " +
+                "màn hình khoá, thông báo và cài đặt."
+        ))
+        val selected = AppPrefs.floatBallDisplayMode(activity)
+        listOf(
+            Triple(
+                AppPrefs.FLOAT_BALL_DISPLAY_AUTO,
+                "Tự động theo Trợ năng",
+                "Mặc định. Dùng mức Trợ năng khi Trợ năng bật, về mức thường khi Trợ năng tắt."
+            ),
+            Triple(
+                AppPrefs.FLOAT_BALL_DISPLAY_NORMAL,
+                "Chỉ hiển thị trên ứng dụng khác",
+                "Bóng nổi chỉ dùng quyền hiển thị trên ứng dụng khác."
+            )
+        ).forEach { (mode, title, description) ->
+            val active = selected == mode
+            addView(LinearLayout(activity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(8), dp(8), dp(4), dp(8))
+                isClickable = true
+                isFocusable = true
+                addView(TextView(activity).apply {
+                    text = if (active) "●" else "○"
+                    textSize = 18f
+                    gravity = Gravity.CENTER
+                    setTextColor(if (active) GlassUi.ACCENT else GlassUi.TEXT_MUTED)
+                }, LinearLayout.LayoutParams(dp(28), dp(28)))
+                val copy = LinearLayout(activity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(dp(8), 0, 0, 0)
+                    addView(label(title, 13, GlassUi.TEXT_PRIMARY, bold = active))
+                    addView(label(description, 11, GlassUi.TEXT_MUTED).apply { setPadding(0, dp(2), 0, 0) })
+                }
+                addView(copy, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                setOnClickListener { selectFloatBallDisplayMode(mode) }
+            }, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ))
+        }
+        addView(GlassUi.divider(activity))
         addView(GlassUi.switch(
-            this@FloatBallSettingsActivity,
-            AppPrefs.floatBallAutoHideFullscreen(this@FloatBallSettingsActivity)
+            activity,
+            AppPrefs.floatBallAutoHideFullscreen(activity)
         ) { enabled ->
-            AppPrefs.setFloatBallAutoHideFullscreen(this@FloatBallSettingsActivity, enabled)
+            AppPrefs.setFloatBallAutoHideFullscreen(activity, enabled)
             updateFloatBall()
         }.apply {
             text = getString(R.string.float_ball_auto_hide_fullscreen)
             setTextColor(GlassUi.TEXT_PRIMARY)
         })
         addView(hint(getString(R.string.float_ball_auto_hide_fullscreen_description)))
+    }
+
+    private fun selectFloatBallDisplayMode(mode: String) {
+        if (mode == AppPrefs.FLOAT_BALL_DISPLAY_NORMAL) {
+            AppPrefs.setFloatBallDisplayMode(this, mode)
+            if (FloatBallService.running) FloatBallService.refreshOverlayLevel(this)
+            render()
+            return
+        }
+        if (!AppPrefs.hasOverlayPermission(this)) {
+            render()
+            Toast.makeText(this, R.string.overlay_permission_required, Toast.LENGTH_LONG).show()
+            HideFromRecents.beginExternalResult()
+            startActivity(
+                Intent(
+                    android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                    Uri.parse("package:$packageName")
+                )
+            )
+            return
+        }
+        AppPrefs.setFloatBallDisplayMode(this, mode)
+        // Choosing an Accessibility level also turns the ball on, so the main
+        // switch and the visible ball never disagree.
+        AppPrefs.setFloatBallEnabled(this, true)
+        if (FloatBallService.running) FloatBallService.refreshOverlayLevel(this)
+        else FloatBallService.start(this)
+        render()
     }
 
     private fun idleModeCard(): LinearLayout = GlassUi.glassCard(this).apply {
@@ -664,15 +748,20 @@ class FloatBallSettingsActivity : Activity() {
         })
         addView(hint(getString(R.string.idle_mode_enabled_description)))
 
+        // The edge bar rest mode now lives in the edge sidebar (Thanh bên),
+        // so the ball keeps only the two modes that act on the ball itself.
         var mode = AppPrefs.idleMode(this@FloatBallSettingsActivity)
+        if (mode == AppPrefs.IDLE_MODE_EDGE_BAR) {
+            mode = AppPrefs.IDLE_MODE_FADE
+            AppPrefs.setIdleMode(this@FloatBallSettingsActivity, mode)
+        }
         val modes = LinearLayout(this@FloatBallSettingsActivity).apply {
             orientation = LinearLayout.HORIZONTAL
             setPadding(0, dp(8), 0, dp(8))
         }
         listOf(
             Triple(AppPrefs.IDLE_MODE_FADE, R.string.idle_mode_fade, R.string.idle_mode_fade_description),
-            Triple(AppPrefs.IDLE_MODE_PEEK, R.string.idle_mode_peek, R.string.idle_mode_peek_description),
-            Triple(AppPrefs.IDLE_MODE_EDGE_BAR, R.string.idle_mode_edge_bar, R.string.idle_mode_edge_bar_description)
+            Triple(AppPrefs.IDLE_MODE_PEEK, R.string.idle_mode_peek, R.string.idle_mode_peek_description)
         ).forEachIndexed { index, (key, titleRes, descriptionRes) ->
             modes.addView(
                 iconTab(getString(titleRes), mode == key) {
@@ -934,29 +1023,9 @@ class FloatBallSettingsActivity : Activity() {
         setStroke(dp(1), GlassUi.TEXT_SECONDARY)
     }
 
-    private fun edgeHideCard(): LinearLayout = GlassUi.glassCard(this).apply {
-        addView(cardTitle(getString(R.string.float_ball_edge_hide)))
-        addView(hint(getString(R.string.float_ball_edge_hide_description)))
-        val options = LinearLayout(this@FloatBallSettingsActivity).apply {
-            orientation = LinearLayout.VERTICAL
-            visibility = if (AppPrefs.floatBallEdgeHideEnabled(this@FloatBallSettingsActivity)) {
-                View.VISIBLE
-            } else View.GONE
-        }
+    /** The edge-hide sliders moved to Chế độ nghỉ (thanh cạnh); only the mirror switch stays. */
+    private fun mirrorCard(): LinearLayout = GlassUi.glassCard(this).apply {
         addView(GlassUi.switch(
-            this@FloatBallSettingsActivity,
-            AppPrefs.floatBallEdgeHideEnabled(this@FloatBallSettingsActivity)
-        ) { enabled ->
-            AppPrefs.setFloatBallEdgeHideEnabled(this@FloatBallSettingsActivity, enabled)
-            options.visibility = if (enabled) View.VISIBLE else View.GONE
-            updateFloatBall()
-        }.apply {
-            text = "Bật ẩn vào thanh bên"
-            setTextColor(GlassUi.TEXT_PRIMARY)
-        })
-        options.addView(orientationSection(landscape = false, title = "Áp dụng cho màn hình dọc"))
-        options.addView(orientationSection(landscape = true, title = "Áp dụng cho màn hình ngang"))
-        options.addView(GlassUi.switch(
             this@FloatBallSettingsActivity,
             AppPrefs.floatBallAutoMirror(this@FloatBallSettingsActivity)
         ) { enabled ->
@@ -966,73 +1035,7 @@ class FloatBallSettingsActivity : Activity() {
             text = getString(R.string.float_ball_auto_mirror)
             setTextColor(GlassUi.TEXT_PRIMARY)
         })
-        options.addView(hint(getString(R.string.float_ball_auto_mirror_description)))
-        addView(options)
-    }
-
-    private fun orientationSection(landscape: Boolean, title: String): LinearLayout {
-        val section = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(0, dp(6), 0, 0)
-        }
-        val sliderBlock = edgeSliderBlock(landscape).apply {
-            visibility = if (AppPrefs.floatBallEdgeHideForOrientation(this@FloatBallSettingsActivity, landscape)) {
-                View.VISIBLE
-            } else View.GONE
-        }
-        section.addView(GlassUi.switch(
-            this,
-            AppPrefs.floatBallEdgeHideForOrientation(this, landscape)
-        ) { enabled ->
-            AppPrefs.setFloatBallEdgeHideForOrientation(this, landscape, enabled)
-            sliderBlock.visibility = if (enabled) View.VISIBLE else View.GONE
-            updateFloatBall()
-        }.apply {
-            text = title
-            setTextColor(GlassUi.TEXT_PRIMARY)
-        })
-        section.addView(sliderBlock)
-        return section
-    }
-
-    private fun edgeSliderBlock(landscape: Boolean): LinearLayout {
-        val block = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(0, dp(2), 0, dp(6))
-        }
-        val valueLabel = GlassUi.bodyText(this, "", 13f, GlassUi.ACCENT, true)
-        val saved = AppPrefs.floatBallEdgeValue(this, landscape)
-        valueLabel.text = edgeValueText(saved)
-        block.addView(valueLabel)
-        val (container, bar) = GlassUi.notchedSlider(this)
-        bar.max = 200
-        bar.progress = saved + 100
-        GlassUi.setSliderValueRange(bar, -100.0)
-        block.addView(container)
-        block.addView(hint("Kéo sang trái hoặc phải để chọn cạnh ẩn. Mốc giữa = không ẩn."))
-        bar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(bar: SeekBar?, progress: Int, fromUser: Boolean) {
-                if (!fromUser) return
-                var value = progress - 100
-                if (abs(value) <= 5) value = 0
-                AppPrefs.setFloatBallEdgeValue(this@FloatBallSettingsActivity, landscape, value)
-                valueLabel.text = edgeValueText(value)
-                updateFloatBall()
-            }
-
-            override fun onStartTrackingTouch(bar: SeekBar?) = Unit
-            override fun onStopTrackingTouch(bar: SeekBar?) {
-                val progress = bar?.progress ?: 100
-                if (abs(progress - 100) <= 5) bar?.progress = 100
-            }
-        })
-        return block
-    }
-
-    private fun edgeValueText(value: Int): String = when {
-        value == 0 -> "Không ẩn — bóng nổi giữ nguyên vị trí."
-        value < 0 -> "Ẩn cạnh trái ${abs(value)}%."
-        else -> "Ẩn cạnh phải $value%."
+        addView(hint(getString(R.string.float_ball_auto_mirror_description)))
     }
 
     private fun gifAnimationControls(): LinearLayout {

@@ -233,6 +233,10 @@
     <string name="popup_blur_scope_screen">Làm mờ toàn bộ nền phía sau bảng</string>
     <string name="popup_blur_scope_panel">Chỉ làm mờ trong phạm vi bảng</string>
     <string name="blur_intensity">Mức độ làm mờ</string>
+    <string name="blur_fail_title">Không thể bật mờ</string>
+    <string name="blur_fail_auto_off">Đã tự động tắt.</string>
+    <string name="blur_fail_hint">Có thể thử chế độ kích hoạt mờ khác để bật mờ tương ứng.</string>
+    <string name="blur_fail_choose_mode">Chọn chế độ kích hoạt mờ</string>
     <string name="gestures_section">THAO TÁC BÓNG NỔI</string>
     <string name="single_tap">Chạm một lần</string>
     <string name="double_tap">Chạm hai lần</string>
@@ -263,7 +267,7 @@
     <string name="ringer_mode_normal">Bình thường</string>
     <string name="ringer_mode_vibrate">Chỉ rung</string>
     <string name="ringer_mode_silent">Im lặng</string>
-    <string name="ringer_preset_custom">Cài đặt lẻ cố định âm lượng và chuông</string>
+    <string name="ringer_preset_custom">Bố cục âm lượng tùy chỉnh</string>
     <string name="ringer_preset_choose">Chọn chế độ chuông</string>
     <string name="ringer_preset_label">%1$s · âm lượng tùy chỉnh</string>
     <string name="ringer_preset_applied">Đã áp dụng chuông tùy chỉnh</string>

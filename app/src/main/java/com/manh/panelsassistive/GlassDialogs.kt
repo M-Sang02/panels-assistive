@@ -47,6 +47,9 @@ object GlassDialogs {
         /** Runs after the sheet closes, however it was dismissed. */
         var onDismiss: (() -> Unit)? = null
 
+        /** Share of the screen width; set it before [show] for a smaller sheet. */
+        var widthFraction: Float = 0.92f
+
         /** [windowType] is only set for service overlay sheets, never for activities. */
         fun show(windowType: Int? = null) {
             if (windowType != null) dialog.window?.setType(windowType)
@@ -54,7 +57,7 @@ object GlassDialogs {
             if (dismissAction != null) dialog.setOnDismissListener { dismissAction() }
             dialog.show()
             val metrics = dialog.context.resources.displayMetrics
-            val width = minOf((metrics.widthPixels * 0.92f).toInt(), dp(dialog.context, 560))
+            val width = minOf((metrics.widthPixels * widthFraction).toInt(), dp(dialog.context, 560))
             dialog.window?.setLayout(width, ViewGroup.LayoutParams.WRAP_CONTENT)
         }
 
@@ -66,23 +69,33 @@ object GlassDialogs {
         context: Context,
         title: String,
         subtitle: String? = null,
-        cancelLabel: String? = "Huỷ"
-    ): Sheet = build(context, title, subtitle, Dialog(context), cancelLabel)
+        cancelLabel: String? = "Huỷ",
+        closeButton: Boolean = false
+    ): Sheet = build(context, title, subtitle, Dialog(context), cancelLabel, closeButton)
 
     /** Sheet hosted by a floating-panel overlay window instead of an activity. */
     fun sheetOverlay(
         context: Context,
         title: String,
         subtitle: String? = null,
-        cancelLabel: String? = "Huỷ"
-    ): Sheet = build(context, title, subtitle, Dialog(context, R.style.GlassOverlayDialog), cancelLabel)
+        cancelLabel: String? = "Huỷ",
+        closeButton: Boolean = false
+    ): Sheet = build(
+        context,
+        title,
+        subtitle,
+        Dialog(context, R.style.GlassOverlayDialog),
+        cancelLabel,
+        closeButton
+    )
 
     private fun build(
         activity: Context,
         title: String,
         subtitle: String?,
         dialog: Dialog,
-        cancelLabel: String?
+        cancelLabel: String?,
+        closeButton: Boolean
     ): Sheet {
         dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
         dialog.window?.apply {
@@ -126,6 +139,15 @@ object GlassDialogs {
                     })
                 }
             }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            // Small sheets carry their own ✕ in the corner instead of a text button.
+            if (closeButton) {
+                addView(
+                    roundButton(activity, "x", prominent = false) { dialog.dismiss() },
+                    LinearLayout.LayoutParams(dp(activity, 34), dp(activity, 34)).apply {
+                        marginStart = dp(activity, 8)
+                    }
+                )
+            }
         })
         val content = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
         root.addView(content, LinearLayout.LayoutParams(

@@ -1,5 +1,78 @@
 # Panels Assistive v0.3.0
 
+## 2026-12-20 — Thanh bên (Edge Sidebar) + mặc định bóng nổi 40dp / nền 30%
+
+### Yêu cầu
+- Bóng nổi mới cài: kích thước 40dp, nền mặc định trong suốt 30%.
+- Thêm mục "Thanh bên" ở tab Hành động và bảng ngoài trang chủ cài đặt, có công tắc bật/tắt nhanh; nhấn vào mở cài đặt thanh bên.
+- Component thanh bên kéo từ mép màn hình: vùng chạm 20–24dp, theo ngón tay (progress 0→1), nền mờ (scrim) theo tiến độ, chạm nền để đóng, snap theo 50% hoặc vuốt nhanh, không chặn thao tác giữa màn hình, nhẹ pin/RAM.
+- Cài đặt thanh bên gồm 3 dòng: (1) vị trí nút — mép, kích thước, độ dày, màu kèm thanh trong suốt; (2) chế độ nghỉ chuyển từ bóng nổi sang, có thanh trong suốt riêng cho đường vạch / viền / nền; (3) khu vực bảng — phạm vi hiển thị, hiệu ứng mờ, phạm vi mờ, hiện tên app, hiện lối tắt, tỉ lệ bảng, mở cài đặt bảng tiện ích.
+- Kéo từ mép lần 2 chuyển sang bảng kế tiếp (nếu có); đang mở mà kéo từ mép vào thì vào/ra chế độ sửa nhanh; công cụ sửa nằm đối diện nút kéo.
+
+### Thay đổi trong mã
+- `AssistiveCore.kt`: `floatBallSize` mặc định 52 → 40; `floatBallBackgroundEnabled` mặc định true; `floatBallBackgroundColor` mặc định alpha 30% (hằng `DEFAULT_FLOAT_BALL_BACKGROUND_OPACITY`).
+- `EdgeSidebarPrefs.kt` (mới): toàn bộ khoá của thanh bên (mép, dải chạm, bảng, mờ, tỉ lệ, trang tuỳ chỉnh, chế độ nghỉ) + `config()` trả `EdgeSidebarConfig`.
+- `EdgeSidebar.kt` (mới): component tái dùng.
+  - `EdgeSidebarConfig` + `EdgeSidebarState` (state tách khỏi UI) + `EdgeSidebar` (3 cửa sổ overlay: dải chạm, bảng, thanh công cụ sửa) + `EdgeSidebarHost` (giữ một bản duy nhất, `sync()` có debounce 140ms).
+  - Kéo: chỉ tiêu thụ cử chỉ ngang rõ ràng; vuốt dọc trả lại màn hình; snap theo 50% hoặc vuốt nhanh (<260ms).
+  - Scrim = `FLAG_DIM_BEHIND` với `dimAmount = progress × 0.42`; chạm ngoài (`ACTION_OUTSIDE`) đóng bảng.
+  - Mờ dùng `setBlurBehindRadius` của hệ thống (Android 12+), không chụp màn hình.
+- `EdgeSidebarSettingsActivity.kt` (mới): 3 dòng như yêu cầu, mỗi dòng mở hộp `GlassDialogs` có nút ✕.
+- `SettingsScreen.kt`: thêm dòng "Thanh bên" (tab Hành động) có công tắc nhanh.
+- `FloatBallService.kt`: `onCreate()` gọi `EdgeSidebarHost.sync(this)`, `onDestroy()` gọi `release()`.
+- `FloatBallSettingsActivity.kt`: bỏ lựa chọn "Thanh cạnh viền" khỏi Chế độ nghỉ của bóng nổi; nếu đang lưu chế độ đó thì tự chuyển về "Mờ dần".
+- `AndroidManifest.xml`: thêm `.EdgeSidebarSettingsActivity`.
+
+### Lưu ý
+- Chưa biên dịch (máy không có `java`) và chưa chạy trên máy; mới kiểm ngoặc cân bằng và XML hợp lệ.
+- Bảng thanh bên hiện là lưới ứng dụng (4 cột, 16 ô/trang) + ô lối tắt mở cài đặt thanh bên; bố cục sửa nhanh gồm thêm/xoá/di chuyển, tỉ lệ đổi trong cài đặt.
+- Xoay màn hình không tự dựng lại bảng; mở cài đặt thanh bên hoặc bật/tắt công tắc sẽ gọi `sync()` để dựng lại.
+
+# Panels Assistive v0.3.0
+
+## 2026-12-20 — Bóng nổi: gộp mục Trợ năng, bỏ ẩn cạnh, hộp báo lỗi mờ mới
+
+### Yêu cầu
+- "Mức hiển thị bóng nổi" chuyển từ Cài đặt nâng cao sang tab Cài đặt bóng nổi, vào khu cuối bảng (vùng Trợ năng).
+- "Tự ẩn khi mở toàn màn hình" cũng chuyển xuống khu Trợ năng đó.
+- Bỏ vài dòng trong tab bóng nổi vì Chế độ nghỉ đã làm việc này (ẩn cạnh).
+- Hộp báo khi không bật được mờ: nhỏ hơn, cùng kiểu thiết kế app; nội dung "Không thể bật mờ" / "Đã tự động tắt." / gợi ý thử chế độ kích hoạt mờ khác; dưới là công tắc làm mờ (đang tắt, bật lại được), rồi dòng "Chọn chế độ kích hoạt mờ" mở tab Hiệu ứng; góc trên phải có nút ✕.
+
+### Thay đổi trong mã
+- `GlassDialogs.kt`: `sheet()`/`sheetOverlay()` thêm tham số `closeButton` (nút ✕ ở góc trên phải); `Sheet.widthFraction` cho hộp nhỏ hơn.
+- `AdvancedSettingsActivity.kt`: bỏ `accessibilityBallCard()`, `selectFloatBallDisplayMode()` và lời gọi trong `render()`.
+- `FloatBallSettingsActivity.kt`:
+  - Thêm `accessibilityCard()` cuối tab bóng nổi: chọn mức hiển thị (tự động theo Trợ năng / chỉ trên ứng dụng khác) + công tắc "Tự ẩn khi mở toàn màn hình"; `selectFloatBallDisplayMode()` chuyển sang đây.
+  - `behaviorCard()` chỉ còn Khởi động cùng máy và Bám cạnh.
+  - Bỏ `edgeHideCard()`, `orientationSection()`, `edgeSliderBlock()`, `edgeValueText()` (thanh cạnh đã nằm trong Chế độ nghỉ); giữ công tắc "Tự động lật" ở `mirrorCard()`.
+  - `onResume()` gọi `AppPrefs.syncFloatBallDisplayMode()`.
+- `FloatBallService.kt`: `promptBlurModeFallback()` dùng `GlassDialogs.sheetOverlay(...)` nhỏ (0,78 bề ngang) thay `AlertDialog`: tiêu đề, "Đã tự động tắt.", gợi ý, công tắc `popup_blur`, dòng chọn chế độ mờ mở `EffectsSettingsActivity`, nút ✕. Mờ bị tắt tự động (`setPopupBlurEnabled(false)`) khi hộp hiện.
+- `strings.xml` / `values-vi/strings.xml`: thêm `blur_fail_title`, `blur_fail_auto_off`, `blur_fail_hint`, `blur_fail_choose_mode`.
+
+### Lưu ý
+- Khoá `float_ball_edge_hide_*` không còn giao diện; giá trị đã lưu vẫn được dịch vụ đọc.
+- Chưa biên dịch (máy không có `java`); chỉ kiểm ngoặc cân bằng và XML hợp lệ.
+
+## 2026-12-20 — Chế độ chuông: chip icon như Bảng mở rộng, "Bố cục âm lượng tùy chỉnh" thành hộp nổi
+
+### Yêu cầu
+- Các chế độ chuông trong hộp chọn phải khớp và đồng bộ với Bảng mở rộng (icon bell / vibrate / bell-off, không phải danh sách chữ).
+- Mục cố định âm lượng đổi tên thành "Bố cục âm lượng tùy chỉnh", icon chuông có bánh răng ở góc dưới bên trái.
+- Nhấn vào mục đó không mở tab chỉnh riêng nữa, mà hiện hộp nổi kiểu bảng tiện ích: 4 thanh trượt dọc, nút chọn chế độ chuông, dưới cùng là ✕ và ✓; hạn chế chữ, dùng icon.
+
+### Thay đổi trong mã
+- Thêm `RingerPresetDialog.kt`:
+  - `choose()`: hộp chọn gồm 3 chip icon chế độ chuông (cùng kiểu pill của `ringerModePill` trong Bảng mở rộng) và hàng "Bố cục âm lượng tùy chỉnh" với icon chuông + bánh răng ghép ở góc dưới trái.
+  - `edit()`: hộp nổi 4 thanh trượt dọc (SeekBar xoay 270°, icon music / phone / alarm-clock / bell, số % nhỏ bên dưới), chip chế độ chuông, nút ✕ (huỷ) và ✓ (lưu, áp dụng ngay và trả mã hành động).
+  - Giá trị trượt lấy từ preset đã lưu, nếu chưa có thì lấy mức âm lượng hiện tại của máy.
+- `GestureSettingsActivity.kt`: `pickRingerPreset()` gọi `RingerPresetDialog.choose()`; bỏ `pendingRingerPresetCommit`, `REQUEST_RINGER_PRESET` và nhánh xử lý kết quả trong `onActivityResult`.
+- Xoá `RingerPresetActivity.kt` và khai báo activity này trong `AndroidManifest.xml`.
+- `strings.xml` / `values-vi/strings.xml`: `ringer_preset_custom` = "Custom volume layout" / "Bố cục âm lượng tùy chỉnh".
+
+### Kiểm tra
+- Ngoặc `{}`/`()` cân bằng ở `RingerPresetDialog.kt` và `GestureSettingsActivity.kt`; strings XML hợp lệ; không còn tham chiếu `RingerPresetActivity`.
+- Chưa biên dịch, chưa chạy trên máy (máy không có `java`).
+
 ## 2026-12-19 — Menu vòng trống: bỏ hộp thoại, thay bằng một nút + để thêm nhanh
 
 ### Yêu cầu

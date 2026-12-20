@@ -30,7 +30,6 @@ class GestureSettingsActivity : Activity() {
     /** Set when the user leaves for accessibility settings; applied on return. */
     private var pendingAccessibilityCommit: (() -> Unit)? = null
     /** Receives the encoded "Cài đặt chuông" action after the setup screen returns. */
-    private var pendingRingerPresetCommit: ((String) -> Unit)? = null
     /** Shortcut creator state: chosen action, icon source and mask switch. */
     private var pendingShortcutAction: String? = null
     private var pendingShortcutBase: Bitmap? = null
@@ -1062,13 +1061,6 @@ class GestureSettingsActivity : Activity() {
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == REQUEST_RINGER_PRESET) {
-            val commit = pendingRingerPresetCommit
-            pendingRingerPresetCommit = null
-            val encoded = data?.getStringExtra(RingerPresetActivity.EXTRA_PRESET)
-            if (resultCode == RESULT_OK && commit != null && !encoded.isNullOrBlank()) commit(encoded)
-            return
-        }
         if (requestCode != REQUEST_SHORTCUT_ICON || resultCode != RESULT_OK) return
         val uri = data?.data ?: return
         val bitmap = decodeShortcutImage(uri)
@@ -1614,43 +1606,16 @@ class GestureSettingsActivity : Activity() {
         }
     }
 
-    /** Shared "Cài đặt chuông" chooser: three modes plus the fixed volume setup. */
+    /** "Cài đặt chuông" picker: the same mode chips as Bảng mở rộng, plus the volume layout sheet. */
     private fun pickRingerPreset(current: String?, onChosen: (ActionChoice) -> Unit) {
-        val options = listOf(
-            ActionChoice("normal", getString(R.string.ringer_mode_normal)),
-            ActionChoice("vibrate", getString(R.string.ringer_mode_vibrate)),
-            ActionChoice("silent", getString(R.string.ringer_mode_silent)),
-            ActionChoice("custom", getString(R.string.ringer_preset_custom))
-        )
-        GlassDialogs.show(
-            this,
-            getString(R.string.action_ringer_preset),
-            options.map { GlassDialogs.Item(id = it.id, label = it.label, actionId = null) },
-            getString(R.string.ringer_preset_choose)
-        ) { picked ->
-            val option = options.firstOrNull { it.id == picked.id } ?: return@show
-            if (option.id == "custom") {
-                pendingRingerPresetCommit = { encoded ->
-                    onChosen(
-                        ActionChoice(
-                            encoded,
-                            ActionDispatcher.ringerPresetLabel(this, encoded) ?: option.label
-                        )
-                    )
-                }
-                startActivityForResult(
-                    RingerPresetActivity.intent(this, current),
-                    REQUEST_RINGER_PRESET
+        RingerPresetDialog.choose(this, current) { encoded ->
+            onChosen(
+                ActionChoice(
+                    encoded,
+                    ActionDispatcher.ringerPresetLabel(this, encoded)
+                        ?: getString(R.string.action_ringer_preset)
                 )
-            } else {
-                val encoded = ActionDispatcher.ringerPresetId(option.id)
-                onChosen(
-                    ActionChoice(
-                        encoded,
-                        ActionDispatcher.ringerPresetLabel(this, encoded) ?: option.label
-                    )
-                )
-            }
+            )
         }
     }
 
@@ -1734,7 +1699,6 @@ class GestureSettingsActivity : Activity() {
         private const val REQUEST_ASSISTANT_ROLE = 201
         private const val REQUEST_RECORDING_PERMISSION = 202
         private const val REQUEST_SHORTCUT_ICON = 203
-        private const val REQUEST_RINGER_PRESET = 204
         private const val SHORTCUT_ICON_DEFAULT = "default"
         private const val SHORTCUT_ICON_PACK = "pack"
         private const val SHORTCUT_ICON_IMAGE = "image"

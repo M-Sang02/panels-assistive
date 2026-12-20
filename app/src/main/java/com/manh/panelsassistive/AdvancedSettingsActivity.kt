@@ -62,34 +62,6 @@ class AdvancedSettingsActivity : Activity() {
         }
     }
 
-    private fun selectFloatBallDisplayMode(mode: String) {
-        if (mode == AppPrefs.FLOAT_BALL_DISPLAY_NORMAL) {
-            AppPrefs.setFloatBallDisplayMode(this, AppPrefs.FLOAT_BALL_DISPLAY_NORMAL)
-            if (FloatBallService.running) FloatBallService.refreshOverlayLevel(this)
-            render()
-            return
-        }
-        if (!AppPrefs.hasOverlayPermission(this)) {
-            render()
-            Toast.makeText(this, R.string.overlay_permission_required, Toast.LENGTH_LONG).show()
-            HideFromRecents.beginExternalResult()
-            startActivity(
-                Intent(
-                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                    Uri.parse("package:$packageName")
-                )
-            )
-            return
-        }
-        AppPrefs.setFloatBallDisplayMode(this, mode)
-        // Choosing an Accessibility level also turns the ball on, so the main
-        // switch and the visible ball never disagree.
-        AppPrefs.setFloatBallEnabled(this, true)
-        if (FloatBallService.running) FloatBallService.refreshOverlayLevel(this)
-        else FloatBallService.start(this)
-        render()
-    }
-
     private fun exportBackup() {
         val intent = Intent(Intent.ACTION_CREATE_DOCUMENT)
             .addCategory(Intent.CATEGORY_OPENABLE)
@@ -199,7 +171,6 @@ class AdvancedSettingsActivity : Activity() {
             root.addView(recentsCard())
             root.addView(outsideTouchEntryCard())
             root.addView(freeformCard())
-            root.addView(accessibilityBallCard())
             root.addView(tilesCard())
             root.addView(widgetPromptCard())
             root.addView(backupCard())
@@ -371,54 +342,6 @@ class AdvancedSettingsActivity : Activity() {
                 startActivity(Intent(activity, FreeformSettingsActivity::class.java))
             }
         })
-    }
-
-    private fun accessibilityBallCard(): LinearLayout = GlassUi.glassCard(this).apply {
-        val activity = this@AdvancedSettingsActivity
-        addView(cardHeader("accessibility", "Mức hiển thị bóng nổi"))
-        addView(label(
-            "Chọn mức hiển thị cho bóng nổi. Mức tự động theo Trợ năng hiển thị trên cả " +
-                "màn hình khoá, thông báo và cài đặt.",
-            13,
-            GlassUi.TEXT_SECONDARY
-        ).apply { setPadding(0, dp(8), 0, dp(6)) })
-        val selected = AppPrefs.floatBallDisplayMode(activity)
-        val choices = listOf(
-            Triple(
-                AppPrefs.FLOAT_BALL_DISPLAY_AUTO,
-                "Tự động theo Trợ năng",
-                "Mặc định. Dùng mức Trợ năng khi Trợ năng bật, về mức thường khi Trợ năng tắt."
-            ),
-            Triple(
-                AppPrefs.FLOAT_BALL_DISPLAY_NORMAL,
-                "Chỉ hiển thị trên ứng dụng khác",
-                "Bóng nổi chỉ dùng quyền hiển thị trên ứng dụng khác."
-            )
-        )
-        choices.forEach { (mode, title, description) ->
-            val active = selected == mode
-            addView(LinearLayout(activity).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(8), dp(8), dp(4), dp(8))
-                isClickable = true
-                isFocusable = true
-                addView(TextView(activity).apply {
-                    text = if (active) "●" else "○"
-                    textSize = 18f
-                    gravity = Gravity.CENTER
-                    setTextColor(if (active) GlassUi.ACCENT else GlassUi.TEXT_MUTED)
-                }, LinearLayout.LayoutParams(dp(28), dp(28)))
-                val copy = LinearLayout(activity).apply {
-                    orientation = LinearLayout.VERTICAL
-                    setPadding(dp(8), 0, 0, 0)
-                    addView(label(title, 13, GlassUi.TEXT_PRIMARY, bold = active))
-                    addView(label(description, 11, GlassUi.TEXT_MUTED).apply { setPadding(0, dp(2), 0, 0) })
-                }
-                addView(copy, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-                setOnClickListener { selectFloatBallDisplayMode(mode) }
-            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-        }
     }
 
     private fun tilesCard(): LinearLayout = GlassUi.glassCard(this).apply {

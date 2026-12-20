@@ -111,6 +111,20 @@ class SettingsScreen(private val activity: Activity) {
         }
 
         addRow(
+            icon = "panel-right",
+            title = "Thanh bên",
+            subtitle = "Kéo từ mép màn hình để mở bảng ứng dụng nhanh",
+            tab = Tab.ACTIONS_AND_PANELS,
+            checked = EdgeSidebarPrefs.enabled(activity),
+            onChecked = { enabled ->
+                EdgeSidebarPrefs.setEnabled(activity, enabled)
+                EdgeSidebarHost.sync(activity)
+            }
+        ) {
+            activity.startActivity(Intent(activity, EdgeSidebarSettingsActivity::class.java))
+        }
+
+        addRow(
             icon = "hand",
             title = "Thao tác và cử chỉ",
             subtitle = "Chạm, chạm đôi, chạm ba, nhấn giữ, ô cài đặt nhanh",

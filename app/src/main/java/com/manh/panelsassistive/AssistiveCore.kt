@@ -361,6 +361,8 @@ object AppPrefs {
     private const val KEY_FLOAT_BALL_CROP_GIF_Y = "float_ball_crop_gif_y"
     private const val KEY_FLOAT_BALL_CROP_GIF_CORNER = "float_ball_crop_gif_corner"
     private const val KEY_FLOAT_BALL_OPACITY = "float_ball_opacity"
+    // Share of the fill color kept on a fresh install (30% opaque).
+    const val DEFAULT_FLOAT_BALL_BACKGROUND_OPACITY = 30
     private const val KEY_FLOAT_BALL_CORNER = "float_ball_corner"
     private const val KEY_FLOAT_BALL_EDGE_HIDE_ENABLED = "float_ball_edge_hide_enabled"
     private const val KEY_FLOAT_BALL_EDGE_HIDE_PORTRAIT = "float_ball_edge_hide_portrait"
@@ -1751,8 +1753,10 @@ object AppPrefs {
         }
     }
 
+    // Fresh installs start at 40dp so the ball stays easy to hit without
+    // covering the content behind it.
     fun floatBallSize(context: Context) =
-        store(context).getInt(KEY_FLOAT_BALL_SIZE, 52).coerceIn(20, 80)
+        store(context).getInt(KEY_FLOAT_BALL_SIZE, 40).coerceIn(20, 80)
 
     fun setFloatBallSize(context: Context, size: Int) {
         store(context).edit().putInt(KEY_FLOAT_BALL_SIZE, size.coerceIn(20, 80)).apply()
@@ -3573,17 +3577,25 @@ object AppPrefs {
         store(context).edit().putInt(KEY_FLOAT_BALL_CORNER, percent.coerceIn(0, 100)).apply()
     }
 
-    // Optional fill painted behind the ball artwork. Off by default so the
-    // transparent default icon stays see-through.
+    // Fill painted behind the ball artwork. Fresh installs keep it on at 30%
+    // opacity, so the ball reads as a soft glass dot, not a solid disc.
     fun floatBallBackgroundEnabled(context: Context) =
-        store(context).getBoolean(KEY_FLOAT_BALL_BG_ENABLED, false)
+        store(context).getBoolean(KEY_FLOAT_BALL_BG_ENABLED, true)
 
     fun setFloatBallBackgroundEnabled(context: Context, enabled: Boolean) {
         store(context).edit().putBoolean(KEY_FLOAT_BALL_BG_ENABLED, enabled).apply()
     }
 
     fun floatBallBackgroundColor(context: Context) =
-        store(context).getInt(KEY_FLOAT_BALL_BG_COLOR, sharedPanelColor(context))
+        store(context).getInt(
+            KEY_FLOAT_BALL_BG_COLOR,
+            Color.argb(
+                DEFAULT_FLOAT_BALL_BACKGROUND_OPACITY * 255 / 100,
+                Color.red(sharedPanelColor(context)),
+                Color.green(sharedPanelColor(context)),
+                Color.blue(sharedPanelColor(context))
+            )
+        )
 
     fun floatBallBackgroundOpacity(context: Context): Int =
         Color.alpha(floatBallBackgroundColor(context)) * 100 / 255

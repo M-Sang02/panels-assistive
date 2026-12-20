@@ -199,6 +199,9 @@
             android:name=".FloatBallSettingsActivity"
             android:exported="false" />
         <activity
+            android:name=".EdgeSidebarSettingsActivity"
+            android:exported="false" />
+        <activity
             android:name=".GestureSettingsActivity"
             android:exported="false" />
         <activity
@@ -218,9 +221,6 @@
             android:exported="false" />
         <activity
             android:name=".ExpansionSettingsActivity"
-            android:exported="false" />
-        <activity
-            android:name=".RingerPresetActivity"
             android:exported="false" />
         <activity
             android:name=".WidgetLaunchActivity"
