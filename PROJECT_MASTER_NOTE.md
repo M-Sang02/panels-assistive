@@ -1,5 +1,13 @@
 # Panels Assistive v0.3.0
 
+## 2026-12-20 (5) — Thanh bên: kích thước nút, vị trí, viền, chế độ ngang
+
+- Bỏ dòng "Tự động đổi bên" trong cài đặt bóng nổi (mục "gim vào cạnh bên" đã bỏ trước đó). `AppPrefs.floatBallAutoMirror` vẫn còn trong mã nhưng không còn màn hình.
+- Chế độ nghỉ chuyển sang tab "Bóng nổi", nằm ngay dưới phần chọn biểu tượng: dòng "Chế độ nghỉ" có công tắc bên phải; bật thì hiện hai thanh trượt "Làm mờ sau" và "Độ mờ khi nghỉ" (dùng chung khoá `edge_sidebar_rest_*`).
+- `EdgeSidebarPrefs`: bỏ `stripLengthPercent`; thêm `edge_sidebar_handle_length` (24–240dp, mặc định 72), `edge_sidebar_handle_thickness` (2–16dp, mặc định 4), `edge_sidebar_position` (0–100%, mặc định 50), `edge_sidebar_border` / `edge_sidebar_border_color` / `edge_sidebar_border_opacity`, và bộ khoá chế độ ngang `edge_sidebar_landscape`, `edge_sidebar_landscape_length`, `edge_sidebar_landscape_strip`.
+- `EdgeSidebar`: dải chạm cao bằng chiều dài nút + 20dp; nút vẽ đơn sắc, có viền tuỳ chọn; cửa sổ đặt theo `positionPercent` (mép trên = 0, mép dưới = 100) nên kéo vị trí là nút chạy theo; `applyPosition()` cập nhật ngay khi kéo thanh trượt dọc. Đăng ký `ComponentCallbacks` để dựng lại nút khi xoay máy; chế độ ngang dùng chiều dài/vùng chạm riêng và nút nằm giữa mép.
+- `EdgeSidebarSettingsActivity`: thứ tự mới — bật/tắt, hành động khi kéo, Kích thước và vị trí (mép, "Di chuyển vị trí" mở bảng nổi có thanh trượt dọc ở giữa màn hình, chiều dài nút, độ dày nút, độ dày vùng bắt chạm), Màu và viền (màu nút + công tắc viền + màu viền, độ trong suốt viền nằm trong bảng chọn màu), Chế độ ngang (công tắc + chiều dài và vùng chạm khi ngang). Bỏ thẻ "Tự làm mờ".
+
 ## 2026-12-20 (4) — Gộp thanh bên vào một file + thêm màu
 
 - Gộp `EdgeSidebarPrefs.kt` + `EdgeSidebar.kt` + `EdgeSidebarSettingsActivity.kt` thành một file `EdgeSidebar.kt` (prefs, config, component, host, màn hình cài đặt). Xoá hai file cũ; tên activity giữ nguyên nên manifest không đổi.

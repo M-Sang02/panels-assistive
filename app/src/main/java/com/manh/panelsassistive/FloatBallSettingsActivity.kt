@@ -62,10 +62,10 @@ class FloatBallSettingsActivity : Activity() {
             root.addView(idleModeCard())
         } else {
             root.addView(iconCard())
+            root.addView(restCard())
             root.addView(displayCard())
             root.addView(appearanceCard())
             root.addView(behaviorCard())
-            root.addView(mirrorCard())
             root.addView(accessibilityCard())
         }
         GlassUi.setPageContent(this, ScrollView(this).apply { addView(root) })
@@ -1023,19 +1023,48 @@ class FloatBallSettingsActivity : Activity() {
         setStroke(dp(1), GlassUi.TEXT_SECONDARY)
     }
 
-    /** The edge-hide sliders moved to Chế độ nghỉ (thanh cạnh); only the mirror switch stays. */
-    private fun mirrorCard(): LinearLayout = GlassUi.glassCard(this).apply {
-        addView(GlassUi.switch(
-            this@FloatBallSettingsActivity,
-            AppPrefs.floatBallAutoMirror(this@FloatBallSettingsActivity)
-        ) { enabled ->
-            AppPrefs.setFloatBallAutoMirror(this@FloatBallSettingsActivity, enabled)
-            updateFloatBall()
-        }.apply {
-            text = getString(R.string.float_ball_auto_mirror)
-            setTextColor(GlassUi.TEXT_PRIMARY)
+    /**
+     * Rest mode: the edge handle fades after a while. It sits right under the
+     * icon picker and shows the two sliders only while it is on.
+     */
+    private fun restCard(): LinearLayout = GlassUi.glassCard(this).apply {
+        val context = this@FloatBallSettingsActivity
+        addView(LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(label("Chế độ nghỉ", 14, GlassUi.TEXT_PRIMARY, true),
+                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            addView(GlassUi.switch(context, EdgeSidebarPrefs.restEnabled(context)) { enabled ->
+                EdgeSidebarPrefs.setRestEnabled(context, enabled)
+                EdgeSidebarHost.sync(context)
+                render()
+            })
         })
-        addView(hint(getString(R.string.float_ball_auto_mirror_description)))
+        addView(hint("Thanh bên tự mờ đi sau một lúc không dùng."))
+        if (EdgeSidebarPrefs.restEnabled(context)) {
+            addIdleSlider(
+                this,
+                "Làm mờ sau",
+                { "$it giây" },
+                2,
+                60,
+                EdgeSidebarPrefs.restDelaySeconds(context)
+            ) { seconds ->
+                EdgeSidebarPrefs.setRestDelaySeconds(context, seconds)
+                EdgeSidebarHost.sync(context)
+            }
+            addIdleSlider(
+                this,
+                "Độ mờ khi nghỉ",
+                { "$it%" },
+                5,
+                100,
+                EdgeSidebarPrefs.restOpacity(context)
+            ) { opacity ->
+                EdgeSidebarPrefs.setRestOpacity(context, opacity)
+                EdgeSidebarHost.sync(context)
+            }
+        }
     }
 
     private fun gifAnimationControls(): LinearLayout {
