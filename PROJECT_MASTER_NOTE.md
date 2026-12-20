@@ -18,6 +18,7 @@
   - Scrim = `FLAG_DIM_BEHIND` với `dimAmount = progress × 0.42`; chạm ngoài (`ACTION_OUTSIDE`) đóng bảng.
   - Mờ dùng `setBlurBehindRadius` của hệ thống (Android 12+), không chụp màn hình.
 - `EdgeSidebarSettingsActivity.kt` (mới): 3 dòng như yêu cầu, mỗi dòng mở hộp `GlassDialogs` có nút ✕.
+- Sửa lỗi biên dịch CI: `EdgeSidebar.kt` dùng `ScrollView.LayoutParams` — Kotlin không kế thừa lớp lồng của lớp cha Java, nên đổi sang `FrameLayout.LayoutParams` (ScrollView là FrameLayout).
 - `SettingsScreen.kt`: thêm dòng "Thanh bên" (tab Hành động) có công tắc nhanh.
 - `FloatBallService.kt`: `onCreate()` gọi `EdgeSidebarHost.sync(this)`, `onDestroy()` gọi `release()`.
 - `FloatBallSettingsActivity.kt`: bỏ lựa chọn "Thanh cạnh viền" khỏi Chế độ nghỉ của bóng nổi; nếu đang lưu chế độ đó thì tự chuyển về "Mờ dần".
