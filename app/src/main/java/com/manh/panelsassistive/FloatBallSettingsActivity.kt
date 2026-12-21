@@ -28,7 +28,6 @@ import kotlin.math.abs
 import kotlin.math.roundToLong
 
 class FloatBallSettingsActivity : Activity() {
-    private var selectedSettingsTab = SETTINGS_TAB_BALL
     private var reopenIconManagerAfterCrop: AppPrefs.FloatBallIconMode? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -57,37 +56,13 @@ class FloatBallSettingsActivity : Activity() {
             getString(R.string.float_ball_title),
             "Biểu tượng, kích thước, chạy ngầm và ẩn cạnh."
         ))
-        root.addView(settingsTabs())
-        if (selectedSettingsTab == SETTINGS_TAB_IDLE) {
-            root.addView(idleModeCard())
-        } else {
-            root.addView(iconCard())
-            root.addView(restCard())
-            root.addView(displayCard())
-            root.addView(appearanceCard())
-            root.addView(behaviorCard())
-            root.addView(accessibilityCard())
-        }
+        root.addView(iconCard())
+        root.addView(restCard())
+        root.addView(displayCard())
+        root.addView(appearanceCard())
+        root.addView(behaviorCard())
+        root.addView(accessibilityCard())
         GlassUi.setPageContent(this, ScrollView(this).apply { addView(root) })
-    }
-
-    private fun settingsTabs(): LinearLayout = LinearLayout(this).apply {
-        orientation = LinearLayout.HORIZONTAL
-        setPadding(0, dp(8), 0, dp(4))
-        addView(
-            iconTab(getString(R.string.float_ball_tab), selectedSettingsTab == SETTINGS_TAB_BALL) {
-                selectedSettingsTab = SETTINGS_TAB_BALL
-                render()
-            },
-            LinearLayout.LayoutParams(0, dp(42), 1f).apply { marginEnd = dp(6) }
-        )
-        addView(
-            iconTab(getString(R.string.idle_mode_tab), selectedSettingsTab == SETTINGS_TAB_IDLE) {
-                selectedSettingsTab = SETTINGS_TAB_IDLE
-                render()
-            },
-            LinearLayout.LayoutParams(0, dp(42), 1f)
-        )
     }
 
     private fun iconCard(): LinearLayout = GlassUi.glassCard(this).apply {
@@ -1567,8 +1542,6 @@ class FloatBallSettingsActivity : Activity() {
     private fun dp(value: Int): Int = GlassUi.dp(this, value)
 
     companion object {
-        private const val SETTINGS_TAB_BALL = "ball"
-        private const val SETTINGS_TAB_IDLE = "idle"
         private const val REQUEST_CROP = 103
         private const val REQUEST_MANAGER_STATIC = 104
         private const val REQUEST_MANAGER_GIF = 105

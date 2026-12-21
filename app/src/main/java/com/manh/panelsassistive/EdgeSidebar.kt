@@ -54,6 +54,7 @@ object EdgeSidebarPrefs {
     private const val KEY_HANDLE_THICKNESS = "edge_sidebar_handle_thickness"
     private const val KEY_POSITION = "edge_sidebar_position"
     private const val KEY_ACTION = "edge_sidebar_action"
+    private const val KEY_ACTION_LONG = "edge_sidebar_action_long"
     private const val KEY_COLOR = "edge_sidebar_color"
     private const val KEY_COLOR_OPACITY = "edge_sidebar_color_opacity"
     private const val KEY_BORDER = "edge_sidebar_border"
@@ -120,6 +121,14 @@ object EdgeSidebarPrefs {
 
     fun setAction(context: Context, action: String) {
         store(context).edit().putString(KEY_ACTION, action).apply()
+    }
+
+    /** Action used when a drag out is held for 2 seconds. */
+    fun actionLong(context: Context): String =
+        store(context).getString(KEY_ACTION_LONG, ActionDispatcher.NONE) ?: ActionDispatcher.NONE
+
+    fun setActionLong(context: Context, action: String) {
+        store(context).edit().putString(KEY_ACTION_LONG, action).apply()
     }
 
     fun color(context: Context) = store(context).getInt(KEY_COLOR, Color.rgb(24, 41, 61))
@@ -274,6 +283,11 @@ class EdgeSidebar(context: Context) {
     private var lockedHorizontal = false
     private var maxInward = 0f
 
+    // Small round bubble that shows the action while the finger is dragged in.
+    private var bubbleView: FrameLayout? = null
+    private var bubbleParams: WindowManager.LayoutParams? = null
+    private var longTarget = false
+
     // System bar insets, read from the handle window. They keep the bar out of
     // the status bar and the navigation bar, so a swipe is never blocked there.
     private var insetTop = 0
@@ -282,6 +296,16 @@ class EdgeSidebar(context: Context) {
     private var insetRight = 0
 
     private val restRunnable = Runnable { paintHandle(rested = true) }
+
+    /** After 2 seconds out from the edge, the drag switches to the long action. */
+    private val longHoldRunnable = Runnable {
+        if (!lockedHorizontal || maxInward < dp(TRIGGER_DP)) return@Runnable
+        val longAction = EdgeSidebarPrefs.actionLong(appContext)
+        if (longAction == ActionDispatcher.NONE || longAction.isBlank()) return@Runnable
+        longTarget = true
+        stripView?.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+        swapBubbleGlyph(longAction)
+    }
 
     /** Rebuilds the handle when the screen rotates, for the landscape mode. */
     private val rotationCallbacks = object : ComponentCallbacks {
@@ -313,8 +337,10 @@ class EdgeSidebar(context: Context) {
 
     fun detach() {
         runCatching { appContext.unregisterComponentCallbacks(rotationCallbacks) }
-        removeStrip()
         handler.removeCallbacks(restRunnable)
+        handler.removeCallbacks(longHoldRunnable)
+        hideBubble(animated = false)
+        removeStrip()
     }
 
     /** Re-reads prefs and rebuilds the handle, no animation. */
@@ -465,6 +491,11 @@ class EdgeSidebar(context: Context) {
 
     // ------------------------------------------------------------------- drag
 
+    /**
+     * The bar itself never moves. A drag out shows a small round bubble with the
+     * assigned action; a release runs it, a pull back to the edge cancels it.
+     * Holding the drag out for 2 seconds swaps the bubble to the long action.
+     */
     private fun onStripTouch(event: MotionEvent): Boolean {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
@@ -472,7 +503,10 @@ class EdgeSidebar(context: Context) {
                 downRawY = event.rawY
                 lockedHorizontal = false
                 maxInward = 0f
+                longTarget = false
                 handler.removeCallbacks(restRunnable)
+                handler.removeCallbacks(longHoldRunnable)
+                handler.postDelayed(longHoldRunnable, LONG_HOLD_MS)
                 paintHandle()
                 return true
             }
@@ -484,52 +518,151 @@ class EdgeSidebar(context: Context) {
                     val dy = abs(event.rawY - downRawY)
                     // A mostly vertical gesture belongs to the screen below.
                     if (dy > dx && dy > touchSlop) {
-                        scheduleRest()
+                        cancelDrag()
                         return false
                     }
                     if (dx <= touchSlop) return true
                     lockedHorizontal = true
+                    showBubble(currentDragAction())
                 }
                 maxInward = max(maxInward, inward)
-                if (inward <= 0f) return true
-                // Small inward pull so the drag reads as a real gesture.
-                stripParams?.let { params ->
-                    params.x = stripGap() + edgeInset() + inward.toInt()
-                        .coerceIn(0, dp(TRIGGER_DP))
-                    stripView?.let { runCatching { windowManager.updateViewLayout(it, params) } }
-                }
+                moveBubble(event.rawX, event.rawY)
+                dimBubble(inward < dp(TRIGGER_DP) / 2f)
                 return true
             }
 
             MotionEvent.ACTION_UP -> {
-                val fired = lockedHorizontal && maxInward >= dp(TRIGGER_DP)
-                resetStripPosition()
+                val action = currentDragAction()
+                val fired = lockedHorizontal && maxInward >= dp(TRIGGER_DP) &&
+                    action != ActionDispatcher.NONE && action.isNotBlank()
+                handler.removeCallbacks(longHoldRunnable)
+                hideBubble(animated = true)
                 scheduleRest()
-                if (fired) runAction()
+                longTarget = false
+                if (fired) runAction(action)
                 return true
             }
 
             MotionEvent.ACTION_CANCEL -> {
-                resetStripPosition()
-                scheduleRest()
+                cancelDrag()
                 return true
             }
         }
         return false
     }
 
-    private fun resetStripPosition() {
-        val params = stripParams ?: return
-        params.x = stripGap() + edgeInset()
-        stripView?.let { runCatching { windowManager.updateViewLayout(it, params) } }
+    private fun cancelDrag() {
+        handler.removeCallbacks(longHoldRunnable)
+        hideBubble(animated = true)
+        longTarget = false
+        scheduleRest()
+    }
+
+    /** The long action while it is held to, otherwise the normal action. */
+    private fun currentDragAction(): String {
+        val long = EdgeSidebarPrefs.actionLong(appContext)
+        val normal = EdgeSidebarPrefs.action(appContext)
+        return if (longTarget && long != ActionDispatcher.NONE && long.isNotBlank()) long else normal
     }
 
     /** Runs the assigned action; it is the same id the gesture settings store. */
-    private fun runAction() {
-        val action = EdgeSidebarPrefs.action(appContext)
+    private fun runAction(action: String) {
         if (action == ActionDispatcher.NONE || action.isBlank()) return
         stripView?.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
         runCatching { ActionDispatcher.dispatch(appContext, action) }
+    }
+
+    // ------------------------------------------------------------------ bubble
+
+    private fun showBubble(action: String) {
+        hideBubble(animated = false)
+        if (action == ActionDispatcher.NONE || action.isBlank()) return
+        val size = dp(BUBBLE_DP)
+        val bubble = FrameLayout(appContext).apply {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(withAlpha(config.color, (config.colorOpacity + 15).coerceIn(0, 100)))
+                if (config.borderEnabled) {
+                    setStroke(
+                        dp(1).coerceAtLeast(1),
+                        withAlpha(config.borderColor, config.borderOpacity)
+                    )
+                }
+            }
+            addView(
+                ActionGlyphView(appContext, action, Color.WHITE),
+                FrameLayout.LayoutParams(
+                    dp(BUBBLE_GLYPH_DP),
+                    dp(BUBBLE_GLYPH_DP),
+                    Gravity.CENTER
+                )
+            )
+            alpha = 0f
+        }
+        val params = WindowManager.LayoutParams(
+            size,
+            size,
+            overlayType(),
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
+            PixelFormat.TRANSLUCENT
+        ).apply { gravity = Gravity.TOP or Gravity.START }
+        if (runCatching { windowManager.addView(bubble, params) }.isFailure) return
+        bubbleView = bubble
+        bubbleParams = params
+        bubble.animate().alpha(1f).setDuration(90).start()
+    }
+
+    private fun swapBubbleGlyph(action: String) {
+        val bubble = bubbleView ?: return
+        bubble.removeAllViews()
+        bubble.addView(
+            ActionGlyphView(appContext, action, Color.WHITE),
+            FrameLayout.LayoutParams(
+                dp(BUBBLE_GLYPH_DP),
+                dp(BUBBLE_GLYPH_DP),
+                Gravity.CENTER
+            )
+        )
+        bubble.animate().cancel()
+        bubble.alpha = 1f
+    }
+
+    /** Keeps the bubble under the finger, a little above the touch point. */
+    private fun moveBubble(rawX: Float, rawY: Float) {
+        val params = bubbleParams ?: return
+        val half = dp(BUBBLE_DP) / 2
+        params.x = (rawX - half).toInt()
+        params.y = (rawY - half).toInt()
+        bubbleView?.let { runCatching { windowManager.updateViewLayout(it, params) } }
+    }
+
+    /** A dim bubble means a release here cancels the action. */
+    private fun dimBubble(dim: Boolean) {
+        val bubble = bubbleView ?: return
+        bubble.animate().cancel()
+        bubble.alpha = if (dim) 0.35f else 1f
+    }
+
+    private fun hideBubble(animated: Boolean) {
+        val bubble = bubbleView
+        bubbleView = null
+        bubbleParams = null
+        if (bubble == null) return
+        if (!animated) {
+            runCatching { windowManager.removeView(bubble) }
+            return
+        }
+        bubble.animate()
+            .alpha(0f)
+            .scaleX(0.6f)
+            .scaleY(0.6f)
+            .setDuration(120L)
+            .withEndAction { runCatching { windowManager.removeView(bubble) } }
+            .start()
     }
 
     // ------------------------------------------------------------------- look
@@ -564,6 +697,13 @@ class EdgeSidebar(context: Context) {
     private companion object {
         /** Inward drag, in dp, that runs the assigned action. */
         const val TRIGGER_DP = 20
+
+        /** Round action bubble size and its icon size, in dp. */
+        const val BUBBLE_DP = 56
+        const val BUBBLE_GLYPH_DP = 26
+
+        /** Hold time on the dragged-out bubble before the long action takes over. */
+        const val LONG_HOLD_MS = 2000L
 
         /** Free space kept between the bar and a system bar, in dp. */
         const val EDGE_MARGIN_DP = 6
@@ -674,7 +814,12 @@ class EdgeSidebarSettingsActivity : Activity() {
             ).apply { setPadding(0, dp(6), 0, 0) })
         })
 
-        root.addView(settingRow("Hành động khi kéo", actionSummary()) { pickAction() })
+        root.addView(settingRow("Hành động khi kéo", actionSummary(long = false)) {
+            pickAction(long = false)
+        })
+        root.addView(settingRow("Nhấn giữ 2 giây khi kéo", actionSummary(long = true)) {
+            pickAction(long = true)
+        })
 
         val look = GlassUi.glassCard(this).apply {
             addView(GlassUi.cardTitle(this@EdgeSidebarSettingsActivity, "Kích thước và vị trí"))
@@ -1018,14 +1163,17 @@ class EdgeSidebarSettingsActivity : Activity() {
 
     // ------------------------------------------------------------ action picker
 
-    private fun actionId(): String {
-        val action = EdgeSidebarPrefs.action(this)
+    private fun actionId(long: Boolean): String {
+        val action = if (long) EdgeSidebarPrefs.actionLong(this) else EdgeSidebarPrefs.action(this)
         return if (action.isBlank()) ActionDispatcher.NONE else action
     }
 
-    private fun actionSummary(): String {
-        val action = actionId()
-        if (action == ActionDispatcher.NONE) return "Chưa gán · kéo sẽ không làm gì"
+    private fun actionSummary(long: Boolean): String {
+        val action = actionId(long)
+        if (action == ActionDispatcher.NONE) {
+            return if (long) "Chưa gán · nhấn giữ dùng hành động khi kéo"
+            else "Chưa gán · kéo sẽ không làm gì"
+        }
         return ActionDispatcher.selectedActionLabel(action)
             ?: ActionDispatcher.navLabel(this, ActionDispatcher.selectedActionType(action))
             ?: ActionDispatcher.advancedLabel(this, action)
@@ -1036,8 +1184,8 @@ class EdgeSidebarSettingsActivity : Activity() {
     }
 
     /** Same list and same second steps the gesture rows use. */
-    private fun pickAction() {
-        val current = actionId()
+    private fun pickAction(long: Boolean) {
+        val current = actionId(long)
         val actions = ActionDispatcher.pickerActions(this)
         val items = actions.map { choice ->
             GlassDialogs.Item(
@@ -1065,9 +1213,13 @@ class EdgeSidebarSettingsActivity : Activity() {
                             )
                             .putExtra(
                                 WidgetPickerActivity.EXTRA_ACTION_PICKER_TARGET,
-                                WidgetPickerActivity.ACTION_PICKER_EDGE_SIDEBAR
+                                if (long) {
+                                    WidgetPickerActivity.ACTION_PICKER_EDGE_SIDEBAR_LONG
+                                } else {
+                                    WidgetPickerActivity.ACTION_PICKER_EDGE_SIDEBAR
+                                }
                             )
-                            .putExtra(WidgetPickerActivity.EXTRA_INITIAL_ACTION, actionId())
+                            .putExtra(WidgetPickerActivity.EXTRA_INITIAL_ACTION, current)
                     )
                 }
                 choice.requiresAccessibility && !AccessibilityActionService.isConnected() -> {
@@ -1080,7 +1232,7 @@ class EdgeSidebarSettingsActivity : Activity() {
                 }
                 choice.id == ActionDispatcher.HIDE_FLOAT_BALL -> {
                     ActionDispatcher.pickHideBallDuration(this) { minutes ->
-                        commit(ActionDispatcher.hideBallId(minutes))
+                        commit(ActionDispatcher.hideBallId(minutes), long)
                     }
                 }
                 choice.id == ActionDispatcher.NAV_GROUP -> {
@@ -1098,24 +1250,24 @@ class EdgeSidebarSettingsActivity : Activity() {
                         },
                         "Chọn một nút điều hướng"
                     ) { navPicked ->
-                        navs.firstOrNull { it.id == navPicked.id }?.let { commit(it.id) }
+                        navs.firstOrNull { it.id == navPicked.id }?.let { commit(it.id, long) }
                     }
                 }
                 choice.id == ActionDispatcher.ADVANCED_SHORTCUTS -> {
                     ActionDispatcher.pickAdvancedShortcut(this, current) { chosen ->
-                        commit(chosen.id)
+                        commit(chosen.id, long)
                     }
                 }
                 choice.id == ActionDispatcher.RINGER_PRESET -> {
-                    RingerPresetDialog.choose(this, current) { encoded -> commit(encoded) }
+                    RingerPresetDialog.choose(this, current) { encoded -> commit(encoded, long) }
                 }
                 choice.id == ActionDispatcher.ROTATION_360 -> {
                     ActionDispatcher.pickRotationMode(
                         this,
                         ActionDispatcher.rotationMode(current)
-                    ) { mode -> commit(ActionDispatcher.rotationId(mode)) }
+                    ) { mode -> commit(ActionDispatcher.rotationId(mode), long) }
                 }
-                else -> commit(choice.id)
+                else -> commit(choice.id, long)
             }
         }
     }
@@ -1132,8 +1284,8 @@ class EdgeSidebarSettingsActivity : Activity() {
         }
     }
 
-    private fun commit(action: String) {
-        EdgeSidebarPrefs.setAction(this, action)
+    private fun commit(action: String, long: Boolean) {
+        if (long) EdgeSidebarPrefs.setActionLong(this, action) else EdgeSidebarPrefs.setAction(this, action)
         EdgeSidebarHost.sync(this)
         render()
     }
@@ -1201,6 +1353,7 @@ private class VerticalPositionBar(
     private val track = View(context)
     private val thumb = View(context)
     private val thumbSize = (26 * density).toInt()
+    private val ticks = ArrayList<Pair<View, Int>>()
     private var percent = initialPercent.coerceIn(0, 100)
 
     init {
@@ -1214,6 +1367,17 @@ private class VerticalPositionBar(
             setColor(GlassUi.ACCENT)
         }
         addView(track, LayoutParams((4 * density).toInt(), LayoutParams.MATCH_PARENT, Gravity.CENTER))
+        // Notches every 10%, so the thumb holds on even steps around the middle.
+        for (step in 0..TICK_STEPS) {
+            val mark = View(context)
+            mark.background = GradientDrawable().apply {
+                cornerRadius = 2 * density
+                setColor(if (step == TICK_STEPS / 2) GlassUi.ACCENT else 0x88FFFFFF.toInt())
+            }
+            val width = if (step == TICK_STEPS / 2) (16 * density).toInt() else (9 * density).toInt()
+            addView(mark, LayoutParams(width, (2 * density).toInt().coerceAtLeast(2), Gravity.CENTER))
+            ticks += mark to step * (100 / TICK_STEPS)
+        }
         addView(thumb, LayoutParams(thumbSize, thumbSize, Gravity.CENTER))
     }
 
@@ -1225,6 +1389,9 @@ private class VerticalPositionBar(
     private fun placeThumb() {
         val travel = (height - thumbSize).coerceAtLeast(1)
         thumb.translationY = travel * (percent / 100f) - travel / 2f
+        ticks.forEach { (mark, value) ->
+            mark.translationY = travel * (value / 100f) - travel / 2f
+        }
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
@@ -1243,10 +1410,18 @@ private class VerticalPositionBar(
         return true
     }
 
+    private companion object {
+        /** Notches on the position bar; 10 steps keep 50% in the middle. */
+        const val TICK_STEPS = 10
+    }
+
     private fun setPercent(y: Float) {
         val travel = (height - thumbSize).coerceAtLeast(1)
         val top = (y - thumbSize / 2f).coerceIn(0f, travel.toFloat())
-        val next = (top / travel * 100f).roundToInt().coerceIn(0, 100)
+        val raw = (top / travel * 100f).roundToInt().coerceIn(0, 100)
+        // Hold on a notch: the steps divide the bar evenly around 50%.
+        val step = 100 / TICK_STEPS
+        val next = ((raw + step / 2) / step * step).coerceIn(0, 100)
         if (next == percent) return
         percent = next
         placeThumb()

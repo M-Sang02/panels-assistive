@@ -1159,6 +1159,11 @@ class WidgetPickerActivity : Activity() {
             EdgeSidebarHost.sync(this)
             return true
         }
+        if (target == ACTION_PICKER_EDGE_SIDEBAR_LONG) {
+            EdgeSidebarPrefs.setActionLong(this, action)
+            EdgeSidebarHost.sync(this)
+            return true
+        }
         if (target.startsWith(ACTION_PICKER_TAP_PREFIX)) {
             val count = target.removePrefix(ACTION_PICKER_TAP_PREFIX).toIntOrNull()
             if (count != null) {
@@ -1391,6 +1396,8 @@ class WidgetPickerActivity : Activity() {
         const val ACTION_PICKER_QUICK_TILE_SECONDARY = "quick_tile_secondary"
         /** Edge handle action, shared with the gesture action list. */
         const val ACTION_PICKER_EDGE_SIDEBAR = "edge_sidebar"
+        /** Edge handle action used after a 2 second hold during the drag. */
+        const val ACTION_PICKER_EDGE_SIDEBAR_LONG = "edge_sidebar_long"
         /** Followed by the tap count, e.g. "tap_5" for the custom tap gesture. */
         const val ACTION_PICKER_TAP_PREFIX = "tap_"
         const val EXTRA_ITEM_TYPE = "com.manh.panelsassistive.extra.PANEL_ITEM_TYPE"
