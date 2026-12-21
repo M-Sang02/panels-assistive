@@ -1448,3 +1448,34 @@
 ### Kiểm chứng
 - Ngoặc `{`/`}` cân bằng ở `FloatBallService.kt` (1110/1110), ngoặc tròn 3827/3827.
 - Trên máy: mở menu vòng cung đủ 12 ô, xem cả 12 nút cùng độ mờ; thử thêm/bớt ô; thử khi tắt Trợ năng (nút hiện nền tối, không mờ); kéo bóng nổi khi menu mở xem menu đi theo.
+
+## v44 — Nhấn giữ ô trống hiện bút + chọn ô tạm bôi đen + nút sửa chỉ hiện khi chọn
+
+### Yêu cầu (đã làm)
+- Nhấn giữ ô trống trong bảng tiện ích và bảng thanh bên: nút nổi là icon bút của chế độ sửa, không còn là dấu cộng.
+- Nhấn nút bút: vào chế độ sửa, ô trống đó được tạm tô đen (bo góc nhẹ, viền trắng).
+- Trong chế độ sửa, chạm ô trống khác thì ô đen chuyển sang ô đó.
+- Mở chế độ sửa từ nhấn giữ bóng nổi hoặc vuốt mép thanh bên: chưa có ô đen, thêm mới vào ô trống đầu tiên như cũ; chạm ô trống nào thì ô đó tô đen.
+- Có ô đen mà nhấn "+" trong hộp công cụ: mục mới thay vào đúng ô đó, ô đen biến mất.
+- Có ô đen mà chạm vào widget/app đã có: ô đen bỏ đi, mục đó được chọn.
+- Chế độ bút mặc định: chỉ mục được chạm mới hiện nút xoá / tỉ lệ / di chuyển. Chế độ chỉ xoá, chỉ tỉ lệ, chỉ di chuyển: mọi mục hiện nút tương ứng.
+- Nút của mục được chọn nổi trên các mục khác.
+- Nhấn nút di chuyển ở chế độ bút: mọi mục hiện nút di chuyển để đổi nhanh mục cần di chuyển; đóng hộp di chuyển (hoặc nhấn lại nút của mục đang di chuyển) thì về chế độ cũ.
+
+### Thay đổi trong mã
+- `FloatBallService`: thêm `popupEditCellPosition`, `popupSelectedItemId`, `popupMoveAll`, `popupBlankCells`, `popupItemHolders`, `popupItemData`.
+- `populateWidgetList`: ghi nhớ ô trống và holder từng mục; ô đã có mục thì bỏ chọn; ô trống nhận chạm để `selectPopupEditCell`.
+- `enterPanelEditMode(cell)` nhận ô cần chọn; `exitPanelEditMode` đặt lại mọi trạng thái chọn.
+- `createPopupItem`: thêm lớp trong suốt bắt chạm để chọn mục (`onPopupItemTapped`) thay cho việc hiện nút ngay.
+- `applyPopupItemControls` thay `showPopupItemControls`: chọn nút theo chế độ, nâng `elevation` cho mục được chọn và cho holder.
+- `onPopupMoveTap` + `openPopupMoveDialog`: đổi nhanh mục cần di chuyển.
+- `showInlineEditButton` (trước là `showInlineAddButton`): icon `pencil`, mở chế độ sửa tại ô.
+- Nút "+" trong hộp công cụ dùng `popupEditCellPosition` nếu có.
+- `PanelEditDialogs.isMoveShowing()`.
+
+### Chưa làm
+- Chưa biên dịch trên máy này (không có JDK/Android SDK).
+
+### Kiểm chứng
+- Ngoặc `{`/`}` cân bằng ở `FloatBallService.kt` (1210/1210) và `PanelEditDialogs.kt` (98/98).
+- Trên máy: nhấn giữ ô trống xem nút bút; chạm bút rồi chạm ô trống khác; nhấn "+" khi có ô đen; chạm widget khi có ô đen; xem nút chỉ hiện ở mục được chạm; nhấn nút di chuyển để đổi mục.

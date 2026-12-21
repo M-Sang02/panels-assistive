@@ -46,6 +46,9 @@ object EdgeSidebarPrefs {
     /** The strip stays at most 1dp away from the screen edge. */
     const val STRIP_GAP_DP = 1
 
+    /** Base free space between the open side panel and the screen edge. */
+    const val PANEL_GAP_DP = 10
+
     private const val FILE_NAME = "panels_assistive"
     private const val KEY_ENABLED = "edge_sidebar_enabled"
     private const val KEY_EDGE = "edge_sidebar_edge"
@@ -104,6 +107,17 @@ object EdgeSidebarPrefs {
 
     fun setBarThicknessDp(context: Context, value: Int) {
         store(context).edit().putInt(KEY_HANDLE_THICKNESS, value.coerceIn(2, 16)).apply()
+    }
+
+    /**
+     * Gap between the open side panel and the screen edge, in dp. The panel
+     * keeps [PANEL_GAP_DP]; from a 9dp thick bar it also leaves 2dp of free
+     * space past the bar, so the panel never covers the handle.
+     */
+    fun panelGapDp(context: Context): Int {
+        val thickness = barThicknessDp(context)
+        if (thickness < 9) return PANEL_GAP_DP
+        return STRIP_GAP_DP + thickness + 2
     }
 
     /** Centre of the bar as a share of the screen height. */
@@ -329,6 +343,27 @@ class EdgeSidebar(context: Context) {
         if (covered == value) return
         covered = value
         if (covered) removeStrip() else attach()
+    }
+
+    /**
+     * Raises the handle above an open panel. The panel window is created later,
+     * so without this the handle stays behind it and a second edge drag never
+     * reaches the strip.
+     */
+    fun bringToFront() {
+        val view = stripView ?: return
+        val params = stripParams ?: return
+        if (!stripAttached) return
+        runCatching {
+            windowManager.removeView(view)
+            windowManager.addView(view, params)
+        }.onFailure {
+            // Never leave the handle half removed: rebuild it from the prefs.
+            stripView = null
+            stripParams = null
+            stripAttached = false
+            attachStrip()
+        }
     }
 
     /** Moves the handle at once, used by the position panel while dragging. */
@@ -636,6 +671,11 @@ object EdgeSidebarHost {
     /** Hides the handle while a float-ball panel occupies the screen. */
     fun setCovered(context: Context, covered: Boolean) {
         sidebar?.setCovered(covered)
+    }
+
+    /** Puts the handle above an open side panel so a second drag can reach it. */
+    fun bringToFront(context: Context) {
+        sidebar?.bringToFront()
     }
 
     fun release() {
