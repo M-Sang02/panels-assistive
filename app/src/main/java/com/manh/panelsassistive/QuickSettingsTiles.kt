@@ -132,6 +132,7 @@ object QuickSettingsTiles {
             ActionDispatcher.FLASHLIGHT -> AppPrefs.flashlightEnabled(context)
             ActionDispatcher.KEEP_SCREEN_ON -> AppPrefs.keepScreenOn(context)
             ActionDispatcher.TOGGLE_FLOAT_BALL -> AppPrefs.floatBallEnabled(context) && FloatBallService.running
+            ActionDispatcher.TOGGLE_SIDEBAR -> EdgeSidebarPrefs.enabled(context)
             ActionDispatcher.BACKGROUND_RECORDING -> BackgroundRecordingService.isActive
             ActionDispatcher.PAUSE_ACCESSIBILITY -> AccessibilityActionService.isConnected()
             ActionDispatcher.ROTATION_360 -> {
@@ -149,7 +150,8 @@ object QuickSettingsTiles {
             ActionDispatcher.RADIAL_MENU,
             ActionDispatcher.BRIGHTNESS_SLIDER,
             ActionDispatcher.MEDIA_VOLUME,
-            ActionDispatcher.TOGGLE_FLOAT_BALL
+            ActionDispatcher.TOGGLE_FLOAT_BALL,
+            ActionDispatcher.TOGGLE_SIDEBAR
         )
 }
 

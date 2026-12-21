@@ -20,8 +20,8 @@ android {
         applicationId = "com.manh.panelsassistive"
         minSdk = 23
         targetSdk = 34
-        versionCode = 30
-        versionName = "0.3.0"
+        versionCode = 40
+        versionName = "0.4.0"
     }
 }
 

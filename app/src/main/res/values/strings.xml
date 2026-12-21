@@ -317,6 +317,7 @@
     <string name="action_flashlight">Toggle flashlight</string>
     <string name="action_background_recording">Quick background recording</string>
     <string name="action_toggle_float_ball">Toggle Float Ball</string>
+    <string name="action_toggle_sidebar">Toggle side bar</string>
     <string name="shortcut_toggle_float_ball">Toggle Float Ball</string>
     <string name="shortcut_toggle_float_ball_long">Turn the floating ball on or off</string>
     <string name="shortcut_media_volume">Media volume</string>

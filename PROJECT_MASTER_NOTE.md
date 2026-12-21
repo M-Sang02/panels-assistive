@@ -1570,3 +1570,45 @@
 ### Kiểm chứng
 - Ngoặc `{`/`}` cân bằng: `FloatBallService.kt` 1232/1232; không còn tham chiếu `addState`/`setAddState`/`drawAddGlyph`.
 - Trên máy: vào sửa rồi nhấn back; xem bóng nổi về icon cũ; xem hộp công cụ có bút đang chọn và nút "+" bên dưới; nhấn bóng để thoát sửa; nhấn giữ mép ngoài thanh xem hộp công cụ nằm đối diện.
+
+## 2026-12-21 (3)
+
+### Yêu cầu
+- Kiểm tra sao lưu có lưu hết không.
+- "Khi chạm ngoài bảng" có thêm lựa chọn riêng cho bảng thanh bên; thanh trượt sáng hơn.
+- Cài mới giống ảnh: màu sắc, độ trong suốt, bật/tắt, cài đặt; lần đầu có sẵn widget nhạc của app, các bảng tạo sau để trống trừ khi nhấn copy.
+
+### Thay đổi trong mã
+- `AssistiveCore.kt`: thêm target `side` (`outside_panel_side`, `outside_side_action`) cho "Khi chạm ngoài bảng".
+- `AssistiveCore.kt`: mặc định mới `showPanelLabels = true`, `panelFreeMode = true`, `landscapeWidgetLayoutEnabled = true`.
+- `AssistiveCore.kt`: mặc định bảng thanh bên: 2 cột × 8 hàng, ô 80dp, phạm vi 2×6, bo góc 40dp, viền 0.5dp/25%, bật làm mờ trong phạm vi bảng.
+- `AssistiveCore.kt`: `seedFirstPanelWidget()` gắn widget nhạc của app (`GlassMusicWidget`, 2×2) vào bảng tiện ích đầu tiên đúng một lần lúc cài mới; `handleRestoreResult()` xử lý `REQUEST_SEED_BOARD`.
+- `MainActivity.kt`: gọi `AppPrefs.seedFirstPanelWidget(this)` trong `onResume`.
+- `FloatBallService.kt`: `outsidePanelMode()` dùng cài đặt riêng `side` khi bảng thanh bên đang mở.
+- `AdvancedSettingsActivity.kt`: thêm dòng "Bảng thanh bên" vào trang "Khi chạm ngoài bảng".
+- `EdgeSidebar.kt`: mặc định mới cho thanh bên (bật, màu 21/36/56, viền bật màu 124/190/255, dài 55dp, dày 5dp, vùng chạm 15dp; ngang: dài 50dp, dày 5dp, chạm 15dp, vị trí 30%); thanh trượt vị trí có rãnh trắng sáng và núm viền trắng.
+- `GlassUi.kt`: rãnh thanh trượt sáng hơn (alpha 72).
+
+### Chưa làm
+- Chưa biên dịch, chưa chạy máy (không có JDK/Android SDK).
+- Widget nhạc lần đầu cần hệ thống xác nhận bind một lần; nếu máy chặn thì bảng vẫn trống.
+
+## 2026-12-21 (4)
+
+### Yêu cầu
+- Cài mới KHÔNG tự bật bóng nổi, KHÔNG tự bật thanh bên; người mới bật thủ công.
+- Bảng đầu tiên lúc cài mới có cả Widget nhạc (2×2) và widget Âm lượng ngang (2×1) như ảnh.
+- Thêm hành động "Bật/tắt thanh bên" vào danh sách hành động.
+- Nâng phiên bản 0.3.0 → 0.4.0.
+
+### Thay đổi trong mã
+- `EdgeSidebarPrefs.enabled`: mặc định lại `false` (bóng nổi vốn đã mặc định `false`).
+- `AppPrefs.FIRST_PANEL_SEED`: danh sách 2 widget của app (`GlassMusicWidget` 2×2, `GlassVolumeHorizontalWidget` 2×1); `seedFirstPanelWidget()` gắn lần lượt, đếm bằng `first_panel_seeded_count`; người dùng cũ (đã có `portrait_panels` mà chưa seed) được bỏ qua.
+- `ActionDispatcher.TOGGLE_SIDEBAR = "toggle_sidebar"`: thêm vào `SELECTABLE_ACTION_IDS` và thứ tự hành động; bật khi chưa có quyền hiển thị trên ứng dụng khác thì báo lỗi, ngược lại bật/tắt và `EdgeSidebarHost.sync`.
+- `ActionGlyphView`: glyph `panel-right`; `QuickSettingsTiles`: trạng thái hoạt động + cần quyền overlay; `FloatBallService.launchExpansionShortcut`: đóng bảng trước khi đổi thanh bên.
+- Chuỗi `action_toggle_sidebar` cho cả `values` và `values-vi`.
+- `app/build.gradle.kts`: `versionCode 40`, `versionName "0.4.0"`.
+
+### Chưa làm
+- Chưa biên dịch, chưa chạy máy (không có JDK/Android SDK).
+- Lần cài mới có thể hiện hộp thoại xác nhận bind widget của hệ thống một lần.

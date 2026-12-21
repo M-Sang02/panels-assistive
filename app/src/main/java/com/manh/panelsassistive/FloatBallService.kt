@@ -4745,6 +4745,7 @@ class FloatBallService : Service() {
             (shortcut.value == ActionDispatcher.CIRCLE_SEARCH ||
                 shortcut.value == ActionDispatcher.BACKGROUND_RECORDING ||
                 shortcut.value == ActionDispatcher.TOGGLE_FLOAT_BALL ||
+                shortcut.value == ActionDispatcher.TOGGLE_SIDEBAR ||
                 shortcut.value == ActionDispatcher.WIDGET_POPUP ||
                 shortcut.value == ActionDispatcher.EXPANSION_PANEL ||
                 shortcut.value == ActionDispatcher.RADIAL_MENU ||
@@ -5420,10 +5421,13 @@ class FloatBallService : Service() {
      * pages keep their own setting, everything else follows "Hiệu ứng".
      */
     private fun outsidePanelMode(surface: OverlaySurface): Int? {
-        val target = when (surface) {
-            OverlaySurface.WIDGETS -> "widgets"
-            OverlaySurface.EXPANSION -> "expansion"
-            OverlaySurface.RADIAL -> "radial"
+        // The side panel is the widget panel docked to an edge, so it has its
+        // own outside-touch choice instead of sharing the widget panel one.
+        val target = when {
+            surface == OverlaySurface.WIDGETS && sidePanelOpen -> "side"
+            surface == OverlaySurface.WIDGETS -> "widgets"
+            surface == OverlaySurface.EXPANSION -> "expansion"
+            surface == OverlaySurface.RADIAL -> "radial"
             else -> return null
         }
         return if (AppPrefs.outsidePanelAppliesTo(this, target)) {

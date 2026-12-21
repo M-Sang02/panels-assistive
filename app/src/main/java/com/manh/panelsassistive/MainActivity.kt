@@ -69,6 +69,7 @@ class MainActivity : Activity() {
             GlassWidgets.refreshAll(this)
             Toast.makeText(this, "Đã khôi phục nội dung widget ảnh.", Toast.LENGTH_SHORT).show()
         }
+        AppPrefs.seedFirstPanelWidget(this)
         val openHome = intent.getBooleanExtra(EXTRA_OPEN_HOME, false)
         if (openHome) {
             intent.removeExtra(EXTRA_OPEN_HOME)

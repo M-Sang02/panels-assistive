@@ -94,7 +94,7 @@ object EdgeSidebarPrefs {
 
     /** Touch strip width in dp; kept narrow so it never fights a screen swipe. */
     fun stripWidthDp(context: Context) =
-        store(context).getInt(KEY_STRIP_WIDTH, 16).coerceIn(10, 32)
+        store(context).getInt(KEY_STRIP_WIDTH, 15).coerceIn(10, 32)
 
     fun setStripWidthDp(context: Context, value: Int) {
         store(context).edit().putInt(KEY_STRIP_WIDTH, value.coerceIn(10, 32)).apply()
@@ -102,7 +102,7 @@ object EdgeSidebarPrefs {
 
     /** Length of the visible bar in dp; it grows from the centre both ways. */
     fun barLengthDp(context: Context) =
-        store(context).getInt(KEY_HANDLE_LENGTH, 72).coerceIn(24, 240)
+        store(context).getInt(KEY_HANDLE_LENGTH, 55).coerceIn(24, 240)
 
     fun setBarLengthDp(context: Context, value: Int) {
         store(context).edit().putInt(KEY_HANDLE_LENGTH, value.coerceIn(24, 240)).apply()
@@ -110,7 +110,7 @@ object EdgeSidebarPrefs {
 
     /** Thickness of the visible bar in dp; it grows left and right. */
     fun barThicknessDp(context: Context) =
-        store(context).getInt(KEY_HANDLE_THICKNESS, 6).coerceIn(2, 16)
+        store(context).getInt(KEY_HANDLE_THICKNESS, 5).coerceIn(2, 16)
 
     fun setBarThicknessDp(context: Context, value: Int) {
         store(context).edit().putInt(KEY_HANDLE_THICKNESS, value.coerceIn(2, 16)).apply()
@@ -148,7 +148,7 @@ object EdgeSidebarPrefs {
         store(context).edit().putString(KEY_PANEL_ID, id).apply()
     }
 
-    fun color(context: Context) = store(context).getInt(KEY_COLOR, Color.rgb(24, 41, 61))
+    fun color(context: Context) = store(context).getInt(KEY_COLOR, Color.rgb(21, 36, 56))
 
     fun setColor(context: Context, color: Int) {
         store(context).edit().putInt(KEY_COLOR, color).apply()
@@ -161,13 +161,16 @@ object EdgeSidebarPrefs {
         store(context).edit().putInt(KEY_COLOR_OPACITY, value.coerceIn(0, 100)).apply()
     }
 
-    fun borderEnabled(context: Context) = store(context).getBoolean(KEY_BORDER, false)
+    fun borderEnabled(context: Context) = store(context).getBoolean(KEY_BORDER, true)
 
     fun setBorderEnabled(context: Context, enabled: Boolean) {
         store(context).edit().putBoolean(KEY_BORDER, enabled).apply()
     }
 
-    fun borderColor(context: Context) = store(context).getInt(KEY_BORDER_COLOR, Color.WHITE)
+    fun borderColor(context: Context) = store(context).getInt(
+        KEY_BORDER_COLOR,
+        Color.rgb(124, 190, 255)
+    )
 
     fun setBorderColor(context: Context, color: Int) {
         store(context).edit().putInt(KEY_BORDER_COLOR, color).apply()
@@ -189,21 +192,21 @@ object EdgeSidebarPrefs {
     }
 
     fun landscapeBarLengthDp(context: Context) =
-        store(context).getInt(KEY_LAND_HEIGHT, 56).coerceIn(24, 240)
+        store(context).getInt(KEY_LAND_HEIGHT, 50).coerceIn(24, 240)
 
     fun setLandscapeBarLengthDp(context: Context, value: Int) {
         store(context).edit().putInt(KEY_LAND_HEIGHT, value.coerceIn(24, 240)).apply()
     }
 
     fun landscapeStripWidthDp(context: Context) =
-        store(context).getInt(KEY_LAND_STRIP, 10).coerceIn(10, 32)
+        store(context).getInt(KEY_LAND_STRIP, 15).coerceIn(10, 32)
 
     fun setLandscapeStripWidthDp(context: Context, value: Int) {
         store(context).edit().putInt(KEY_LAND_STRIP, value.coerceIn(10, 32)).apply()
     }
 
     fun landscapeBarThicknessDp(context: Context) =
-        store(context).getInt(KEY_LAND_THICKNESS, 6).coerceIn(2, 16)
+        store(context).getInt(KEY_LAND_THICKNESS, 5).coerceIn(2, 16)
 
     fun setLandscapeBarThicknessDp(context: Context, value: Int) {
         store(context).edit().putInt(KEY_LAND_THICKNESS, value.coerceIn(2, 16)).apply()
@@ -211,7 +214,7 @@ object EdgeSidebarPrefs {
 
     /** Centre of the bar as a share of the screen height in landscape. */
     fun landscapePositionPercent(context: Context) =
-        store(context).getInt(KEY_LAND_POSITION, 50).coerceIn(0, 100)
+        store(context).getInt(KEY_LAND_POSITION, 30).coerceIn(0, 100)
 
     fun setLandscapePositionPercent(context: Context, value: Int) {
         store(context).edit().putInt(KEY_LAND_POSITION, value.coerceIn(0, 100)).apply()
@@ -249,29 +252,29 @@ object EdgeSidebarPrefs {
             edge = prefs.getInt(KEY_EDGE, EDGE_RIGHT).coerceIn(0, 1),
             landscape = rotated,
             stripWidthDp = if (rotated) {
-                prefs.getInt(KEY_LAND_STRIP, 10).coerceIn(10, 32)
+                prefs.getInt(KEY_LAND_STRIP, 15).coerceIn(10, 32)
             } else {
-                prefs.getInt(KEY_STRIP_WIDTH, 16).coerceIn(10, 32)
+                prefs.getInt(KEY_STRIP_WIDTH, 15).coerceIn(10, 32)
             },
             barLengthDp = if (rotated) {
-                prefs.getInt(KEY_LAND_HEIGHT, 56).coerceIn(24, 240)
+                prefs.getInt(KEY_LAND_HEIGHT, 50).coerceIn(24, 240)
             } else {
-                prefs.getInt(KEY_HANDLE_LENGTH, 72).coerceIn(24, 240)
+                prefs.getInt(KEY_HANDLE_LENGTH, 55).coerceIn(24, 240)
             },
             barThicknessDp = if (rotated) {
-                prefs.getInt(KEY_LAND_THICKNESS, 6).coerceIn(2, 16)
+                prefs.getInt(KEY_LAND_THICKNESS, 5).coerceIn(2, 16)
             } else {
-                prefs.getInt(KEY_HANDLE_THICKNESS, 6).coerceIn(2, 16)
+                prefs.getInt(KEY_HANDLE_THICKNESS, 5).coerceIn(2, 16)
             },
             positionPercent = if (rotated) {
-                prefs.getInt(KEY_LAND_POSITION, 50).coerceIn(0, 100)
+                prefs.getInt(KEY_LAND_POSITION, 30).coerceIn(0, 100)
             } else {
                 prefs.getInt(KEY_POSITION, 50).coerceIn(0, 100)
             },
-            color = prefs.getInt(KEY_COLOR, Color.rgb(24, 41, 61)),
+            color = prefs.getInt(KEY_COLOR, Color.rgb(21, 36, 56)),
             colorOpacity = prefs.getInt(KEY_COLOR_OPACITY, 80).coerceIn(0, 100),
-            borderEnabled = prefs.getBoolean(KEY_BORDER, false),
-            borderColor = prefs.getInt(KEY_BORDER_COLOR, Color.WHITE),
+            borderEnabled = prefs.getBoolean(KEY_BORDER, true),
+            borderColor = prefs.getInt(KEY_BORDER_COLOR, Color.rgb(124, 190, 255)),
             borderOpacity = prefs.getInt(KEY_BORDER_OPACITY, 80).coerceIn(0, 100),
             restEnabled = prefs.getBoolean(KEY_REST_ENABLED, false),
             restDelaySeconds = prefs.getInt(KEY_REST_DELAY, 8).coerceIn(2, 60),
@@ -1420,13 +1423,15 @@ private class VerticalPositionBar(
 
     init {
         isClickable = true
+        // Bright track: it sits on the solid dark dialog background.
         track.background = GradientDrawable().apply {
             cornerRadius = 5 * density
-            setColor(0x66FFFFFF)
+            setColor(0xE6FFFFFF.toInt())
         }
         thumb.background = GradientDrawable().apply {
             shape = GradientDrawable.OVAL
             setColor(GlassUi.ACCENT)
+            setStroke((2 * density).toInt(), Color.WHITE)
         }
         addView(track, LayoutParams((6 * density).toInt(), LayoutParams.MATCH_PARENT, Gravity.CENTER))
         addView(thumb, LayoutParams(thumbSize, thumbSize, Gravity.CENTER))

@@ -225,7 +225,7 @@ class AdvancedSettingsActivity : Activity() {
     private fun outsideTouchEntryCard(): LinearLayout = GlassUi.glassCard(this).apply {
         val activity = this@AdvancedSettingsActivity
         addView(cardHeader("pointer", "Khi chạm ngoài bảng"))
-        addView(label("Cài cách đóng và thao tác ngoài cho từng bảng.", 13, GlassUi.TEXT_SECONDARY)
+        addView(label("Cài cách đóng và thao tác ngoài cho từng bảng, gồm bảng thanh bên.", 13, GlassUi.TEXT_SECONDARY)
             .apply { setPadding(0, dp(8), 0, dp(4)) })
         addView(LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -262,6 +262,7 @@ class AdvancedSettingsActivity : Activity() {
         )
         listOf(
             "widgets" to "Bảng tiện ích",
+            "side" to "Bảng thanh bên",
             "expansion" to "Bảng mở rộng",
             "radial" to "Menu vòng cung"
         ).forEach { (target, title) ->

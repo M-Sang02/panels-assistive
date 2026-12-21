@@ -401,7 +401,7 @@ object GlassUi {
     fun slider(context: Context): SeekBar = NumericEntrySeekBar(context).apply {
         splitTrack = false
         progressTintList = ColorStateList.valueOf(SLIDER_FILL)
-        progressBackgroundTintList = ColorStateList.valueOf(Color.argb(40, 255, 255, 255))
+        progressBackgroundTintList = ColorStateList.valueOf(Color.argb(72, 255, 255, 255))
         thumbTintList = ColorStateList.valueOf(SLIDER_COLOR)
     }
 

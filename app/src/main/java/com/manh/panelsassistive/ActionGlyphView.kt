@@ -40,6 +40,7 @@ class ActionGlyphView(
             ActionDispatcher.NAV_GROUP -> "layers"
             ActionDispatcher.CALL_ASSISTANT -> "mic"
             ActionDispatcher.TOGGLE_FLOAT_BALL -> "circle-dot"
+            ActionDispatcher.TOGGLE_SIDEBAR -> "panel-right"
             ActionDispatcher.HIDE_FLOAT_BALL -> "eye-off"
             ActionDispatcher.ACCESSIBILITY_SETTINGS -> "accessibility"
             ActionDispatcher.PAUSE_ACCESSIBILITY -> "accessibility"
