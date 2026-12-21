@@ -17,7 +17,6 @@ class ActionGlyphView(
             ActionDispatcher.BACKGROUND_RECORDING -> "audio-lines"
             ActionDispatcher.WIDGET_POPUP -> "square-stack"
             ActionDispatcher.EXPANSION_PANEL -> "sliders-horizontal"
-            ActionDispatcher.EDGE_PANEL -> "layout-grid"
             ActionDispatcher.RADIAL_MENU -> "orbit"
             ActionDispatcher.BRIGHTNESS_SLIDER -> "sun"
             ActionDispatcher.MEDIA_VOLUME -> "volume-2"

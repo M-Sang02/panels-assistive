@@ -274,7 +274,6 @@ object AppPrefs {
     private const val KEY_LANDSCAPE_SIDE_PANELS = "landscape_side_panels"
     private const val KEY_CURRENT_PORTRAIT_SIDE_PANEL = "current_portrait_side_panel"
     private const val KEY_CURRENT_LANDSCAPE_SIDE_PANEL = "current_landscape_side_panel"
-    private const val KEY_SIDE_PANELS_SEEDED = "side_panels_seeded"
     private const val KEY_SIDE_PANEL_EDGE = "side_panel_edge"
     private const val KEY_PANEL_EDGE_PADDING_MIGRATED = "panel_edge_padding_migrated"
     private const val KEY_PANEL_BACKGROUNDS_MIGRATED = "panel_backgrounds_migrated"
@@ -1889,15 +1888,6 @@ object AppPrefs {
         else -> KEY_CURRENT_PORTRAIT_PANEL
     }
 
-    /** The first side panel list starts as a copy of the widget panels. */
-    private fun seedSidePanels(context: Context, landscape: Boolean) {
-        val prefs = store(context)
-        if (prefs.getBoolean(KEY_SIDE_PANELS_SEEDED, false)) return
-        val copies = panelPages(context, landscape).map { it.copy(id = UUID.randomUUID().toString()) }
-        savePanelPages(context, landscape, copies, copies.first().id, side = true)
-        prefs.edit().putBoolean(KEY_SIDE_PANELS_SEEDED, true).apply()
-    }
-
     /** Which screen edge the side panel docks to: 0 = left, 1 = right. */
     fun sidePanelEdge(context: Context) = store(context).getInt(KEY_SIDE_PANEL_EDGE, 1).coerceIn(0, 1)
 
@@ -1912,7 +1902,6 @@ object AppPrefs {
     ): List<WidgetPanelPage> {
         migratePanelEdgePadding(context)
         migratePanelBackgrounds(context)
-        if (side) seedSidePanels(context, landscape)
         val key = panelPagesKey(landscape, side)
         val serialized = store(context).getString(key, null)
             ?: return defaultPanel(context, landscape, side)
@@ -2107,7 +2096,31 @@ object AppPrefs {
         val blurOn = widgetPanelBlurEnabled(context)
         val blurRadius = widgetPanelBlurRadius(context)
         val blurScope = widgetPanelBlurScope(context)
-        val page = if (kind == PanelKind.APP) {
+        val page = if (side) {
+            // Both kinds of side panel start from the same reference look, so the
+            // saved settings always match what the editor shows.
+            WidgetPanelPage(
+                id = UUID.randomUUID().toString(),
+                name = name,
+                kind = if (kind == PanelKind.APP) PanelKind.APP else PanelKind.WIDGET,
+                columns = SIDE_COLUMNS,
+                rows = SIDE_ROWS,
+                cellWidthDp = SIDE_CELL_DP,
+                rowHeightDp = SIDE_CELL_DP,
+                areaColumns = SIDE_AREA_COLUMNS,
+                areaRows = SIDE_AREA_ROWS,
+                areaPaddingDp = 0,
+                backgroundOpacity = opacity,
+                backgroundColor = background,
+                cornerDp = SIDE_CORNER_DP,
+                borderEnabled = true,
+                borderAlpha = SIDE_BORDER_ALPHA,
+                borderWidthDp = 1f,
+                blurEnabled = false,
+                blurRadius = blurRadius,
+                blurScope = BLUR_SCOPE_PANEL
+            )
+        } else if (kind == PanelKind.APP) {
             WidgetPanelPage(
                 id = UUID.randomUUID().toString(),
                 name = name,
@@ -3973,17 +3986,34 @@ object AppPrefs {
                 else -> "portrait-default"
             },
             name = context.getString(R.string.default_panel_name),
+            columns = if (side) SIDE_COLUMNS else 10,
+            rows = if (side) SIDE_ROWS else 10,
+            cellWidthDp = if (side) SIDE_CELL_DP else 30,
+            rowHeightDp = if (side) SIDE_CELL_DP else 30,
+            areaColumns = if (side) SIDE_AREA_COLUMNS else 10,
+            areaRows = if (side) SIDE_AREA_ROWS else 10,
+            areaPaddingDp = 0,
             backgroundOpacity = popupPanelOpacity(context),
             backgroundColor = popupPanelColor(context),
-            cornerDp = popupPanelCorner(context),
-            borderEnabled = widgetPanelBorderEnabled(context),
-            borderAlpha = widgetPanelBorderAlpha(context),
-            borderWidthDp = widgetPanelBorderWidth(context),
-            blurEnabled = widgetPanelBlurEnabled(context),
+            cornerDp = if (side) SIDE_CORNER_DP else popupPanelCorner(context),
+            borderEnabled = if (side) true else widgetPanelBorderEnabled(context),
+            borderAlpha = if (side) SIDE_BORDER_ALPHA else widgetPanelBorderAlpha(context),
+            borderWidthDp = if (side) 1f else widgetPanelBorderWidth(context),
+            blurEnabled = if (side) false else widgetPanelBlurEnabled(context),
             blurRadius = widgetPanelBlurRadius(context),
-            blurScope = widgetPanelBlurScope(context)
+            blurScope = if (side) BLUR_SCOPE_PANEL else widgetPanelBlurScope(context)
         )
     )
+
+    // Side panel defaults from the design reference: 5 x 8 grid of 80dp cells,
+    // a 2 x 6 panel area, 24dp corners and a thin rim.
+    private const val SIDE_COLUMNS = 5
+    private const val SIDE_ROWS = 8
+    private const val SIDE_CELL_DP = 80
+    private const val SIDE_AREA_COLUMNS = 2
+    private const val SIDE_AREA_ROWS = 6
+    private const val SIDE_CORNER_DP = 24
+    private const val SIDE_BORDER_ALPHA = 64
 
     private const val TAG = "AppPrefs"
 }
@@ -4073,8 +4103,6 @@ data class SelectedAppAction(
 
 object ActionDispatcher {
     const val WIDGET_POPUP = "widget_popup"
-    /** Widget panel opened with the panel chosen in the edge settings. */
-    const val EDGE_PANEL = "edge_panel"
     const val EXPANSION_PANEL = "expansion_panel"
     const val RADIAL_MENU = "radial_menu"
     const val BRIGHTNESS_SLIDER = "brightness_slider"
@@ -4118,6 +4146,26 @@ object ActionDispatcher {
 
     val NAV_IDS = setOf(NAV_BACK, NAV_HOME, NAV_RECENTS)
 
+    private const val PREFS_FILE = "panels_assistive"
+    private const val KEY_EDGE_ACTION_CLEARED = "edge_panel_action_cleared"
+
+    /**
+     * The side panel now belongs to the edge handle alone, so a stored
+     * "edge_panel" action can no longer be picked. Any leftover assignment is
+     * reset once so no gesture keeps a dead action.
+     */
+    fun dropEdgePanelActions(context: Context) {
+        val prefs = context.getSharedPreferences(PREFS_FILE, Context.MODE_PRIVATE)
+        if (prefs.getBoolean(KEY_EDGE_ACTION_CLEARED, false)) return
+        val editor = prefs.edit()
+        prefs.all.forEach { (key, value) ->
+            if (value is String && (value == "edge_panel" || value.startsWith("edge_panel:"))) {
+                editor.putString(key, NONE)
+            }
+        }
+        editor.putBoolean(KEY_EDGE_ACTION_CLEARED, true).apply()
+    }
+
     private const val MAX_HIDE_MINUTES = 24 * 60
     private val appLaunchHandler = Handler(Looper.getMainLooper())
     private val appLaunchLock = Any()
@@ -4131,7 +4179,7 @@ object ActionDispatcher {
     )
 
     private val SELECTABLE_ACTION_IDS = QUICK_ACTION_IDS + setOf(
-        EXPANSION_PANEL, EDGE_PANEL, MEDIA_VOLUME, BRIGHTNESS_SLIDER, TOGGLE_FLOAT_BALL,
+        EXPANSION_PANEL, MEDIA_VOLUME, BRIGHTNESS_SLIDER, TOGGLE_FLOAT_BALL,
         OPEN_APP, RINGER_PRESET
     )
 
@@ -4144,7 +4192,6 @@ object ActionDispatcher {
         add(ActionChoice(NONE, context.getString(R.string.action_none)))
         add(ActionChoice(HIDE_FLOAT_BALL, context.getString(R.string.action_hide_float_ball)))
         add(ActionChoice(WIDGET_POPUP, context.getString(R.string.action_widget_popup)))
-        add(ActionChoice(EDGE_PANEL, context.getString(R.string.action_edge_panel)))
         add(ActionChoice(EXPANSION_PANEL, context.getString(R.string.action_expansion_panel)))
         add(ActionChoice(RADIAL_MENU, context.getString(R.string.action_radial_menu)))
         add(ActionChoice(MEDIA_VOLUME, context.getString(R.string.action_media_volume)))
@@ -4699,12 +4746,6 @@ object ActionDispatcher {
             NONE -> Unit
             WIDGET_POPUP ->
                 FloatBallService.start(context, FloatBallService.ACTION_SHOW_POPUP)
-            EDGE_PANEL -> FloatBallService.start(
-                context,
-                FloatBallService.ACTION_SHOW_POPUP,
-                EdgeSidebarPrefs.panelId(context).takeIf { it.isNotBlank() },
-                side = true
-            )
             EXPANSION_PANEL ->
                 FloatBallService.start(context, FloatBallService.ACTION_SHOW_EXPANSION_PANEL)
             RADIAL_MENU ->

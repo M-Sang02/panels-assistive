@@ -168,6 +168,9 @@
     <string name="panel_kind_widget_caption">10×10 grid, 30dp cells — keeps the current ratio</string>
     <string name="panel_kind_app">App panel</string>
     <string name="panel_kind_app_caption">5×5 grid, 70dp cells for app icons</string>
+    <string name="side_panel_add_panel_subtitle">Suggestion: name the panel. You can change every setting after you create it.</string>
+    <string name="side_panel_kind_widget_caption">Suggestion: for widgets. The new panel starts at 5 × 8, 80dp cells.</string>
+    <string name="side_panel_kind_app_caption">Suggestion: for app icons. The new panel starts at 5 × 8, 80dp cells.</string>
     <string name="create_panel">Create panel</string>
     <string name="panel_name_required">Enter a panel name</string>
     <string name="rename_panel">Rename panel</string>
@@ -257,7 +260,6 @@
     <string name="back_previous_section">Returned to the previous section.</string>
     <string name="back_press_again_to_exit">Press Back again to exit.</string>
     <string name="action_widget_popup">Widget Panel</string>
-    <string name="action_edge_panel">Side Panel</string>
     <string name="action_expansion_panel">Open Expansion Panel</string>
     <string name="action_radial_menu">Arc menu</string>
     <string name="radial_menu_title">Arc menu</string>

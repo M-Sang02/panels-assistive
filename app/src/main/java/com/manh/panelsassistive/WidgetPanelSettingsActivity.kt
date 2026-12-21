@@ -1634,7 +1634,10 @@ class WidgetPanelSettingsActivity : Activity() {
         val sheet = GlassDialogs.sheet(
             this,
             getString(R.string.add_panel),
-            getString(R.string.add_panel_subtitle)
+            getString(
+                if (side) R.string.side_panel_add_panel_subtitle
+                else R.string.add_panel_subtitle
+            )
         )
         val input = EditText(this).apply {
             setSingleLine(true)
@@ -1686,13 +1689,19 @@ class WidgetPanelSettingsActivity : Activity() {
         widgetOption = optionRow(
             "layout-grid",
             getString(R.string.panel_kind_widget),
-            getString(R.string.panel_kind_widget_caption),
+            getString(
+                if (side) R.string.side_panel_kind_widget_caption
+                else R.string.panel_kind_widget_caption
+            ),
             PanelKind.WIDGET
         )
         appOption = optionRow(
             "app-window",
             getString(R.string.panel_kind_app),
-            getString(R.string.panel_kind_app_caption),
+            getString(
+                if (side) R.string.side_panel_kind_app_caption
+                else R.string.panel_kind_app_caption
+            ),
             PanelKind.APP
         )
         sheet.content.addView(widgetOption, LinearLayout.LayoutParams(

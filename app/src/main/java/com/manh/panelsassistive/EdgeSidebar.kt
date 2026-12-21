@@ -36,8 +36,8 @@ import kotlin.math.roundToInt
  * Everything for the edge handle (thanh bên) in one file: its prefs, the
  * overlay component, the single-instance host and its settings screen.
  *
- * The handle builds no panel. A drag inward runs one action, saved with the
- * same action ids the gesture settings use.
+ * The handle has one job: a drag inward slides the side panel out of the
+ * edge, and a drag back into the edge closes it.
  */
 object EdgeSidebarPrefs {
     const val EDGE_LEFT = 0
@@ -53,7 +53,6 @@ object EdgeSidebarPrefs {
     private const val KEY_HANDLE_LENGTH = "edge_sidebar_handle_length"
     private const val KEY_HANDLE_THICKNESS = "edge_sidebar_handle_thickness"
     private const val KEY_POSITION = "edge_sidebar_position"
-    private const val KEY_ACTION = "edge_sidebar_action"
     private const val KEY_PANEL_ID = "edge_sidebar_panel_id"
     private const val KEY_COLOR = "edge_sidebar_color"
     private const val KEY_COLOR_OPACITY = "edge_sidebar_color_opacity"
@@ -115,15 +114,7 @@ object EdgeSidebarPrefs {
         store(context).edit().putInt(KEY_POSITION, value.coerceIn(0, 100)).apply()
     }
 
-    /** Action id shared with the gesture settings (see [ActionDispatcher]). */
-    fun action(context: Context): String =
-        store(context).getString(KEY_ACTION, ActionDispatcher.NONE) ?: ActionDispatcher.NONE
-
-    fun setAction(context: Context, action: String) {
-        store(context).edit().putString(KEY_ACTION, action).apply()
-    }
-
-    /** Panel opened by the "Bảng thanh bên" action; empty means the current panel. */
+    /** Panel the edge drag slides out; empty means the current panel. */
     fun panelId(context: Context): String =
         store(context).getString(KEY_PANEL_ID, "") ?: ""
 
@@ -259,9 +250,9 @@ data class EdgeSidebarConfig(
 )
 
 /**
- * Small edge handle. A drag inward runs the action saved by
- * [EdgeSidebarPrefs.action]. It sits 1dp from the screen edge and never covers
- * the screen; while a float-ball panel is open it hides itself.
+ * Small edge handle. A drag inward slides the side panel out of the edge, in
+ * step with the finger. It sits 1dp from the screen edge and never covers the
+ * screen.
  */
 class EdgeSidebar(context: Context) {
     private val appContext: Context = context.applicationContext
@@ -281,11 +272,8 @@ class EdgeSidebar(context: Context) {
     private var downRawX = 0f
     private var downRawY = 0f
     private var lockedHorizontal = false
-    private var maxInward = 0f
-
-    // Small round bubble that shows the action while the finger is dragged in.
-    private var bubbleView: FrameLayout? = null
-    private var bubbleParams: WindowManager.LayoutParams? = null
+    private var lastInward = 0f
+    private var slidingPanel = false
 
     // System bar insets, read from the handle window. They keep the bar out of
     // the status bar and the navigation bar, so a swipe is never blocked there.
@@ -327,7 +315,6 @@ class EdgeSidebar(context: Context) {
     fun detach() {
         runCatching { appContext.unregisterComponentCallbacks(rotationCallbacks) }
         handler.removeCallbacks(restRunnable)
-        hideBubble(animated = false)
         removeStrip()
     }
 
@@ -480,17 +467,18 @@ class EdgeSidebar(context: Context) {
     // ------------------------------------------------------------------- drag
 
     /**
-     * The bar itself never moves. A drag out shows a small round bubble with the
-     * assigned action; a release runs it, a pull back to the edge cancels it.
+     * The bar itself never moves. A drag away from the edge slides the side
+     * panel out of that edge, following the finger; a release past the halfway
+     * point keeps it open, otherwise it slides back in.
      */
     private fun onStripTouch(event: MotionEvent): Boolean {
-        val action = EdgeSidebarPrefs.action(appContext)
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 downRawX = event.rawX
                 downRawY = event.rawY
                 lockedHorizontal = false
-                maxInward = 0f
+                lastInward = 0f
+                slidingPanel = false
                 handler.removeCallbacks(restRunnable)
                 paintHandle()
                 return true
@@ -503,124 +491,47 @@ class EdgeSidebar(context: Context) {
                     val dy = abs(event.rawY - downRawY)
                     // A mostly vertical gesture belongs to the screen below.
                     if (dy > dx && dy > touchSlop) {
-                        cancelDrag()
+                        scheduleRest()
                         return false
                     }
                     if (dx <= touchSlop) return true
                     lockedHorizontal = true
-                    showBubble(action)
+                    slidingPanel = FloatBallService.beginEdgePanelDrag()
+                    if (slidingPanel) {
+                        stripView?.performHapticFeedback(
+                            android.view.HapticFeedbackConstants.VIRTUAL_KEY
+                        )
+                    }
                 }
-                maxInward = max(maxInward, inward)
-                moveBubble(event.rawX, event.rawY)
-                dimBubble(inward < dp(TRIGGER_DP) / 2f)
+                if (slidingPanel) {
+                    lastInward = inward.coerceAtLeast(0f)
+                    FloatBallService.dragEdgePanel(lastInward)
+                    nudgeStrip(lastInward)
+                }
                 return true
             }
 
             MotionEvent.ACTION_UP -> {
-                val fired = lockedHorizontal && maxInward >= dp(TRIGGER_DP) &&
-                    action != ActionDispatcher.NONE && action.isNotBlank()
-                hideBubble(animated = true)
+                if (slidingPanel) {
+                    FloatBallService.endEdgePanelDrag(lastInward)
+                    slidingPanel = false
+                }
+                nudgeStrip(0f)
                 scheduleRest()
-                if (fired) runAction(action)
                 return true
             }
 
             MotionEvent.ACTION_CANCEL -> {
-                cancelDrag()
+                if (slidingPanel) {
+                    FloatBallService.cancelEdgePanelDrag()
+                    slidingPanel = false
+                }
+                nudgeStrip(0f)
+                scheduleRest()
                 return true
             }
         }
         return false
-    }
-
-    private fun cancelDrag() {
-        hideBubble(animated = true)
-        scheduleRest()
-    }
-
-    /** Runs the assigned action; it is the same id the gesture settings store. */
-    private fun runAction(action: String) {
-        if (action == ActionDispatcher.NONE || action.isBlank()) return
-        stripView?.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
-        runCatching { ActionDispatcher.dispatch(appContext, action) }
-    }
-
-    // ------------------------------------------------------------------ bubble
-
-    private fun showBubble(action: String) {
-        hideBubble(animated = false)
-        if (action == ActionDispatcher.NONE || action.isBlank()) return
-        val size = dp(BUBBLE_DP)
-        val bubble = FrameLayout(appContext).apply {
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(withAlpha(config.color, (config.colorOpacity + 15).coerceIn(0, 100)))
-                if (config.borderEnabled) {
-                    setStroke(
-                        dp(1).coerceAtLeast(1),
-                        withAlpha(config.borderColor, config.borderOpacity)
-                    )
-                }
-            }
-            addView(
-                ActionGlyphView(appContext, action, Color.WHITE),
-                FrameLayout.LayoutParams(
-                    dp(BUBBLE_GLYPH_DP),
-                    dp(BUBBLE_GLYPH_DP),
-                    Gravity.CENTER
-                )
-            )
-            alpha = 0f
-        }
-        val params = WindowManager.LayoutParams(
-            size,
-            size,
-            overlayType(),
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
-                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
-            PixelFormat.TRANSLUCENT
-        ).apply { gravity = Gravity.TOP or Gravity.START }
-        if (runCatching { windowManager.addView(bubble, params) }.isFailure) return
-        bubbleView = bubble
-        bubbleParams = params
-        bubble.animate().alpha(1f).setDuration(90).start()
-    }
-
-    /** Keeps the bubble under the finger, a little above the touch point. */
-    private fun moveBubble(rawX: Float, rawY: Float) {
-        val params = bubbleParams ?: return
-        val half = dp(BUBBLE_DP) / 2
-        params.x = (rawX - half).toInt()
-        params.y = (rawY - half).toInt()
-        bubbleView?.let { runCatching { windowManager.updateViewLayout(it, params) } }
-    }
-
-    /** A dim bubble means a release here cancels the action. */
-    private fun dimBubble(dim: Boolean) {
-        val bubble = bubbleView ?: return
-        bubble.animate().cancel()
-        bubble.alpha = if (dim) 0.35f else 1f
-    }
-
-    private fun hideBubble(animated: Boolean) {
-        val bubble = bubbleView
-        bubbleView = null
-        bubbleParams = null
-        if (bubble == null) return
-        if (!animated) {
-            runCatching { windowManager.removeView(bubble) }
-            return
-        }
-        bubble.animate()
-            .alpha(0f)
-            .scaleX(0.6f)
-            .scaleY(0.6f)
-            .setDuration(120L)
-            .withEndAction { runCatching { windowManager.removeView(bubble) } }
-            .start()
     }
 
     // ------------------------------------------------------------------- look
@@ -638,6 +549,21 @@ class EdgeSidebar(context: Context) {
         handle.alpha = if (config.restEnabled && rested) config.restOpacity / 100f else 1f
     }
 
+    /**
+     * Moves the bar a short way inward while the finger pulls the panel out, so
+     * the handle follows the gesture and springs back on release.
+     */
+    private fun nudgeStrip(inwardPx: Float) {
+        val view = stripView ?: return
+        val params = stripParams ?: return
+        val limit = dp(NUDGE_MAX_DP).toFloat()
+        val shift = (inwardPx * 0.3f).coerceIn(0f, limit).toInt()
+        val next = stripGap() + edgeInset() + shift
+        if (params.x == next) return
+        params.x = next
+        runCatching { windowManager.updateViewLayout(view, params) }
+    }
+
     private fun scheduleRest() {
         handler.removeCallbacks(restRunnable)
         if (!config.restEnabled) {
@@ -653,15 +579,11 @@ class EdgeSidebar(context: Context) {
     }
 
     private companion object {
-        /** Inward drag, in dp, that runs the assigned action. */
-        const val TRIGGER_DP = 20
-
-        /** Round action bubble size and its icon size, in dp. */
-        const val BUBBLE_DP = 56
-        const val BUBBLE_GLYPH_DP = 26
-
         /** Free space kept between the bar and a system bar, in dp. */
         const val EDGE_MARGIN_DP = 6
+
+        /** How far the bar may follow an edge drag, in dp. */
+        const val NUDGE_MAX_DP = 18
     }
 }
 
@@ -753,7 +675,7 @@ class EdgeSidebarSettingsActivity : Activity() {
         root.addView(GlassUi.pageHeader(
             this,
             "Thanh bên",
-            "Kéo dải ở mép màn hình để chạy hành động đã gán."
+            "Kéo dải ở mép màn hình để mở bảng thanh bên. Kéo bảng vào mép để đóng."
         ))
 
         root.addView(GlassUi.glassCard(this).apply {
@@ -769,9 +691,6 @@ class EdgeSidebarSettingsActivity : Activity() {
             ).apply { setPadding(0, dp(6), 0, 0) })
         })
 
-        root.addView(settingRow("Hành động khi kéo", actionSummary()) {
-            pickAction()
-        })
         root.addView(panelCard(), cardParams())
 
         val look = GlassUi.glassCard(this).apply {
@@ -961,41 +880,11 @@ class EdgeSidebarSettingsActivity : Activity() {
         dialog.show()
     }
 
-    private fun settingRow(
-        title: String,
-        subtitle: String,
-        onClick: () -> Unit
-    ): LinearLayout = LinearLayout(this).apply {
-        orientation = LinearLayout.HORIZONTAL
-        gravity = Gravity.CENTER_VERTICAL
-        setPadding(dp(12), dp(12), dp(12), dp(12))
-        background = GlassUi.glassSurface(this@EdgeSidebarSettingsActivity, 20)
-        isClickable = true
-        isFocusable = true
-        contentDescription = title
-        setOnClickListener { onClick() }
-        layoutParams = LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT,
-            LinearLayout.LayoutParams.WRAP_CONTENT
-        ).apply { topMargin = dp(10) }
-        addView(GlassUi.iconTile(this@EdgeSidebarSettingsActivity, "play", sizeDp = 40, glyphDp = 20))
-        addView(LinearLayout(this@EdgeSidebarSettingsActivity).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(12), 0, dp(8), 0)
-            addView(label(title, 15, GlassUi.TEXT_PRIMARY, true))
-            addView(label(subtitle, 12, GlassUi.TEXT_MUTED).apply { setPadding(0, dp(3), 0, 0) })
-        }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        addView(
-            LucideGlyphView(this@EdgeSidebarSettingsActivity, "chevron-right", GlassUi.TEXT_MUTED),
-            LinearLayout.LayoutParams(dp(18), dp(18))
-        )
-    }
-
-    /** Picks the panel that the "Bảng thanh bên" action opens. */
+    /** Picks the panel the edge drag slides out. */
     private fun panelCard(): LinearLayout = GlassUi.glassCard(this).apply {
         addView(GlassUi.cardTitle(this@EdgeSidebarSettingsActivity, "Bảng thanh bên"))
         addView(label(
-            "Gán hành động “Bảng thanh bên” để kéo mở bảng đã chọn. Bảng thanh bên là bản sao riêng của bảng tiện ích, mặc định bám vào một bên màn hình.",
+            "Kéo dải ở mép để bảng trượt ra, kéo bảng vào mép để đóng. Bảng thanh bên có cài đặt riêng, mặc định bám vào một bên màn hình.",
             12,
             GlassUi.TEXT_MUTED
         ).apply { setPadding(0, dp(4), 0, dp(8)) })
@@ -1023,10 +912,11 @@ class EdgeSidebarSettingsActivity : Activity() {
                 LinearLayout.LayoutParams(dp(18), dp(18))
             )
         })
-        addView(label("Bám vào", 14, GlassUi.TEXT_PRIMARY, true).apply {
-            setPadding(0, dp(10), 0, 0)
-        })
-        addView(sideEdgeTabs())
+        addView(label(
+            "Bảng bám theo mép của dải thanh bên ở trên.",
+            12,
+            GlassUi.TEXT_MUTED
+        ).apply { setPadding(0, dp(8), 0, 0) })
         addView(GlassUi.actionButton(
             this@EdgeSidebarSettingsActivity,
             "Mở cài đặt bảng"
@@ -1034,32 +924,6 @@ class EdgeSidebarSettingsActivity : Activity() {
             LinearLayout.LayoutParams.MATCH_PARENT,
             LinearLayout.LayoutParams.WRAP_CONTENT
         ).apply { topMargin = dp(8) })
-    }
-
-    /** Chooses the screen edge the side panel docks to. */
-    private fun sideEdgeTabs(): LinearLayout = LinearLayout(this).apply {
-        orientation = LinearLayout.HORIZONTAL
-        setPadding(0, dp(8), 0, dp(4))
-        listOf("Bên trái", "Bên phải").forEachIndexed { index, text ->
-            addView(TextView(this@EdgeSidebarSettingsActivity).apply {
-                this.text = text
-                textSize = 13f
-                gravity = Gravity.CENTER
-                val selected = AppPrefs.sidePanelEdge(this@EdgeSidebarSettingsActivity) == index
-                setTextColor(if (selected) GlassUi.ACCENT else GlassUi.TEXT_SECONDARY)
-                setTypeface(typeface, Typeface.BOLD)
-                background = GlassUi.tabSurface(this@EdgeSidebarSettingsActivity, selected)
-                isClickable = true
-                isFocusable = true
-                minimumHeight = dp(42)
-                setOnClickListener {
-                    AppPrefs.setSidePanelEdge(this@EdgeSidebarSettingsActivity, index)
-                    render()
-                }
-            }, LinearLayout.LayoutParams(0, dp(42), 1f).apply {
-                if (index > 0) marginStart = dp(6)
-            })
-        }
     }
 
     private fun panelSummary(): String {
@@ -1223,131 +1087,6 @@ class EdgeSidebarSettingsActivity : Activity() {
             cornerRadius = dp(9).toFloat()
             setStroke(dp(1), strokeColor)
         }
-    }
-
-    // ------------------------------------------------------------ action picker
-
-    private fun actionId(): String {
-        val action = EdgeSidebarPrefs.action(this)
-        return if (action.isBlank()) ActionDispatcher.NONE else action
-    }
-
-    private fun actionSummary(): String {
-        val action = actionId()
-        if (action == ActionDispatcher.NONE) {
-            return "Chưa gán · kéo sẽ không làm gì"
-        }
-        return ActionDispatcher.selectedActionLabel(action)
-            ?: ActionDispatcher.navLabel(this, ActionDispatcher.selectedActionType(action))
-            ?: ActionDispatcher.advancedLabel(this, action)
-            ?: ActionDispatcher.hideBallLabel(this, action)
-            ?: ActionDispatcher.rotationLabel(this, action)
-            ?: ActionDispatcher.ringerPresetLabel(this, action)
-            ?: ActionDispatcher.pickerActions(this).firstOrNull { it.id == action }?.label
-            ?: action
-    }
-
-    /** Same list and same second steps the gesture rows use. */
-    private fun pickAction() {
-        val current = actionId()
-        val actions = ActionDispatcher.pickerActions(this)
-        val items = actions.map { choice ->
-            GlassDialogs.Item(
-                id = choice.id,
-                label = choice.label,
-                actionId = choice.id.takeIf { it != ActionDispatcher.NONE },
-                glyph = if (choice.id == ActionDispatcher.NONE) "ban" else null,
-                selected = choice.id == current.shortcutGroup()
-            )
-        }
-        GlassDialogs.show(this, "Chọn hành động", items, "Gán hành động cho thanh bên") { picked ->
-            val choice = actions.firstOrNull { it.id == picked.id } ?: return@show
-            when {
-                choice.id == ActionDispatcher.OPEN_SELECTED_APP ||
-                    choice.id == ActionDispatcher.OPEN_SELECTED_SHORTCUT -> {
-                    startActivity(
-                        Intent(this, WidgetPickerActivity::class.java)
-                            .putExtra(
-                                WidgetPickerActivity.EXTRA_ITEM_TYPE,
-                                if (choice.id == ActionDispatcher.OPEN_SELECTED_APP) {
-                                    PanelItemType.APP
-                                } else {
-                                    PanelItemType.SHORTCUT
-                                }
-                            )
-                            .putExtra(
-                                WidgetPickerActivity.EXTRA_ACTION_PICKER_TARGET,
-                                WidgetPickerActivity.ACTION_PICKER_EDGE_SIDEBAR
-                            )
-                            .putExtra(WidgetPickerActivity.EXTRA_INITIAL_ACTION, current)
-                    )
-                }
-                choice.requiresAccessibility && !AccessibilityActionService.isConnected() -> {
-                    Toast.makeText(
-                        this,
-                        R.string.enable_accessibility_for_action,
-                        Toast.LENGTH_LONG
-                    ).show()
-                    ActionDispatcher.openAccessibilitySettings(this)
-                }
-                choice.id == ActionDispatcher.HIDE_FLOAT_BALL -> {
-                    ActionDispatcher.pickHideBallDuration(this) { minutes ->
-                        commit(ActionDispatcher.hideBallId(minutes))
-                    }
-                }
-                choice.id == ActionDispatcher.NAV_GROUP -> {
-                    val navs = ActionDispatcher.navChoices(this)
-                    GlassDialogs.show(
-                        this,
-                        choice.label,
-                        navs.map {
-                            GlassDialogs.Item(
-                                id = it.id,
-                                label = it.label,
-                                actionId = it.id,
-                                selected = it.id == current
-                            )
-                        },
-                        "Chọn một nút điều hướng"
-                    ) { navPicked ->
-                        navs.firstOrNull { it.id == navPicked.id }?.let { commit(it.id) }
-                    }
-                }
-                choice.id == ActionDispatcher.ADVANCED_SHORTCUTS -> {
-                    ActionDispatcher.pickAdvancedShortcut(this, current) { chosen ->
-                        commit(chosen.id)
-                    }
-                }
-                choice.id == ActionDispatcher.RINGER_PRESET -> {
-                    RingerPresetDialog.choose(this, current) { encoded -> commit(encoded) }
-                }
-                choice.id == ActionDispatcher.ROTATION_360 -> {
-                    ActionDispatcher.pickRotationMode(
-                        this,
-                        ActionDispatcher.rotationMode(current)
-                    ) { mode -> commit(ActionDispatcher.rotationId(mode)) }
-                }
-                else -> commit(choice.id)
-            }
-        }
-    }
-
-    /** Group row that matches a saved concrete action, for the selected mark. */
-    private fun String.shortcutGroup(): String {
-        val type = ActionDispatcher.selectedActionType(this)
-        return when {
-            type in ActionDispatcher.NAV_IDS -> ActionDispatcher.NAV_GROUP
-            type in ActionDispatcher.ADVANCED_ACTION_IDS -> ActionDispatcher.ADVANCED_SHORTCUTS
-            startsWith("${ActionDispatcher.HIDE_FLOAT_BALL}:") -> ActionDispatcher.HIDE_FLOAT_BALL
-            type == ActionDispatcher.ROTATION_360 -> ActionDispatcher.ROTATION_360
-            else -> type
-        }
-    }
-
-    private fun commit(action: String) {
-        EdgeSidebarPrefs.setAction(this, action)
-        EdgeSidebarHost.sync(this)
-        render()
     }
 
     // ------------------------------------------------------------ helpers
