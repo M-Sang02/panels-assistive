@@ -1,5 +1,22 @@
 # Panels Assistive v0.3.0
 
+## 2026-12-21 (2) — Thoát sửa bảng, bỏ chạm 3 lần ở thanh bên, hộp thoại vị trí mới
+
+- Bỏ dòng "Chạm 3 lần mở nhanh cài đặt bảng" trong màn sửa bảng thanh bên (`settingsCard()` chỉ thêm khi `!side`). `openPanelSettingsFromPopup()` trả về sớm khi `sidePanelOpen`, nên chạm 3 lần bóng nổi không mở cài đặt bảng thanh bên.
+- Thoát sửa bảng (bảng tiện ích và bảng thanh bên): chạm 1 lần ngoài bảng hiện gợi ý, chạm 2 lần nhanh hoặc **nhấn giữ** ngoài bảng thì `exitPanelEditMode()`; nhấn giữ ô đen/ô đang chọn và nhấn giữ nút thanh bên vẫn thoát như cũ; chạm hoặc giữ bóng nổi vẫn thoát.
+- Nhấn giữ ngoài bảng được bắt trong `Dialog.dispatchTouchEvent` (bảng ở chế độ sửa là focusable nên view con không nhận `ACTION_OUTSIDE`): theo dõi `ACTION_DOWN` ngoài cửa sổ, hẹn giờ `getLongPressTimeout()`, huỷ khi ngón tay di chuyển quá `scaledTouchSlop`, và xử lý chạm đơn/đúp ở `ACTION_UP`.
+- Hộp thoại "Di chuyển vị trí" (`EdgeSidebarSettingsActivity.showPositionPanel`) làm lại: nền đặc tối `rgb(15,23,35)`, hai cột — bên trái tên hộp, ghi chú, ô nhập phần trăm (gõ bàn phím, tự kéo thanh bên theo), bên phải thanh trượt dọc; dưới cùng nút ✓ xác nhận và đóng. Dùng chung cho vị trí dọc và vị trí khi ngang.
+- `VerticalPositionBar`: bỏ các vạch mốc và bỏ hãm bước 10%, thêm `setPercentOutside()` để ô nhập điều khiển con trượt.
+
+## 2026-12-21 (1) — Bóng nổi khi sửa bảng thanh bên, nhấn 2 lần ngoài bảng, chế độ ngang đầy đủ
+
+- `FloatBallService.showFloatBall()`: khi `sidePanelToolsBallBorrowed()` thì đặt bóng ngay vào nửa màn hình đối diện bảng bằng `borrowedBallX()` / `borrowedBallY()`. Mọi lần dựng lại bóng (mở chế độ sửa, `bringFloatBallToFront()`) đều đậu đúng chỗ, không bị cửa sổ bảng che, và hộp công cụ nằm cạnh bóng trong nửa tự do.
+- Nhấn 2 lần ngoài bảng khi sửa: thêm `Dialog.dispatchTouchEvent` riêng cho bảng tiện ích trong `showOverlayPanel()`. Nó nhận cả `ACTION_OUTSIDE` và `ACTION_DOWN` nằm ngoài cửa sổ bảng (bảng focusable chặn ngoài nên view con không nhận được), rồi gọi `handlePanelOutsideTouch()`: lần đầu hiện gợi ý, lần hai trong `getDoubleTapTimeout()` thì `exitPanelEditMode()`.
+- `EdgeSidebarPrefs`: thêm khoá riêng cho chế độ ngang `edge_sidebar_landscape_thickness` và `edge_sidebar_landscape_position`; `config()` dùng độ dày và vị trí riêng khi xoay ngang; `panelGapDp()` cũng theo độ dày khi ngang.
+- `EdgeSidebarSettingsActivity`: thứ tự cài đặt là (1) Bảng thanh bên, (2) Màu và viền, (3) Kích thước và vị trí, (4) Chế độ ngang. Bật chế độ ngang thì hiện bên dưới đầy đủ như mục 3 nhưng riêng cho màn ngang: di chuyển vị trí, chiều dài nút, độ dày nút, độ dày vùng bắt chạm, và nút "Mở cài đặt bảng khi ngang".
+- `WidgetPanelSettingsActivity`: tab dọc/ngang hiện cho bảng thanh bên khi bật chế độ ngang; sửa bảng ngang của thanh bên không cần bật tuỳ chọn bảng ngang chung; giữ `EXTRA_SIDE_PANEL` khi đổi tab; tiêu đề "Bảng thanh bên khi ngang".
+- `FloatBallService.usesLandscapeLayout()`: khi bảng thanh bên đang mở, chế độ ngang của thanh bên đủ để dùng bộ bảng thanh bên dạng ngang thay cho bộ dọc.
+
 ## 2026-12-20 (6) — Thanh bên tách hẳn bóng nổi, vùng chạm theo nút, kiểu thanh giống ảnh
 
 - Màn hình ngang: nút luôn căn giữa mép (`positionPercent = 50` khi `landscape`), không dùng vị trí dọc của màn dọc. Chế độ ngang mặc định bật (`KEY_LANDSCAPE` mặc định `true`).

@@ -759,11 +759,18 @@ class FloatBallService : Service() {
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            val position = AppPrefs.position(this@FloatBallService) ?: Pair(1f, 0.5f)
-            x = (position.first * maxX(size)).toInt()
-            y = safeTop() + (position.second * maxY(size)).toInt()
-            if (AppPrefs.floatBallEdgeHideEnabled(this@FloatBallService)) {
-                applyEdgeHide(this, size)
+            if (sidePanelToolsBallBorrowed()) {
+                // Side panel edit: park the ball in the free half so the panel
+                // window never covers it, wherever the ball was saved before.
+                x = borrowedBallX(size)
+                y = borrowedBallY(size)
+            } else {
+                val position = AppPrefs.position(this@FloatBallService) ?: Pair(1f, 0.5f)
+                x = (position.first * maxX(size)).toInt()
+                y = safeTop() + (position.second * maxY(size)).toInt()
+                if (AppPrefs.floatBallEdgeHideEnabled(this@FloatBallService)) {
+                    applyEdgeHide(this, size)
+                }
             }
         }
         rememberSnappedSide(params.x, size)
@@ -1251,6 +1258,8 @@ class FloatBallService : Service() {
 
     /** Triple tap while the panel is open jumps straight to the panel settings. */
     private fun openPanelSettingsFromPopup() {
+        // The triple tap belongs to the widget panel only, not the side panel.
+        if (sidePanelOpen) return
         if (!AppPrefs.quickPanelSettingsEnabled(this)) return
         val landscape = usesLandscapeLayout()
         removePopup()
@@ -1598,15 +1607,24 @@ class FloatBallService : Service() {
         updatePanelEditToolbarPosition()
     }
 
+    /** X of the ball parked in the free half, opposite the side panel. */
+    private fun borrowedBallX(size: Int): Int =
+        if (AppPrefs.sidePanelEdge(this) == EDGE_SIDE_LEFT) {
+            maxX(size) - dp(14)
+        } else {
+            dp(14)
+        }
+
+    /** Y of the ball parked in the free half, centred on the screen. */
+    private fun borrowedBallY(size: Int): Int =
+        ((resources.displayMetrics.heightPixels - size) / 2).coerceAtLeast(safeTop())
+
     /** Parks the ball near the edge opposite the side panel. */
     private fun placeBallForSidePanelTools() {
         val params = floatBallParams ?: return
         val size = params.width.takeIf { it > 0 } ?: dp(AppPrefs.floatBallSize(this))
-        val screenWidth = resources.displayMetrics.widthPixels
-        val screenHeight = resources.displayMetrics.heightPixels
-        val panelOnLeft = AppPrefs.sidePanelEdge(this) == EDGE_SIDE_LEFT
-        params.x = if (panelOnLeft) screenWidth - size - dp(14) else dp(14)
-        params.y = ((screenHeight - size) / 2).coerceAtLeast(safeTop())
+        params.x = borrowedBallX(size)
+        params.y = borrowedBallY(size)
         updateAttachedBallPosition()
         updatePanelEditToolbarPosition()
     }
@@ -3674,9 +3692,19 @@ class FloatBallService : Service() {
             cornerRadius = dp(radiusDp).toFloat()
         }
 
-    private fun usesLandscapeLayout(): Boolean =
-        AppPrefs.landscapeWidgetLayoutEnabled(this) &&
-            resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+    private fun usesLandscapeLayout(): Boolean {
+        if (resources.configuration.orientation !=
+            android.content.res.Configuration.ORIENTATION_LANDSCAPE
+        ) return false
+        // The side panel has its own landscape mode; it swaps to the landscape
+        // side panel set even when the general landscape panel option is off.
+        return if (sidePanelOpen) {
+            AppPrefs.landscapeWidgetLayoutEnabled(this) ||
+                EdgeSidebarPrefs.landscapeEnabled(this)
+        } else {
+            AppPrefs.landscapeWidgetLayoutEnabled(this)
+        }
+    }
 
     private fun showOverlayDialog(builder: AlertDialog.Builder) {
         val overlayType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -4746,27 +4774,32 @@ class FloatBallService : Service() {
 
 
 
+    /**
+     * Handles one tap outside the widget panel. In edit mode the first tap
+     * shows a hint and a second quick tap saves and leaves; it returns true
+     * when it used the tap.
+     */
+    private fun handlePanelOutsideTouch(): Boolean {
+        if (!isPanelEditActive()) return false
+        val now = android.os.SystemClock.uptimeMillis()
+        if (now - editOutsideTapAt <= ViewConfiguration.getDoubleTapTimeout()) {
+            editOutsideTapAt = 0L
+            exitPanelEditMode()
+        } else {
+            editOutsideTapAt = now
+            Toast.makeText(
+                this,
+                R.string.panel_edit_tap_outside_hint,
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+        return true
+    }
+
     private val panelSwipeListener = View.OnTouchListener { _, event ->
         when (event.actionMasked) {
             MotionEvent.ACTION_OUTSIDE -> {
-                if (isPanelEditActive()) {
-                    // One stray tap must not leave edit mode; a second tap does.
-                    val now = android.os.SystemClock.uptimeMillis()
-                    if (now - editOutsideTapAt <=
-                        ViewConfiguration.getDoubleTapTimeout()
-                    ) {
-                        editOutsideTapAt = 0L
-                        exitPanelEditMode()
-                    } else {
-                        editOutsideTapAt = now
-                        Toast.makeText(
-                            this,
-                            R.string.panel_edit_tap_outside_hint,
-                            Toast.LENGTH_SHORT
-                        ).show()
-                    }
-                    return@OnTouchListener true
-                }
+                if (handlePanelOutsideTouch()) return@OnTouchListener true
                 removePopup()
                 return@OnTouchListener true
             }
@@ -4980,7 +5013,84 @@ class FloatBallService : Service() {
         // GlassOverlayDialog is translucent: DecorView only enables background
         // blur when Window.isTranslucent(), so a normal dialog theme silently
         // clamps the panel-scope blur radius to 0.
-        val dialog = Dialog(this, R.style.GlassOverlayDialog)
+        val widgetSurface = surface == OverlaySurface.WIDGETS
+        var outsideHold: Runnable? = null
+        var outsideDownRawX = 0f
+        var outsideDownRawY = 0f
+        val dialog = object : Dialog(this@FloatBallService, R.style.GlassOverlayDialog) {
+            private fun isOutsideWindow(event: MotionEvent): Boolean {
+                val decor = window?.decorView ?: return false
+                if (decor.width <= 0 || decor.height <= 0) return false
+                val location = IntArray(2)
+                decor.getLocationOnScreen(location)
+                return event.rawX < location[0] ||
+                    event.rawX >= location[0] + decor.width ||
+                    event.rawY < location[1] ||
+                    event.rawY >= location[1] + decor.height
+            }
+
+            // Child views never receive ACTION_OUTSIDE, and a modal panel gets
+            // an outside tap as a normal DOWN. Both come here: one tap shows the
+            // hint, a double tap or a long press saves and leaves edit mode.
+            override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+                if (widgetSurface) {
+                    when (event.actionMasked) {
+                        MotionEvent.ACTION_OUTSIDE -> {
+                            if (handlePanelOutsideTouch()) return true
+                        }
+                        MotionEvent.ACTION_DOWN -> {
+                            if (isPanelEditActive() && isOutsideWindow(event)) {
+                                outsideDownRawX = event.rawX
+                                outsideDownRawY = event.rawY
+                                outsideHold?.let { handler.removeCallbacks(it) }
+                                val hold = Runnable {
+                                    outsideHold = null
+                                    if (isPanelEditActive()) {
+                                        editOutsideTapAt = 0L
+                                        exitPanelEditMode()
+                                    }
+                                }
+                                outsideHold = hold
+                                handler.postDelayed(
+                                    hold,
+                                    ViewConfiguration.getLongPressTimeout().toLong()
+                                )
+                                return true
+                            }
+                        }
+                        MotionEvent.ACTION_MOVE -> {
+                            val hold = outsideHold ?: return super.dispatchTouchEvent(event)
+                            val distance = kotlin.math.hypot(
+                                (event.rawX - outsideDownRawX).toDouble(),
+                                (event.rawY - outsideDownRawY).toDouble()
+                            )
+                            if (distance >
+                                ViewConfiguration.get(this@FloatBallService).scaledTouchSlop
+                            ) {
+                                handler.removeCallbacks(hold)
+                                outsideHold = null
+                            }
+                            return true
+                        }
+                        MotionEvent.ACTION_UP -> {
+                            val hold = outsideHold ?: return super.dispatchTouchEvent(event)
+                            handler.removeCallbacks(hold)
+                            outsideHold = null
+                            if (isPanelEditActive() && isOutsideWindow(event)) {
+                                handlePanelOutsideTouch()
+                            }
+                            return true
+                        }
+                        MotionEvent.ACTION_CANCEL -> {
+                            outsideHold?.let { handler.removeCallbacks(it) }
+                            outsideHold = null
+                            return true
+                        }
+                    }
+                }
+                return super.dispatchTouchEvent(event)
+            }
+        }
         val freeformContainer = EdgeSlideContainer(this)
         freeformContainer.addView(view, FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.MATCH_PARENT,
@@ -5199,6 +5309,8 @@ class FloatBallService : Service() {
                     popupSelectedItemId = null
                     popupMoveAll = false
                     editOutsideTapAt = 0L
+                    outsideHold?.let { handler.removeCallbacks(it) }
+                    outsideHold = null
                     PanelEditDialogs.dismissMove()
                     removePanelEditToolbar()
                     overlaySurface = OverlaySurface.NONE

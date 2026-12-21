@@ -159,6 +159,7 @@ class WidgetPanelSettingsActivity : Activity() {
         ))
         content.addView(text(
             when {
+                side && landscape -> "Bảng thanh bên khi ngang"
                 side -> "Bảng thanh bên"
                 landscape -> getString(R.string.landscape_panel_editor)
                 else -> getString(R.string.widget_panel_editor)
@@ -186,12 +187,19 @@ class WidgetPanelSettingsActivity : Activity() {
             GlassUi.setPageContent(this, glassPage(content))
             return
         }
-        if (landscape && !AppPrefs.landscapeWidgetLayoutEnabled(this)) {
+        // The side panel has its own landscape mode, so its landscape set can
+        // be edited without the general landscape panel option.
+        if (landscape && !side && !AppPrefs.landscapeWidgetLayoutEnabled(this)) {
             content.addView(text(getString(R.string.enable_landscape_panels_first), 15, secondary))
             GlassUi.setPageContent(this, glassPage(content))
             return
         }
-        if (AppPrefs.landscapeWidgetLayoutEnabled(this)) content.addView(orientationTabs())
+        val showOrientationTabs = if (side) {
+            EdgeSidebarPrefs.landscapeEnabled(this)
+        } else {
+            AppPrefs.landscapeWidgetLayoutEnabled(this)
+        }
+        if (showOrientationTabs) content.addView(orientationTabs())
         content.addView(panelManagement())
         content.addView(backgroundCard())
         content.addView(settingsCard())
@@ -367,13 +375,17 @@ class WidgetPanelSettingsActivity : Activity() {
         orientation = LinearLayout.HORIZONTAL
         addView(orientationTab(getString(R.string.portrait_panels), !landscape) {
             finish()
-            startActivity(Intent(this@WidgetPanelSettingsActivity, WidgetPanelSettingsActivity::class.java))
+            startActivity(
+                Intent(this@WidgetPanelSettingsActivity, WidgetPanelSettingsActivity::class.java)
+                    .putExtra(EXTRA_SIDE_PANEL, side)
+            )
         }, LinearLayout.LayoutParams(0, dp(44), 1f).apply { marginEnd = dp(6) })
         addView(orientationTab(getString(R.string.landscape_panels), landscape) {
             finish()
             startActivity(
                 Intent(this@WidgetPanelSettingsActivity, WidgetPanelSettingsActivity::class.java)
                     .putExtra(EXTRA_LANDSCAPE_LAYOUT, true)
+                    .putExtra(EXTRA_SIDE_PANEL, side)
             )
         }, LinearLayout.LayoutParams(0, dp(44), 1f))
         layoutParams = LinearLayout.LayoutParams(
@@ -735,15 +747,19 @@ class WidgetPanelSettingsActivity : Activity() {
     }
 
     private fun settingsCard(): LinearLayout = glassCard().apply {
-        addView(styledSwitch(
-            R.string.quick_panel_settings,
-            AppPrefs.quickPanelSettingsEnabled(this@WidgetPanelSettingsActivity)
-        ) { checked ->
-            AppPrefs.setQuickPanelSettingsEnabled(this@WidgetPanelSettingsActivity, checked)
-        })
-        addView(text(getString(R.string.quick_panel_settings_description), 12, secondary).apply {
-            setPadding(0, dp(2), 0, dp(6))
-        })
+        // The triple tap opens this widget panel editor only, so the side panel
+        // editor must not show the switch.
+        if (!side) {
+            addView(styledSwitch(
+                R.string.quick_panel_settings,
+                AppPrefs.quickPanelSettingsEnabled(this@WidgetPanelSettingsActivity)
+            ) { checked ->
+                AppPrefs.setQuickPanelSettingsEnabled(this@WidgetPanelSettingsActivity, checked)
+            })
+            addView(text(getString(R.string.quick_panel_settings_description), 12, secondary).apply {
+                setPadding(0, dp(2), 0, dp(6))
+            })
+        }
         addView(styledSwitch(R.string.show_panel_labels, AppPrefs.showPanelLabels(this@WidgetPanelSettingsActivity)) { checked ->
             AppPrefs.setShowPanelLabels(this@WidgetPanelSettingsActivity, checked)
             renderPreview()
@@ -785,7 +801,7 @@ class WidgetPanelSettingsActivity : Activity() {
             setPadding(0, dp(14), 0, dp(6))
         })
         addView(panelAreaControl())
-        if (!landscape) {
+        if (!landscape && !side) {
             addView(styledSwitch(
                 R.string.separate_landscape_layout,
                 AppPrefs.landscapeWidgetLayoutEnabled(this@WidgetPanelSettingsActivity)

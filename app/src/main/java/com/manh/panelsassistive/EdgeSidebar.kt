@@ -17,11 +17,16 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import android.text.Editable
+import android.text.InputFilter
+import android.text.InputType
+import android.text.TextWatcher
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.WindowManager
+import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -65,6 +70,8 @@ object EdgeSidebarPrefs {
     private const val KEY_LANDSCAPE = "edge_sidebar_landscape"
     private const val KEY_LAND_HEIGHT = "edge_sidebar_landscape_length"
     private const val KEY_LAND_STRIP = "edge_sidebar_landscape_strip"
+    private const val KEY_LAND_THICKNESS = "edge_sidebar_landscape_thickness"
+    private const val KEY_LAND_POSITION = "edge_sidebar_landscape_position"
     private const val KEY_REST_ENABLED = "edge_sidebar_rest_enabled"
     private const val KEY_REST_DELAY = "edge_sidebar_rest_delay"
     private const val KEY_REST_OPACITY = "edge_sidebar_rest_opacity"
@@ -115,7 +122,12 @@ object EdgeSidebarPrefs {
      * space past the bar, so the panel never covers the handle.
      */
     fun panelGapDp(context: Context): Int {
-        val thickness = barThicknessDp(context)
+        val rotated = isLandscape(context) && landscapeEnabled(context)
+        val thickness = if (rotated) {
+            landscapeBarThicknessDp(context)
+        } else {
+            barThicknessDp(context)
+        }
         if (thickness < 9) return PANEL_GAP_DP
         return STRIP_GAP_DP + thickness + 2
     }
@@ -190,6 +202,21 @@ object EdgeSidebarPrefs {
         store(context).edit().putInt(KEY_LAND_STRIP, value.coerceIn(10, 32)).apply()
     }
 
+    fun landscapeBarThicknessDp(context: Context) =
+        store(context).getInt(KEY_LAND_THICKNESS, 6).coerceIn(2, 16)
+
+    fun setLandscapeBarThicknessDp(context: Context, value: Int) {
+        store(context).edit().putInt(KEY_LAND_THICKNESS, value.coerceIn(2, 16)).apply()
+    }
+
+    /** Centre of the bar as a share of the screen height in landscape. */
+    fun landscapePositionPercent(context: Context) =
+        store(context).getInt(KEY_LAND_POSITION, 50).coerceIn(0, 100)
+
+    fun setLandscapePositionPercent(context: Context, value: Int) {
+        store(context).edit().putInt(KEY_LAND_POSITION, value.coerceIn(0, 100)).apply()
+    }
+
     // Fade mode (tự làm mờ): the handle turns quiet after a while.
     fun restEnabled(context: Context) = store(context).getBoolean(KEY_REST_ENABLED, false)
 
@@ -231,8 +258,16 @@ object EdgeSidebarPrefs {
             } else {
                 prefs.getInt(KEY_HANDLE_LENGTH, 72).coerceIn(24, 240)
             },
-            barThicknessDp = prefs.getInt(KEY_HANDLE_THICKNESS, 6).coerceIn(2, 16),
-            positionPercent = if (rotated) 50 else prefs.getInt(KEY_POSITION, 50).coerceIn(0, 100),
+            barThicknessDp = if (rotated) {
+                prefs.getInt(KEY_LAND_THICKNESS, 6).coerceIn(2, 16)
+            } else {
+                prefs.getInt(KEY_HANDLE_THICKNESS, 6).coerceIn(2, 16)
+            },
+            positionPercent = if (rotated) {
+                prefs.getInt(KEY_LAND_POSITION, 50).coerceIn(0, 100)
+            } else {
+                prefs.getInt(KEY_POSITION, 50).coerceIn(0, 100)
+            },
             color = prefs.getInt(KEY_COLOR, Color.rgb(24, 41, 61)),
             colorOpacity = prefs.getInt(KEY_COLOR_OPACITY, 80).coerceIn(0, 100),
             borderEnabled = prefs.getBoolean(KEY_BORDER, false),
@@ -773,6 +808,20 @@ class EdgeSidebarSettingsActivity : Activity() {
 
         root.addView(panelCard(), cardParams())
 
+        val colour = GlassUi.glassCard(this).apply {
+            addView(GlassUi.cardTitle(this@EdgeSidebarSettingsActivity, "Màu và viền"))
+            addView(colorRow("Màu nút"))
+            addView(switchRow("Viền", EdgeSidebarPrefs.borderEnabled(this@EdgeSidebarSettingsActivity)) { enabled ->
+                EdgeSidebarPrefs.setBorderEnabled(this@EdgeSidebarSettingsActivity, enabled)
+                EdgeSidebarHost.sync(this@EdgeSidebarSettingsActivity)
+                render()
+            })
+            if (EdgeSidebarPrefs.borderEnabled(this@EdgeSidebarSettingsActivity)) {
+                addView(borderColorRow("Màu viền"))
+            }
+        }
+        root.addView(colour, cardParams())
+
         val look = GlassUi.glassCard(this).apply {
             addView(GlassUi.cardTitle(this@EdgeSidebarSettingsActivity, "Kích thước và vị trí"))
             addView(edgeTabs())
@@ -813,35 +862,24 @@ class EdgeSidebarSettingsActivity : Activity() {
         }
         root.addView(look, cardParams())
 
-        val colour = GlassUi.glassCard(this).apply {
-            addView(GlassUi.cardTitle(this@EdgeSidebarSettingsActivity, "Màu và viền"))
-            addView(colorRow("Màu nút"))
-            addView(switchRow("Viền", EdgeSidebarPrefs.borderEnabled(this@EdgeSidebarSettingsActivity)) { enabled ->
-                EdgeSidebarPrefs.setBorderEnabled(this@EdgeSidebarSettingsActivity, enabled)
-                EdgeSidebarHost.sync(this@EdgeSidebarSettingsActivity)
-                render()
-            })
-            if (EdgeSidebarPrefs.borderEnabled(this@EdgeSidebarSettingsActivity)) {
-                addView(borderColorRow("Màu viền"))
-            }
-        }
-        root.addView(colour, cardParams())
-
+        val landscapeOn = EdgeSidebarPrefs.landscapeEnabled(this)
         val landscape = GlassUi.glassCard(this).apply {
+            addView(GlassUi.cardTitle(this@EdgeSidebarSettingsActivity, "Chế độ ngang"))
             addView(switchRow(
-                "Chế độ ngang",
-                EdgeSidebarPrefs.landscapeEnabled(this@EdgeSidebarSettingsActivity)
+                "Bật chế độ ngang",
+                landscapeOn
             ) { enabled ->
                 EdgeSidebarPrefs.setLandscapeEnabled(this@EdgeSidebarSettingsActivity, enabled)
                 EdgeSidebarHost.sync(this@EdgeSidebarSettingsActivity)
                 render()
             })
             addView(label(
-                "Khi máy nằm ngang, nút dùng kích thước riêng, nằm giữa mép và né thanh điều hướng bên.",
+                "Các mục ở trên áp dụng cho màn hình dọc. Khi bật, máy nằm ngang dùng kích thước, vị trí và bảng riêng bên dưới.",
                 12,
                 GlassUi.TEXT_MUTED
             ).apply { setPadding(0, dp(6), 0, 0) })
-            if (EdgeSidebarPrefs.landscapeEnabled(this@EdgeSidebarSettingsActivity)) {
+            if (landscapeOn) {
+                addView(positionRow(landscape = true))
                 addSlider(
                     this,
                     "Chiều dài nút khi ngang",
@@ -855,7 +893,18 @@ class EdgeSidebarSettingsActivity : Activity() {
                 }
                 addSlider(
                     this,
-                    "Vùng chạm khi ngang",
+                    "Độ dày nút khi ngang",
+                    "%d dp",
+                    EdgeSidebarPrefs.landscapeBarThicknessDp(this@EdgeSidebarSettingsActivity),
+                    2,
+                    16
+                ) {
+                    EdgeSidebarPrefs.setLandscapeBarThicknessDp(this@EdgeSidebarSettingsActivity, it)
+                    EdgeSidebarHost.sync(this@EdgeSidebarSettingsActivity)
+                }
+                addSlider(
+                    this,
+                    "Độ dày vùng bắt chạm khi ngang",
                     "%d dp",
                     EdgeSidebarPrefs.landscapeStripWidthDp(this@EdgeSidebarSettingsActivity),
                     10,
@@ -864,6 +913,13 @@ class EdgeSidebarSettingsActivity : Activity() {
                     EdgeSidebarPrefs.setLandscapeStripWidthDp(this@EdgeSidebarSettingsActivity, it)
                     EdgeSidebarHost.sync(this@EdgeSidebarSettingsActivity)
                 }
+                addView(GlassUi.actionButton(
+                    this@EdgeSidebarSettingsActivity,
+                    "Mở cài đặt bảng khi ngang"
+                ) { openPanelSettings(landscape = true) }, LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = dp(8) })
             }
         }
         root.addView(landscape, cardParams())
@@ -905,18 +961,23 @@ class EdgeSidebarSettingsActivity : Activity() {
     }
 
     /** Opens the small drag panel that moves the handle up and down. */
-    private fun positionRow(): LinearLayout = LinearLayout(this).apply {
+    private fun positionRow(landscape: Boolean = false): LinearLayout = LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
         setPadding(0, dp(8), 0, 0)
         isClickable = true
         isFocusable = true
         contentDescription = "Di chuyển vị trí cố định của thanh bên"
+        val percent = if (landscape) {
+            EdgeSidebarPrefs.landscapePositionPercent(this@EdgeSidebarSettingsActivity)
+        } else {
+            EdgeSidebarPrefs.positionPercent(this@EdgeSidebarSettingsActivity)
+        }
         addView(LinearLayout(this@EdgeSidebarSettingsActivity).apply {
             orientation = LinearLayout.VERTICAL
             addView(label("Di chuyển vị trí", 14, GlassUi.TEXT_PRIMARY, true))
             addView(label(
-                "Đang ở ${EdgeSidebarPrefs.positionPercent(this@EdgeSidebarSettingsActivity)}% chiều cao",
+                "Đang ở $percent% chiều cao",
                 12,
                 GlassUi.TEXT_MUTED
             ).apply { setPadding(0, dp(3), 0, 0) })
@@ -925,35 +986,146 @@ class EdgeSidebarSettingsActivity : Activity() {
             LucideGlyphView(this@EdgeSidebarSettingsActivity, "chevron-right", GlassUi.TEXT_MUTED),
             LinearLayout.LayoutParams(dp(18), dp(18))
         )
-        setOnClickListener { showPositionPanel() }
+        setOnClickListener { showPositionPanel(landscape) }
     }
 
-    private fun showPositionPanel() {
+    private fun showPositionPanel(landscape: Boolean = false) {
         val dialog = Dialog(this)
         dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
-        val card = GlassUi.glassCard(this)
-        var percent = EdgeSidebarPrefs.positionPercent(this)
-        val value = label("$percent%", 13, GlassUi.ACCENT, true)
-        card.addView(GlassUi.cardTitle(this, "Vị trí thanh bên"))
+        var percent = if (landscape) {
+            EdgeSidebarPrefs.landscapePositionPercent(this)
+        } else {
+            EdgeSidebarPrefs.positionPercent(this)
+        }
+        // Opaque, darker card so the percent box and the slider stay readable.
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(16), dp(18), dp(16))
+            background = GradientDrawable().apply {
+                setColor(Color.rgb(15, 23, 35))
+                cornerRadius = dp(22).toFloat()
+                setStroke(dp(1), Color.argb(150, 124, 190, 255))
+            }
+        }
         card.addView(label(
-            "Kéo lên xuống để ước lượng vị trí, nút ở mép chạy theo.",
+            if (landscape) "Vị trí thanh bên khi ngang" else "Vị trí thanh bên",
+            16,
+            GlassUi.TEXT_PRIMARY,
+            true
+        ))
+        card.addView(label(
+            "Kéo thanh trượt hoặc gõ số phần trăm. Nút ở mép chạy theo.",
             12,
             GlassUi.TEXT_MUTED
-        ).apply { setPadding(0, dp(4), 0, dp(6)) })
-        card.addView(value)
-        val barHeight = (resources.displayMetrics.heightPixels * 0.32f).toInt().coerceAtLeast(dp(180))
-        card.addView(VerticalPositionBar(this, percent) { next ->
-            percent = next
-            value.text = "$next%"
-            EdgeSidebarPrefs.setPositionPercent(this, next)
-            EdgeSidebarHost.previewPosition(this, next)
-        }, LinearLayout.LayoutParams(dp(70), barHeight).apply {
-            gravity = Gravity.CENTER_HORIZONTAL
+        ).apply { setPadding(0, dp(4), 0, dp(14)) })
+
+        var syncingInput = false
+        val input = EditText(this).apply {
+            inputType = InputType.TYPE_CLASS_NUMBER
+            setText(percent.toString())
+            setSelection(text.length)
+            textSize = 24f
+            gravity = Gravity.CENTER
+            setTextColor(GlassUi.ACCENT)
+            setTypeface(typeface, Typeface.BOLD)
+            background = GradientDrawable().apply {
+                setColor(Color.rgb(28, 41, 58))
+                cornerRadius = dp(12).toFloat()
+                setStroke(dp(1), Color.argb(140, 124, 190, 255))
+            }
+            setPadding(dp(8), dp(8), dp(8), dp(8))
+            filters = arrayOf<InputFilter>(InputFilter.LengthFilter(3))
+            isSingleLine = true
+        }
+        val left = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(label("Vị trí hiện tại", 13, GlassUi.TEXT_SECONDARY))
+            addView(LinearLayout(this@EdgeSidebarSettingsActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, dp(8), 0, 0)
+                addView(input, LinearLayout.LayoutParams(
+                    dp(76),
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ))
+                addView(label("%", 20, GlassUi.TEXT_SECONDARY, true).apply {
+                    setPadding(dp(8), 0, 0, 0)
+                })
+            })
+            addView(label("Phần trăm chiều cao màn hình", 12, GlassUi.TEXT_MUTED).apply {
+                setPadding(0, dp(8), 0, 0)
+            })
+            addView(label(
+                if (landscape) "Vị trí riêng cho màn ngang" else "Vị trí dùng cho màn dọc",
+                11,
+                GlassUi.TEXT_MUTED
+            ).apply { setPadding(0, dp(6), 0, 0) })
+        }
+        val barHeight = (resources.displayMetrics.heightPixels * 0.3f).toInt()
+            .coerceIn(dp(180), dp(260))
+        lateinit var bar: VerticalPositionBar
+        val applyPercent = { next: Int, fromInput: Boolean ->
+            percent = next.coerceIn(0, 100)
+            if (fromInput) {
+                bar.setPercentOutside(percent)
+            } else if (!syncingInput) {
+                syncingInput = true
+                input.setText(percent.toString())
+                input.setSelection(input.text.length)
+                syncingInput = false
+            }
+            if (landscape) {
+                EdgeSidebarPrefs.setLandscapePositionPercent(
+                    this@EdgeSidebarSettingsActivity,
+                    percent
+                )
+            } else {
+                EdgeSidebarPrefs.setPositionPercent(this@EdgeSidebarSettingsActivity, percent)
+            }
+            EdgeSidebarHost.previewPosition(this@EdgeSidebarSettingsActivity, percent)
+        }
+        bar = VerticalPositionBar(this, percent) { next -> applyPercent(next, false) }
+        card.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(left, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                .apply { marginEnd = dp(16) })
+            addView(bar, LinearLayout.LayoutParams(dp(54), barHeight).apply {
+                gravity = Gravity.CENTER_VERTICAL
+            })
+        })
+        input.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
+            override fun afterTextChanged(s: Editable?) {
+                if (syncingInput) return
+                val typed = s?.toString()?.toIntOrNull() ?: return
+                applyPercent(typed, true)
+            }
+        })
+        val confirm = FrameLayout(this).apply {
+            contentDescription = "Xác nhận vị trí"
+            isClickable = true
+            isFocusable = true
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(GlassUi.ACCENT)
+            }
+            addView(
+                LucideGlyphView(this@EdgeSidebarSettingsActivity, "check", Color.WHITE),
+                FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER)
+            )
+            setOnClickListener { dialog.dismiss() }
+        }
+        card.addView(confirm, LinearLayout.LayoutParams(dp(46), dp(46)).apply {
+            gravity = Gravity.END
+            topMargin = dp(14)
         })
         dialog.setContentView(card)
         dialog.window?.let { win ->
             win.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-            win.setLayout(dp(240), WindowManager.LayoutParams.WRAP_CONTENT)
+            val width = minOf(dp(330), resources.displayMetrics.widthPixels - dp(40))
+            win.setLayout(width, WindowManager.LayoutParams.WRAP_CONTENT)
             win.setGravity(Gravity.CENTER)
         }
         dialog.setOnDismissListener { render() }
@@ -1007,7 +1179,9 @@ class EdgeSidebarSettingsActivity : Activity() {
     }
 
     private fun panelSummary(): String {
-        val pages = AppPrefs.panelPages(this, false, true)
+        val landscape = EdgeSidebarPrefs.landscapeEnabled(this) &&
+            EdgeSidebarPrefs.isLandscape(this)
+        val pages = AppPrefs.panelPages(this, landscape, true)
         val chosen = EdgeSidebarPrefs.panelId(this)
         val page = pages.firstOrNull { it.id == chosen } ?: pages.firstOrNull()
         return page?.let { "${it.name} · ${it.areaColumns}×${it.areaRows}" } ?: "Chưa có bảng"
@@ -1036,12 +1210,22 @@ class EdgeSidebarSettingsActivity : Activity() {
         }
     }
 
-    private fun openPanelSettings() {
+    private fun openPanelSettings(
+        landscape: Boolean = EdgeSidebarPrefs.landscapeEnabled(this) &&
+            EdgeSidebarPrefs.isLandscape(this)
+    ) {
         val chosen = EdgeSidebarPrefs.panelId(this)
-        if (chosen.isNotBlank()) AppPrefs.setCurrentPanel(this, false, chosen, true)
+        if (chosen.isNotBlank()) {
+            AppPrefs.setCurrentPanel(this, false, chosen, true)
+            if (landscape) {
+                val pages = AppPrefs.panelPages(this, true, true)
+                val page = pages.firstOrNull { it.id == chosen } ?: pages.firstOrNull()
+                page?.let { AppPrefs.setCurrentPanel(this, true, it.id, true) }
+            }
+        }
         startActivity(
             Intent(this, WidgetPanelSettingsActivity::class.java)
-                .putExtra(WidgetPanelSettingsActivity.EXTRA_LANDSCAPE_LAYOUT, false)
+                .putExtra(WidgetPanelSettingsActivity.EXTRA_LANDSCAPE_LAYOUT, landscape)
                 .putExtra(WidgetPanelSettingsActivity.EXTRA_SIDE_PANEL, true)
         )
     }
@@ -1232,31 +1416,19 @@ private class VerticalPositionBar(
     private val track = View(context)
     private val thumb = View(context)
     private val thumbSize = (26 * density).toInt()
-    private val ticks = ArrayList<Pair<View, Int>>()
     private var percent = initialPercent.coerceIn(0, 100)
 
     init {
         isClickable = true
         track.background = GradientDrawable().apply {
-            cornerRadius = 4 * density
-            setColor(0x33FFFFFF)
+            cornerRadius = 5 * density
+            setColor(0x66FFFFFF)
         }
         thumb.background = GradientDrawable().apply {
             shape = GradientDrawable.OVAL
             setColor(GlassUi.ACCENT)
         }
-        addView(track, LayoutParams((4 * density).toInt(), LayoutParams.MATCH_PARENT, Gravity.CENTER))
-        // Notches every 10%, so the thumb holds on even steps around the middle.
-        for (step in 0..TICK_STEPS) {
-            val mark = View(context)
-            mark.background = GradientDrawable().apply {
-                cornerRadius = 2 * density
-                setColor(if (step == TICK_STEPS / 2) GlassUi.ACCENT else 0x88FFFFFF.toInt())
-            }
-            val width = if (step == TICK_STEPS / 2) (16 * density).toInt() else (9 * density).toInt()
-            addView(mark, LayoutParams(width, (2 * density).toInt().coerceAtLeast(2), Gravity.CENTER))
-            ticks += mark to step * (100 / TICK_STEPS)
-        }
+        addView(track, LayoutParams((6 * density).toInt(), LayoutParams.MATCH_PARENT, Gravity.CENTER))
         addView(thumb, LayoutParams(thumbSize, thumbSize, Gravity.CENTER))
     }
 
@@ -1268,9 +1440,14 @@ private class VerticalPositionBar(
     private fun placeThumb() {
         val travel = (height - thumbSize).coerceAtLeast(1)
         thumb.translationY = travel * (percent / 100f) - travel / 2f
-        ticks.forEach { (mark, value) ->
-            mark.translationY = travel * (value / 100f) - travel / 2f
-        }
+    }
+
+    /** Moves the thumb from the percent box; no notch holds the value. */
+    fun setPercentOutside(value: Int) {
+        val next = value.coerceIn(0, 100)
+        if (next == percent) return
+        percent = next
+        placeThumb()
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
@@ -1289,18 +1466,10 @@ private class VerticalPositionBar(
         return true
     }
 
-    private companion object {
-        /** Notches on the position bar; 10 steps keep 50% in the middle. */
-        const val TICK_STEPS = 10
-    }
-
     private fun setPercent(y: Float) {
         val travel = (height - thumbSize).coerceAtLeast(1)
         val top = (y - thumbSize / 2f).coerceIn(0f, travel.toFloat())
-        val raw = (top / travel * 100f).roundToInt().coerceIn(0, 100)
-        // Hold on a notch: the steps divide the bar evenly around 50%.
-        val step = 100 / TICK_STEPS
-        val next = ((raw + step / 2) / step * step).coerceIn(0, 100)
+        val next = (top / travel * 100f).roundToInt().coerceIn(0, 100)
         if (next == percent) return
         percent = next
         placeThumb()

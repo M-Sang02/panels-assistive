@@ -381,7 +381,7 @@
     <string name="panel_edit_toolbar_collapse">Collapse edit tools</string>
     <string name="panel_edit_mode_enabled">Panel edit mode on</string>
     <string name="panel_edit_mode_disabled">Panel edit mode off</string>
-    <string name="panel_edit_tap_outside_hint">Tap outside again to save and leave</string>
+    <string name="panel_edit_tap_outside_hint">Double-tap outside to leave edit mode</string>
     <string name="brightness_slider">Screen brightness</string>
     <string name="brightness_short_label">Brightness</string>
     <string name="alarm_volume">Alarm</string>
