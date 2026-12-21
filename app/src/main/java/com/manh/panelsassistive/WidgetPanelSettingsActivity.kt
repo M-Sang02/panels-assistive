@@ -17,7 +17,9 @@ import android.text.TextWatcher
 import android.text.Editable
 import android.util.Log
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.widget.EditText
 import android.widget.FrameLayout
@@ -30,6 +32,7 @@ import android.widget.SeekBar
 import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
+import kotlin.math.abs
 import kotlin.math.ceil
 
 class WidgetPanelSettingsActivity : Activity() {
@@ -45,6 +48,13 @@ class WidgetPanelSettingsActivity : Activity() {
     private lateinit var previewGrid: FrameLayout
     private lateinit var previewCenterSurface: FrameLayout
     private lateinit var previewScroll: HorizontalScrollView
+    /** Visible window of the preview; the content inside it can be dragged. */
+    private var previewViewport: FrameLayout? = null
+    private var previewContent: View? = null
+    private var previewPanX = 0
+    private var previewPanY = 0
+    private var previewPanPage: String? = null
+    private var previewPanCenter = true
     private enum class EditMode { NONE, ALL, MOVE, RESIZE, DELETE }
     private var editMode = EditMode.NONE
     private val editingPreview: Boolean
@@ -1100,6 +1110,29 @@ class WidgetPanelSettingsActivity : Activity() {
         }
     }
 
+    /**
+     * Clamps the preview pan so the content never leaves blank space. A new page
+     * starts centred horizontally and at the top, like the live panel.
+     */
+    private fun applyPreviewPan() {
+        val viewport = previewViewport ?: return
+        val content = previewContent ?: return
+        val vw = viewport.width
+        val vh = viewport.height
+        val cw = content.width
+        val ch = content.height
+        if (vw <= 0 || vh <= 0 || cw <= 0 || ch <= 0) return
+        if (previewPanCenter) {
+            previewPanCenter = false
+            previewPanX = if (cw > vw) (vw - cw) / 2 else 0
+            previewPanY = 0
+        }
+        previewPanX = previewPanX.coerceIn(minOf(0, vw - cw), 0)
+        previewPanY = previewPanY.coerceIn(minOf(0, vh - ch), 0)
+        content.translationX = previewPanX.toFloat()
+        content.translationY = previewPanY.toFloat()
+    }
+
     private fun renderPreview() {
         if (!::previewGrid.isInitialized) return
         previewGrid.removeAllViews()
@@ -1246,32 +1279,117 @@ class WidgetPanelSettingsActivity : Activity() {
             viewportWidthDp,
             PanelViewportMetrics.widthDp(columns, page.cellWidthDp)
         ))
-        val gridSurface = FrameLayout(this).apply {
+        // Mirrors FloatBallService.showPopup(): top-aligned grid so the preview and
+        // the live panel share the exact same top inset. The grid keeps the chosen
+        // scale; the viewport is the chosen "Phạm vi bảng" and can be dragged, so
+        // items outside the area can still be reached and edited.
+        val content = FrameLayout(this).apply {
             addView(grid, FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.WRAP_CONTENT,
                 FrameLayout.LayoutParams.WRAP_CONTENT,
                 Gravity.TOP or Gravity.CENTER_HORIZONTAL
             ))
         }
-        // Mirrors FloatBallService.showPopup(): top-aligned grid so the preview and
-        // the live panel share the exact same top inset.
-        val vertical = ScrollView(this).apply {
-            isFillViewport = false
-            isVerticalScrollBarEnabled = false
-            addView(gridSurface, FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.WRAP_CONTENT
-            ))
+        val touchSlop = ViewConfiguration.get(this).scaledTouchSlop
+        var downX = 0f
+        var downY = 0f
+        var lastX = 0f
+        var lastY = 0f
+        var dragging = false
+        val viewport = object : FrameLayout(this@WidgetPanelSettingsActivity) {
+            override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+                // The content is measured without a height limit, so rows below
+                // the visible area still exist and can be dragged into view.
+                content.measure(
+                    View.MeasureSpec.makeMeasureSpec(surfaceWidth, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+                )
+                setMeasuredDimension(
+                    View.MeasureSpec.getSize(widthMeasureSpec),
+                    View.MeasureSpec.getSize(heightMeasureSpec)
+                )
+            }
+
+            override fun onInterceptTouchEvent(event: MotionEvent): Boolean {
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        downX = event.rawX
+                        downY = event.rawY
+                        lastX = event.rawX
+                        lastY = event.rawY
+                        dragging = false
+                        // The page scroll would otherwise take a vertical drag
+                        // before this window sees it.
+                        parent?.requestDisallowInterceptTouchEvent(
+                            content.width > width || content.height > height
+                        )
+                    }
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                        dragging = false
+                        parent?.requestDisallowInterceptTouchEvent(false)
+                    }
+                    MotionEvent.ACTION_MOVE -> {
+                        if (!dragging) {
+                            val dx = abs(event.rawX - downX)
+                            val dy = abs(event.rawY - downY)
+                            if (dx > touchSlop || dy > touchSlop) {
+                                val canX = content.width > width
+                                val canY = content.height > height
+                                if ((dx > dy && canX) || (canY && dy >= dx)) {
+                                    dragging = true
+                                    parent?.requestDisallowInterceptTouchEvent(true)
+                                    lastX = event.rawX
+                                    lastY = event.rawY
+                                    return true
+                                }
+                            }
+                        }
+                    }
+                }
+                return super.onInterceptTouchEvent(event)
+            }
+
+            override fun onTouchEvent(event: MotionEvent): Boolean {
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        lastX = event.rawX
+                        lastY = event.rawY
+                        return true
+                    }
+                    MotionEvent.ACTION_MOVE -> {
+                        previewPanX += (event.rawX - lastX).toInt()
+                        previewPanY += (event.rawY - lastY).toInt()
+                        lastX = event.rawX
+                        lastY = event.rawY
+                        applyPreviewPan()
+                        return true
+                    }
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                        dragging = false
+                        parent?.requestDisallowInterceptTouchEvent(false)
+                        return true
+                    }
+                }
+                return super.onTouchEvent(event)
+            }
         }
-        val horizontal = HorizontalScrollView(this).apply {
-            isHorizontalScrollBarEnabled = false
-            isFillViewport = false
-            addView(vertical, FrameLayout.LayoutParams(surfaceWidth, dp(viewportHeightDp)))
+        viewport.clipChildren = true
+        viewport.clipToPadding = false
+        viewport.addView(content, FrameLayout.LayoutParams(
+            surfaceWidth,
+            FrameLayout.LayoutParams.WRAP_CONTENT
+        ))
+        previewViewport = viewport
+        previewContent = content
+        if (previewPanPage != page.id) {
+            previewPanPage = page.id
+            previewPanCenter = true
+            previewPanY = 0
         }
         val panelWidth = dp(PanelViewportMetrics.panelWidthDp(page))
         val panelHeight = dp(PanelViewportMetrics.panelHeightDp(page))
         previewGrid.layoutParams = FrameLayout.LayoutParams(panelWidth, panelHeight)
-        previewGrid.addView(horizontal, FrameLayout.LayoutParams(
+        previewGrid.addView(viewport, FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.MATCH_PARENT,
             FrameLayout.LayoutParams.MATCH_PARENT
         ).apply {
@@ -1292,12 +1410,10 @@ class WidgetPanelSettingsActivity : Activity() {
         previewScroll.layoutParams = previewScroll.layoutParams.apply {
             height = panelHeight
         }
-        horizontal.post {
-            horizontal.scrollTo(
-                ((vertical.width - horizontal.width) / 2).coerceAtLeast(0),
-                0
-            )
+        viewport.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            applyPreviewPan()
         }
+        viewport.post { applyPreviewPan() }
         PanelEditDialogs.reattachUndoNotice(previewGrid)
     }
 

@@ -288,6 +288,18 @@ class EdgeSidebar(context: Context) {
     private var lockedHorizontal = false
     private var lastInward = 0f
     private var slidingPanel = false
+    /** True once a long press on the outer edge has switched the panel tools. */
+    private var longPressFired = false
+
+    private val longPressRunnable = Runnable {
+        longPressFired = true
+        val handled = FloatBallService.toggleSidePanelEditMode()
+        if (handled) {
+            stripView?.performHapticFeedback(
+                android.view.HapticFeedbackConstants.LONG_PRESS
+            )
+        }
+    }
 
     // System bar insets, read from the handle window. They keep the bar out of
     // the status bar and the navigation bar, so a swipe is never blocked there.
@@ -461,6 +473,14 @@ class EdgeSidebar(context: Context) {
 
     private fun stripGap(): Int = dp(EdgeSidebarPrefs.STRIP_GAP_DP)
 
+    /** True for a touch on the drawn bar, the outer band of the handle window. */
+    private fun isOuterEdge(touchX: Float): Boolean {
+        val view = stripView ?: return false
+        if (view.width <= 0) return false
+        val band = dp(config.barThicknessDp) + dp(4)
+        return if (isLeftEdge) touchX <= band else touchX >= view.width - band
+    }
+
     /** Room taken by a side navigation bar in landscape, on the bar's edge. */
     private fun edgeInset(): Int = if (isLeftEdge) insetLeft else insetRight
 
@@ -479,6 +499,7 @@ class EdgeSidebar(context: Context) {
     }
 
     private fun removeStrip() {
+        handler.removeCallbacks(longPressRunnable)
         val view = stripView ?: return
         if (stripAttached) runCatching { windowManager.removeView(view) }
         stripView = null
@@ -514,14 +535,29 @@ class EdgeSidebar(context: Context) {
                 lockedHorizontal = false
                 lastInward = 0f
                 slidingPanel = false
+                longPressFired = false
                 handler.removeCallbacks(restRunnable)
+                handler.removeCallbacks(longPressRunnable)
+                // Only the outer band of the handle opens the panel tools.
+                if (isOuterEdge(event.x)) {
+                    handler.postDelayed(
+                        longPressRunnable,
+                        ViewConfiguration.getLongPressTimeout().toLong()
+                    )
+                }
                 paintHandle()
                 return true
             }
 
             MotionEvent.ACTION_MOVE -> {
+                if (longPressFired) return true
                 val inward = if (isLeftEdge) event.rawX - downRawX else downRawX - event.rawX
                 if (!lockedHorizontal) {
+                    if (abs(event.rawX - downRawX) > touchSlop ||
+                        abs(event.rawY - downRawY) > touchSlop
+                    ) {
+                        handler.removeCallbacks(longPressRunnable)
+                    }
                     val dx = abs(event.rawX - downRawX)
                     val dy = abs(event.rawY - downRawY)
                     // A mostly vertical gesture belongs to the screen below.
@@ -547,20 +583,24 @@ class EdgeSidebar(context: Context) {
             }
 
             MotionEvent.ACTION_UP -> {
+                handler.removeCallbacks(longPressRunnable)
                 if (slidingPanel) {
                     FloatBallService.endEdgePanelDrag(lastInward)
                     slidingPanel = false
                 }
+                longPressFired = false
                 nudgeStrip(0f)
                 scheduleRest()
                 return true
             }
 
             MotionEvent.ACTION_CANCEL -> {
+                handler.removeCallbacks(longPressRunnable)
                 if (slidingPanel) {
                     FloatBallService.cancelEdgePanelDrag()
                     slidingPanel = false
                 }
+                longPressFired = false
                 nudgeStrip(0f)
                 scheduleRest()
                 return true

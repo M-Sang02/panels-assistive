@@ -1479,3 +1479,52 @@
 ### Kiểm chứng
 - Ngoặc `{`/`}` cân bằng ở `FloatBallService.kt` (1210/1210) và `PanelEditDialogs.kt` (98/98).
 - Trên máy: nhấn giữ ô trống xem nút bút; chạm bút rồi chạm ô trống khác; nhấn "+" khi có ô đen; chạm widget khi có ô đen; xem nút chỉ hiện ở mục được chạm; nhấn nút di chuyển để đổi mục.
+
+## v45 — Xem trước bảng kéo được trong phạm vi + đổi tab/kéo dài mép của bảng thanh bên
+
+### Yêu cầu (đã làm)
+- Xem trước bảng trong cài đặt vẫn vẽ theo tỉ lệ đã chọn, nhưng kéo được lên/xuống/trái/phải bên trong phạm vi bảng, nên mục nằm ngoài phạm vi vẫn sửa/xoá được như lúc mở bảng thật.
+- Kéo từ mép vào khi bảng thanh bên đang mở: đổi sang tab kế tiếp nếu có từ 2 bảng trở lên; nếu chỉ 1 bảng thì không làm gì.
+- Nhấn giữ vùng mép ngoài của nút thanh bên: vào chế độ sửa; nhấn giữ lần nữa để thoát. Nhấn bóng nổi tạm thời cũng thoát chế độ sửa.
+
+### Thay đổi trong mã
+- `WidgetPanelSettingsActivity`: `renderPreview` thay hai `ScrollView` lồng nhau bằng `previewViewport` (khung nhìn đúng phạm vi bảng) và `previewContent` (lưới giữ tỉ lệ). Thêm `applyPreviewPan()`, `previewPanX/Y`, `previewPanCenter`, `previewPanPage`.
+- Viewport đo nội dung không giới hạn chiều cao, chặn cha cuộn khi đang kéo, kéo để dịch nội dung và kẹp trong biên; đổi bảng thì về giữa/trên.
+- `FloatBallService`: `beginEdgePanelDragInternal` gọi `switchToNextSidePanel()` thay cho vào chế độ sửa; `switchToNextSidePanel()` dựng lại bảng vẫn bám mép, giữ `sidePanelOpen`.
+- Thêm `toggleSidePanelEditMode()` / `toggleSidePanelEditModeInternal()`.
+- `EdgeSidebar`: thêm `longPressRunnable`, `longPressFired`, `isOuterEdge()`; nhấn giữ ở dải ngoài của thanh mới kích hoạt, kéo hoặc nhấc tay thì huỷ.
+
+### Chưa làm
+- Chưa biên dịch và chưa chạy trên máy (không có JDK/Android SDK).
+
+### Kiểm chứng
+- Ngoặc `{`/`}` cân bằng: `WidgetPanelSettingsActivity.kt` 349/349, `EdgeSidebar.kt` 205/205, `FloatBallService.kt` 1215/1215.
+- Trên máy: đặt phạm vi bảng nhỏ hơn nội dung rồi kéo phần xem trước; mở bảng thanh bên có 2 bảng rồi kéo mép lần hai; thử với 1 bảng; nhấn giữ mép ngoài thanh để vào/thoát sửa; nhấn bóng nổi để thoát sửa.
+
+## v46 — Bóng nổi thành nút "+" khi sửa + thoát sửa bằng nhấn giữ/chạm ngoài 2 lần
+
+### Yêu cầu (đã làm)
+- Vào chế độ sửa từ bảng thanh bên (nhấn giữ mép ngoài thanh) phải hiện đủ bóng nổi và hộp công cụ.
+- Trong chế độ sửa, bóng nổi tạm ẩn, thay bằng nút "+" nền xanh bo tròn.
+- Nhấn nút "+": thêm widget/app/lối tắt/hành động. Kéo nút "+": di chuyển nút, hộp công cụ đi theo ở trên. Nhấn giữ nút "+": thoát chế độ sửa.
+- Nhấn giữ ô đen đang chọn hoặc widget/app/lối tắt đang chọn: thoát chế độ sửa.
+- Chạm 2 lần liên tiếp ra ngoài bảng khi đang sửa: lưu và thoát (một lần chạm chỉ hiện nhắc).
+- Bỏ nút "+" trong hộp công cụ (đã chuyển xuống nút bóng nổi).
+- Áp dụng cho cả bảng tiện ích và bảng thanh bên.
+
+### Thay đổi trong mã
+- `FloatBallIconView`: thêm `addState`, `setAddState()`, `drawAddGlyph()`; `showFloatBall` đặt trạng thái theo `popupEditMode`.
+- `handleTap`: khi đang sửa thì mở `showPopupAddOptions` (ô đen nếu có, không thì ô trống đầu tiên) thay vì thoát sửa.
+- `enterPanelEditMode`: tạo bóng nếu thiếu, đưa lên trước, bật nút "+", rồi mới đồng bộ hộp công cụ; `exitPanelEditMode` tắt nút "+".
+- `enterSidePanelEditMode`: tạo bóng sau khi vào chế độ sửa, đưa lên trước, đặt vị trí, đồng bộ hộp công cụ.
+- `panelSwipeListener` ACTION_OUTSIDE: trong chế độ sửa, chạm lần hai trong thời gian double-tap thì `exitPanelEditMode()`; lần đầu hiện `panel_edit_tap_outside_hint`.
+- Nhấn giữ ô đen đang chọn hoặc mục đang chọn: `exitPanelEditMode()`.
+- `showPanelEditToolbar` / `refreshPanelEditToolbar` / `removePanelEditToolbar`: bỏ nút "+", bỏ `popupEditToolbarAdd`, `popupEditToolbarAddGlyph`.
+- `strings.xml`, `values-vi/strings.xml`: thêm `panel_edit_tap_outside_hint`.
+
+### Chưa làm
+- Chưa biên dịch và chưa chạy trên máy (không có JDK/Android SDK).
+
+### Kiểm chứng
+- Ngoặc `{`/`}` cân bằng: `FloatBallService.kt` 1222/1222, `EdgeSidebar.kt` 205/205.
+- Trên máy: nhấn giữ mép ngoài thanh khi bảng thanh bên mở; xem nút "+" và hộp công cụ; nhấn "+" để thêm; kéo "+" xem hộp đi theo; nhấn giữ "+" và nhấn giữ ô đen để thoát; chạm ngoài 1 lần rồi 2 lần.

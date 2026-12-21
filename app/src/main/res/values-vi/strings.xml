@@ -360,6 +360,7 @@
     <string name="panel_edit_toolbar_collapse">Thu gọn công cụ chỉnh sửa</string>
     <string name="panel_edit_mode_enabled">Đã bật chế độ chỉnh sửa bảng</string>
     <string name="panel_edit_mode_disabled">Đã tắt chế độ chỉnh sửa bảng</string>
+    <string name="panel_edit_tap_outside_hint">Chạm ra ngoài lần nữa để lưu và thoát</string>
     <string name="brightness_slider">Độ sáng màn hình</string>
     <string name="brightness_short_label">Độ sáng</string>
     <string name="alarm_volume">Báo thức</string>
