@@ -1528,3 +1528,28 @@
 ### Kiểm chứng
 - Ngoặc `{`/`}` cân bằng: `FloatBallService.kt` 1222/1222, `EdgeSidebar.kt` 205/205.
 - Trên máy: nhấn giữ mép ngoài thanh khi bảng thanh bên mở; xem nút "+" và hộp công cụ; nhấn "+" để thêm; kéo "+" xem hộp đi theo; nhấn giữ "+" và nhấn giữ ô đen để thoát; chạm ngoài 1 lần rồi 2 lần.
+
+## v47 — Trả bóng nổi về như cũ, nút "+" trong hộp công cụ, sửa vị trí hộp ở bảng thanh bên
+
+### Yêu cầu (đã làm)
+- Bóng nổi trở lại là bóng bình thường (không đổi thành nút "+"). Nhấn bóng khi đang sửa: lưu và thoát sửa như bản cũ.
+- Hộp công cụ thu gọn có 2 nút: trên là nút chế độ sửa đang chọn, dưới là nút "+" thêm widget/app/lối tắt/hành động. Mở rộng thì nút "+" nằm dưới cùng.
+- Lỗi: vào sửa rồi nhấn cử chỉ quay lại (back) để đóng bảng thì bóng nổi bị kẹt ở trạng thái cũ. Nay đóng bảng sẽ đặt lại trạng thái sửa và tạo lại bóng ở vị trí đã lưu với icon bình thường.
+- Bảng thanh bên: hộp công cụ đứng cạnh bóng, ở nửa màn hình đối diện bảng, không bị bảng che.
+- Ô đen được chọn: đen trong suốt 50% (`argb(128,0,0,0)`), viền trắng cũng trong suốt 50% (`argb(128,255,255,255)`).
+
+### Thay đổi trong mã
+- Xoá `FloatBallIconView.addState`, `setAddState()`, `drawAddGlyph()`, nhánh vẽ nút "+"; xoá mọi lời gọi `setAddState`.
+- `handleTap`: khi đang sửa thì gọi `exitPanelEditMode()`.
+- `showPanelEditToolbar`: tạo `popupEditToolbarAdd` (nút tròn xanh, glyph `plus`), mở `showPopupAddOptions` với ô đen hoặc ô trống đầu tiên; `refreshPanelEditToolbar` thêm nút "+" dưới các nút chế độ và tính lại chiều cao; `removePanelEditToolbar` xoá tham chiếu.
+- `updatePanelEditToolbarPosition`: khi `sidePanelToolsBallBorrowed()` thì đặt hộp cạnh bóng về phía nửa màn hình tự do, giữa theo chiều dọc.
+- `enterSidePanelEditMode`: đặt bóng vào nửa đối diện trước khi đồng bộ hộp công cụ; thử tạo lại bóng nếu vẫn thiếu.
+- `dialog.setOnDismissListener` (bảng): nhớ `wasEditing`, đặt lại ô/mục đã chọn và `editOutsideTapAt`; nếu đang sửa thì `removeFloatBall()` trước `keepFloatBallAvailable()` để bóng trở về vị trí lưu với icon thường.
+- `editCellBackground`: đổi màu nền và viền sang alpha 128.
+
+### Chưa làm
+- Chưa biên dịch và chưa chạy trên máy (không có JDK/Android SDK).
+
+### Kiểm chứng
+- Ngoặc `{`/`}` cân bằng: `FloatBallService.kt` 1232/1232; không còn tham chiếu `addState`/`setAddState`/`drawAddGlyph`.
+- Trên máy: vào sửa rồi nhấn back; xem bóng nổi về icon cũ; xem hộp công cụ có bút đang chọn và nút "+" bên dưới; nhấn bóng để thoát sửa; nhấn giữ mép ngoài thanh xem hộp công cụ nằm đối diện.

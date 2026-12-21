@@ -126,6 +126,7 @@ class FloatBallService : Service() {
     private var popupEditToolbarParams: WindowManager.LayoutParams? = null
     private var popupEditToolbarArrow: LucideGlyphView? = null
     private var popupEditToolbarChoices: LinearLayout? = null
+    private var popupEditToolbarAdd: View? = null
     private var popupEditToolbarExpanded = false
     private var popupEditToolbarAbove = true
     private val popupEditToolbarButtons = mutableMapOf<PopupEditMode, View>()
@@ -743,7 +744,6 @@ class FloatBallService : Service() {
             setIconSources(this@FloatBallService)
             setCornerPercent(AppPrefs.floatBallCorner(this@FloatBallService))
             setCloseState(overlaySurface != OverlaySurface.NONE)
-            setAddState(popupEditMode)
             alpha = AppPrefs.floatBallOpacity(this@FloatBallService) / 100f
             elevation = dp(8).toFloat()
             setOnTouchListener(floatBallTouchListener)
@@ -1191,12 +1191,9 @@ class FloatBallService : Service() {
     }
 
     private fun handleTap() {
-        // While editing, the ball is the plus button: a tap adds an item.
-        // A long press on it leaves edit mode.
+        // While editing, a tap on the ball saves and leaves edit mode, like before.
         if (isPanelEditActive()) {
-            showPopupAddOptions(
-                popupEditCellPosition.takeIf { it >= 0 } ?: firstFreePopupCell()
-            )
+            exitPanelEditMode()
             return
         }
         if (popupDialog?.isShowing == true &&
@@ -1585,15 +1582,17 @@ class FloatBallService : Service() {
     private fun enterSidePanelEditMode() {
         if (!sidePanelOpen || popupDialog?.isShowing != true) return
         if (!popupEditMode) enterPanelEditMode() else syncPanelEditToolbar()
-        // Place the ball after edit mode, because entering it brings the ball back
-        // to its saved position. The side panel hides the ball, so it is created
-        // here again as the add button of the tools.
+        // The side panel hides the ball, so edit mode brings one back to hold
+        // the tools. It is parked on the half opposite the panel first.
         if (floatBall == null) {
             temporaryFloatBall = true
             showFloatBall(ignoreHidden = true)
         }
         bringFloatBallToFront()
-        floatBall?.setAddState(true)
+        if (floatBall == null) {
+            temporaryFloatBall = true
+            showFloatBall(ignoreHidden = true)
+        }
         placeBallForSidePanelTools()
         syncPanelEditToolbar()
         updatePanelEditToolbarPosition()
@@ -3746,7 +3745,6 @@ class FloatBallService : Service() {
             showFloatBall(ignoreHidden = true)
         }
         bringFloatBallToFront()
-        floatBall?.setAddState(true)
         syncPanelEditToolbar()
         scheduleIdleMode()
     }
@@ -3765,7 +3763,6 @@ class FloatBallService : Service() {
         applyWidgetPanelOutsidePolicy()
         populateWidgetList()
         Toast.makeText(this, R.string.panel_edit_mode_disabled, Toast.LENGTH_SHORT).show()
-        floatBall?.setAddState(false)
         syncPanelEditToolbar()
         // The ball only borrows the screen for the tools; the side panel keeps it hidden.
         if (sidePanelOpen) {
@@ -3914,9 +3911,29 @@ class FloatBallService : Service() {
                 if (index > 0) topMargin = spacing
             })
         }
+        // The add button always sits below the picked tool, so adding a widget
+        // and switching tools stay in one box.
+        val addButton = FrameLayout(this).apply {
+            contentDescription = getString(R.string.add_panel_item)
+            isClickable = true
+            isFocusable = true
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.rgb(65, 155, 240))
+            }
+            addView(
+                LucideGlyphView(this@FloatBallService, "plus", Color.WHITE),
+                FrameLayout.LayoutParams(glyphSize, glyphSize, Gravity.CENTER)
+            )
+            setOnClickListener {
+                showPopupAddOptions(
+                    popupEditCellPosition.takeIf { it >= 0 } ?: firstFreePopupCell()
+                )
+            }
+        }
         val params = WindowManager.LayoutParams(
             ballSize,
-            padding * 2 + arrowSize + spacing + buttonSize,
+            padding * 2 + arrowSize + spacing + buttonSize * 2 + spacing,
             overlayWindowType(),
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
@@ -3935,6 +3952,7 @@ class FloatBallService : Service() {
         popupEditToolbarParams = params
         popupEditToolbarArrow = arrow
         popupEditToolbarChoices = choices
+        popupEditToolbarAdd = addButton
         refreshPanelEditToolbar()
         updatePanelEditToolbarPosition()
     }
@@ -3992,17 +4010,23 @@ class FloatBallService : Service() {
             else R.string.panel_edit_toolbar_expand
         )
         column.removeAllViews()
+        val addButton = popupEditToolbarAdd
+        val addParams = LinearLayout.LayoutParams(buttonSize, buttonSize).apply {
+            topMargin = spacing
+        }
         if (above) {
             column.addView(arrow, LinearLayout.LayoutParams(arrowSize, arrowSize))
             column.addView(choices, LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { topMargin = spacing })
+            if (addButton != null) column.addView(addButton, addParams)
         } else {
             column.addView(choices, LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ))
+            if (addButton != null) column.addView(addButton, addParams)
             column.addView(arrow, LinearLayout.LayoutParams(arrowSize, arrowSize).apply {
                 topMargin = spacing
             })
@@ -4013,9 +4037,11 @@ class FloatBallService : Service() {
         } else {
             buttonSize
         }
+        // The add button keeps its own row under the tool buttons.
+        val addHeight = if (addButton != null) buttonSize + spacing else 0
         val params = popupEditToolbarParams ?: return
         params.width = ballSize
-        params.height = padding * 2 + arrowSize + spacing + choicesHeight
+        params.height = padding * 2 + arrowSize + spacing + choicesHeight + addHeight
         try {
             windowManager.updateViewLayout(column, params)
         } catch (error: IllegalArgumentException) {
@@ -4042,6 +4068,32 @@ class FloatBallService : Service() {
         val barWidth = params.width.takeIf { it > 0 } ?: ballSize
         val barHeight = params.height.takeIf { it > 0 } ?: dp(72)
         val gap = dp(8)
+        if (sidePanelToolsBallBorrowed()) {
+            // Side panel edit: the box stands beside the ball, inside the free
+            // half of the screen, so the docked panel never covers it.
+            val sideX = if (AppPrefs.sidePanelEdge(this) == EDGE_SIDE_LEFT) {
+                ball.x - barWidth - gap
+            } else {
+                ball.x + ballSize + gap
+            }.coerceIn(0, (metrics.widthPixels - barWidth).coerceAtLeast(0))
+            val sideY = (ball.y + ballSize / 2 - barHeight / 2).coerceIn(
+                safeTop(),
+                (metrics.heightPixels - barHeight).coerceAtLeast(safeTop())
+            )
+            if (params.x != sideX || params.y != sideY) {
+                params.x = sideX
+                params.y = sideY
+                changed = true
+            }
+            if (changed) {
+                try {
+                    windowManager.updateViewLayout(bar, params)
+                } catch (error: IllegalArgumentException) {
+                    Log.w(TAG, "Panel edit toolbar was removed while moving", error)
+                }
+            }
+            return
+        }
         val centerX = ball.x + ballSize / 2
         val x = (centerX - barWidth / 2)
             .coerceIn(0, (metrics.widthPixels - barWidth).coerceAtLeast(0))
@@ -4077,6 +4129,7 @@ class FloatBallService : Service() {
         popupEditToolbarParams = null
         popupEditToolbarArrow = null
         popupEditToolbarChoices = null
+        popupEditToolbarAdd = null
         popupEditToolbarButtons.clear()
         popupEditToolbarGlyphs.clear()
         try {
@@ -4086,11 +4139,11 @@ class FloatBallService : Service() {
         }
     }
 
-    /** Black rounded block with a white outline that marks the picked empty cell. */
+    /** Half-transparent black block with a soft white outline for the picked empty cell. */
     private fun editCellBackground(): GradientDrawable = GradientDrawable().apply {
-        setColor(Color.argb(216, 0, 0, 0))
+        setColor(Color.argb(128, 0, 0, 0))
         cornerRadius = dp(8).toFloat()
-        setStroke(dp(2), Color.WHITE)
+        setStroke(dp(2), Color.argb(128, 255, 255, 255))
     }
 
     private fun applyEditCellHighlight() {
@@ -5135,16 +5188,27 @@ class FloatBallService : Service() {
                     popupAddButton = null
                     popupScroller = null
                     popupViewport = null
+                    // A back gesture can close the panel while it is being edited.
+                    val wasEditing = popupEditMode
                     sidePanelOpen = false
                     sideSlideProgress = 1f
                     sideTouchSliding = false
                     popupEditMode = false
                     popupEditModeKind = PopupEditMode.ALL
+                    popupEditCellPosition = -1
+                    popupSelectedItemId = null
+                    popupMoveAll = false
+                    editOutsideTapAt = 0L
                     PanelEditDialogs.dismissMove()
                     removePanelEditToolbar()
                     overlaySurface = OverlaySurface.NONE
                     refreshFloatBallCloseState()
                     stopWidgetUpdates()
+                    if (wasEditing) {
+                        // Edit mode may have parked the ball for its tools; a fresh
+                        // ball returns to the saved spot with the normal icon.
+                        removeFloatBall()
+                    }
                     keepFloatBallAvailable()
                     scheduleIdleMode()
                 }
@@ -6376,8 +6440,6 @@ class FloatBallService : Service() {
         // True while a panel/menu is open: the default ball swaps its ring for
         // a close glyph. A user-supplied image always wins over the glyph.
         private var closeState = false
-        /** True during panel edit mode: draws the plus button instead of the ball. */
-        private var addState = false
         private var arbitraryIcon = false
         private val backgroundPaint = Paint(Paint.ANTI_ALIAS_FLAG)
         private val glyphPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -6426,13 +6488,6 @@ class FloatBallService : Service() {
         fun setCloseState(active: Boolean) {
             if (closeState == active) return
             closeState = active
-            invalidate()
-        }
-
-        /** Edit mode swaps the ball for the round plus button that adds an item. */
-        fun setAddState(active: Boolean) {
-            if (addState == active) return
-            addState = active
             invalidate()
         }
 
@@ -6731,34 +6786,13 @@ class FloatBallService : Service() {
                 backgroundPaint.color = backgroundColor
                 canvas.drawPath(clipPath, backgroundPaint)
             }
-            // Edit mode always shows the plus button: it is the add control.
-            if (addState) {
-                drawAddGlyph(canvas)
-            } else if (closeState && !arbitraryIcon) {
+            if (closeState && !arbitraryIcon) {
                 drawCloseGlyph(canvas)
             } else {
                 drawBallContent(canvas)
             }
             canvas.restoreToCount(saveCount)
             if (borderEnabled) drawBallBorder(canvas)
-        }
-
-        /** Round accent button with a white plus, the panel edit add control. */
-        private fun drawAddGlyph(canvas: Canvas) {
-            val radius = width * 0.5f * cornerPercent / 100f
-            backgroundPaint.style = Paint.Style.FILL
-            backgroundPaint.color = Color.rgb(65, 155, 240)
-            canvas.drawRoundRect(
-                RectF(0f, 0f, width.toFloat(), height.toFloat()),
-                radius,
-                radius,
-                backgroundPaint
-            )
-            val inset = width * 0.28f
-            glyphPaint.strokeWidth = width * 0.1f
-            glyphPaint.color = Color.WHITE
-            canvas.drawLine(inset, height / 2f, width - inset, height / 2f, glyphPaint)
-            canvas.drawLine(width / 2f, inset, width / 2f, height - inset, glyphPaint)
         }
 
         /** White X shown while a panel/menu is open, so a tap reads as "close". */
