@@ -2,6 +2,7 @@ package com.manh.panelsassistive
 
 import android.app.Activity
 import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
 import android.graphics.Typeface
 import android.net.Uri
@@ -43,26 +44,13 @@ class AdvancedShortcutsActivity : Activity() {
 
     private fun shortcutsCard(): LinearLayout = GlassUi.glassCard(this).apply {
         addView(cardHeader("settings-2", "Màn hình hệ thống"))
-        addView(shortcutRow(
-            "sliders-horizontal",
-            "Mục cài đặt ẩn",
-            "Mở trực tiếp System UI Tuner: thanh trạng thái, Không làm phiền, Plugins"
-        ) { openHiddenSettings() })
-        addView(shortcutRow(
-            "battery-charging",
-            "Tiết kiệm pin",
-            "Chế độ và hẹn giờ tiết kiệm pin"
-        ) { openSystemSettings(Settings.ACTION_BATTERY_SAVER_SETTINGS) })
-        addView(shortcutRow(
-            "code",
-            "Tùy chọn nhà phát triển",
-            "Gỡ lỗi USB, thang hiển thị, hoạt ảnh"
-        ) { openSystemSettings(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS) })
-        addView(shortcutRow(
-            "info",
-            "Thông tin ứng dụng",
-            "Quyền, dung lượng và thông báo của ứng dụng này"
-        ) { openAppInfo() })
+        AdvancedShortcuts.entries(this@AdvancedShortcutsActivity).forEach { entry ->
+            addView(shortcutRow(entry.icon, entry.title, entry.subtitle) {
+                if (!AdvancedShortcuts.open(this@AdvancedShortcutsActivity, entry.id)) {
+                    toastFailure(entry.id)
+                }
+            })
+        }
         addView(label(
             "Mục cài đặt ẩn mở thẳng màn hình System UI Tuner có sẵn trong hệ thống, " +
                 "không cần cài thêm ứng dụng. Một số máy đã gỡ bỏ trang này.",
@@ -104,55 +92,13 @@ class AdvancedShortcutsActivity : Activity() {
         ).apply { topMargin = dp(10) }
     }
 
-    /**
-     * Opens the hidden System UI Tuner that still ships inside SystemUI on
-     * Android 9+ (the same way the "System UI Tuner" shortcut apps do).
-     */
-    private fun openHiddenSettings() {
-        val intent = Intent()
-            .setComponent(ComponentName(HIDDEN_SETTINGS_PACKAGE, HIDDEN_SETTINGS_COMPONENT))
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        launchExternal(intent) {
-            Toast.makeText(
-                this,
-                "Máy này không còn màn hình cài đặt ẩn",
-                Toast.LENGTH_SHORT
-            ).show()
+    private fun toastFailure(action: String) {
+        val message = if (action == ActionDispatcher.ADVANCED_HIDDEN_SETTINGS) {
+            "Máy này không còn màn hình cài đặt ẩn"
+        } else {
+            "Không mở được màn hình này trên thiết bị"
         }
-    }
-
-    private fun openSystemSettings(action: String) {
-        val intent = Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        if (intent.resolveActivity(packageManager) == null) {
-            toastFailure()
-            return
-        }
-        launchExternal(intent) { toastFailure() }
-    }
-
-    private fun openAppInfo() {
-        val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
-            .setData(Uri.parse("package:$packageName"))
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        if (intent.resolveActivity(packageManager) == null) {
-            toastFailure()
-            return
-        }
-        launchExternal(intent) { toastFailure() }
-    }
-
-    private fun launchExternal(intent: Intent, onFailure: () -> Unit) {
-        HideFromRecents.beginExternalResult()
-        try {
-            startActivity(intent)
-        } catch (_: Exception) {
-            HideFromRecents.endExternalResult()
-            onFailure()
-        }
-    }
-
-    private fun toastFailure() {
-        Toast.makeText(this, "Không mở được màn hình này trên thiết bị", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
     }
 
     private fun cardHeader(icon: String, title: String): LinearLayout =
@@ -183,9 +129,80 @@ class AdvancedShortcutsActivity : Activity() {
     }
 
     private fun dp(value: Int): Int = GlassUi.dp(this, value)
+}
 
-    private companion object {
-        private const val HIDDEN_SETTINGS_PACKAGE = "com.android.systemui"
-        private const val HIDDEN_SETTINGS_COMPONENT = "com.android.systemui.DemoMode"
+/** Opens the advanced system shortcuts from the screen or from an action. */
+object AdvancedShortcuts {
+    data class Entry(
+        val id: String,
+        val icon: String,
+        val title: String,
+        val subtitle: String
+    )
+
+    fun entries(context: Context): List<Entry> = listOf(
+        Entry(
+            ActionDispatcher.ADVANCED_ACCESSIBILITY,
+            "accessibility",
+            context.getString(R.string.advanced_shortcut_accessibility_title),
+            context.getString(R.string.advanced_shortcut_accessibility_description)
+        ),
+        Entry(
+            ActionDispatcher.ADVANCED_HIDDEN_SETTINGS,
+            "sliders-horizontal",
+            context.getString(R.string.advanced_shortcut_hidden_title),
+            context.getString(R.string.advanced_shortcut_hidden_description)
+        ),
+        Entry(
+            ActionDispatcher.ADVANCED_BATTERY_SAVER,
+            "battery-charging",
+            context.getString(R.string.advanced_shortcut_battery_title),
+            context.getString(R.string.advanced_shortcut_battery_description)
+        ),
+        Entry(
+            ActionDispatcher.ADVANCED_DEVELOPER_OPTIONS,
+            "code",
+            context.getString(R.string.advanced_shortcut_developer_title),
+            context.getString(R.string.advanced_shortcut_developer_description)
+        ),
+        Entry(
+            ActionDispatcher.ADVANCED_APP_INFO,
+            "info",
+            context.getString(R.string.advanced_shortcut_app_info_title),
+            context.getString(R.string.advanced_shortcut_app_info_description)
+        )
+    )
+
+    fun open(context: Context, action: String): Boolean {
+        val intent = when (action) {
+            ActionDispatcher.ADVANCED_ACCESSIBILITY ->
+                Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+            ActionDispatcher.ADVANCED_HIDDEN_SETTINGS ->
+                Intent().setComponent(ComponentName(HIDDEN_SETTINGS_PACKAGE, HIDDEN_SETTINGS_COMPONENT))
+            ActionDispatcher.ADVANCED_BATTERY_SAVER ->
+                Intent(Settings.ACTION_BATTERY_SAVER_SETTINGS)
+            ActionDispatcher.ADVANCED_DEVELOPER_OPTIONS ->
+                Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)
+            ActionDispatcher.ADVANCED_APP_INFO ->
+                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+                    .setData(Uri.parse("package:${context.packageName}"))
+            else -> return false
+        }.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (action != ActionDispatcher.ADVANCED_HIDDEN_SETTINGS &&
+            intent.resolveActivity(context.packageManager) == null
+        ) {
+            return false
+        }
+        return try {
+            HideFromRecents.beginExternalResult()
+            context.startActivity(intent)
+            true
+        } catch (_: Exception) {
+            HideFromRecents.endExternalResult()
+            false
+        }
     }
+
+    private const val HIDDEN_SETTINGS_PACKAGE = "com.android.systemui"
+    private const val HIDDEN_SETTINGS_COMPONENT = "com.android.systemui.DemoMode"
 }

@@ -47,7 +47,19 @@ class AdvancedSettingsActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        syncAccessibilityFloatBall()
         render()
+    }
+
+    /** Keeps the selected level in line with the real Accessibility state. */
+    private fun syncAccessibilityFloatBall() {
+        val before = AppPrefs.floatBallDisplayMode(this)
+        val after = AppPrefs.syncFloatBallDisplayMode(this)
+        if (FloatBallService.running &&
+            (before != after || after == AppPrefs.FLOAT_BALL_DISPLAY_AUTO)
+        ) {
+            FloatBallService.refreshOverlayLevel(this)
+        }
     }
 
     private fun exportBackup() {
@@ -110,7 +122,7 @@ class AdvancedSettingsActivity : Activity() {
                 if (serialized.isBlank()) throw java.io.IOException("Empty settings backup.")
                 AppPrefs.importSettings(this, serialized)
                 if (AppPrefs.floatBallEnabled(this)) {
-                    if (Settings.canDrawOverlays(this)) {
+                    if (AppPrefs.hasOverlayPermission(this)) {
                         FloatBallService.start(this)
                     } else {
                         AppPrefs.setPendingOverlayEnable(this, true)
@@ -233,14 +245,14 @@ class AdvancedSettingsActivity : Activity() {
         val activity = this@AdvancedSettingsActivity
         val choices = listOf(
             Triple(
-                AppPrefs.OUTSIDE_PANEL_DIRECT,
-                "Chạm ngoài để thao tác ngay",
-                "Giữ hành vi hiện tại: bảng đóng và thao tác được chuyển xuống ứng dụng bên dưới."
-            ),
-            Triple(
                 AppPrefs.OUTSIDE_PANEL_CLOSE_FIRST,
                 "Đóng bảng trước",
                 "Lần chạm hoặc vuốt ngoài chỉ đóng bảng. Cần chạm lần nữa để thao tác với ứng dụng."
+            ),
+            Triple(
+                AppPrefs.OUTSIDE_PANEL_DIRECT,
+                "Chạm ngoài để thao tác ngay",
+                "Bảng đóng và thao tác được chuyển xuống ứng dụng bên dưới."
             ),
             Triple(
                 AppPrefs.OUTSIDE_PANEL_CLOSE_ON_BALL,

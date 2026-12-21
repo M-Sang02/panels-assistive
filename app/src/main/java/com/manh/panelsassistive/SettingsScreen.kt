@@ -111,6 +111,20 @@ class SettingsScreen(private val activity: Activity) {
         }
 
         addRow(
+            icon = "panel-right",
+            title = "Thanh bên",
+            subtitle = "Kéo dải ở mép để chạy hành động đã gán",
+            tab = Tab.ACTIONS_AND_PANELS,
+            checked = EdgeSidebarPrefs.enabled(activity),
+            onChecked = { enabled ->
+                EdgeSidebarPrefs.setEnabled(activity, enabled)
+                EdgeSidebarHost.sync(activity)
+            }
+        ) {
+            activity.startActivity(Intent(activity, EdgeSidebarSettingsActivity::class.java))
+        }
+
+        addRow(
             icon = "hand",
             title = "Thao tác và cử chỉ",
             subtitle = "Chạm, chạm đôi, chạm ba, nhấn giữ, ô cài đặt nhanh",
@@ -131,16 +145,7 @@ class SettingsScreen(private val activity: Activity) {
             icon = "square-stack",
             title = "Bảng tiện ích",
             subtitle = "Bố cục, kích thước ô và nền riêng",
-            tab = Tab.ACTIONS_AND_PANELS,
-            checked = AppPrefs.widgetPopupEnabled(activity),
-            onChecked = { enabled ->
-                AppPrefs.setWidgetPopupEnabled(activity, enabled)
-                if (!enabled && FloatBallService.running) {
-                    activity.startService(Intent(activity, FloatBallService::class.java).apply {
-                        action = FloatBallService.ACTION_HIDE_POPUP
-                    })
-                }
-            }
+            tab = Tab.ACTIONS_AND_PANELS
         ) {
             activity.startActivity(
                 Intent(activity, WidgetPanelSettingsActivity::class.java)
@@ -394,7 +399,7 @@ class SettingsScreen(private val activity: Activity) {
     private fun setFloatBallEnabled(enabled: Boolean) {
         if (!enabled) {
             FloatBallService.stop(activity)
-        } else if (Settings.canDrawOverlays(activity)) {
+        } else if (AppPrefs.hasOverlayPermission(activity)) {
             FloatBallService.start(activity)
         } else {
             AppPrefs.setPendingOverlayEnable(activity, true)

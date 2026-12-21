@@ -736,6 +736,9 @@ abstract class GlassLevelWidget : GlassWidgetProvider() {
 
     protected open val showsStepIcons: Boolean = false
 
+    /** Horizontal bar scales from a 180x90 slot; vertical column from 90x180. */
+    protected open val horizontalLayout: Boolean = false
+
     /** Glyph shown near the top/bottom edge of the vertical card. */
     protected open fun stepIcons(): Pair<String, String> = "plus" to "minus"
 
@@ -751,19 +754,34 @@ abstract class GlassLevelWidget : GlassWidgetProvider() {
     ) {
         WidgetLevelObserver.ensure(context)
         val level = currentLevel(context).coerceIn(0f, 1f)
+        // Scale glyphs and percentage with the slot so a wider/taller card
+        // grows its content and a small card keeps it inside the edges.
+        val (widthDp, heightDp) = GlassWidgets.sizeDp(options)
+        val baseW = if (horizontalLayout) 180f else 90f
+        val baseH = if (horizontalLayout) 90f else 180f
+        val scale = kotlin.math.sqrt(
+            (widthDp.coerceAtLeast(60) * heightDp.coerceAtLeast(60)).toFloat() /
+                (baseW * baseH)
+        ).coerceIn(0.75f, 2f)
+        val labelDp = ((if (horizontalLayout) 14f else 16f) * scale)
+            .roundToInt().coerceIn(10, 34)
+        val valueSp = ((if (horizontalLayout) 13f else 14f) * scale)
+            .coerceIn(10f, 30f)
         views.setImageViewBitmap(
             R.id.widget_label,
             GlassWidgets.glyphBitmap(
                 context,
                 iconName(),
                 Color.argb(228, 255, 255, 255),
-                GlassWidgets.dp(context, 16)
+                GlassWidgets.dp(context, labelDp)
             )
         )
         views.setTextViewText(R.id.widget_value, "${(level * 100).roundToInt()}%")
+        views.setTextViewTextSize(R.id.widget_value, TypedValue.COMPLEX_UNIT_SP, valueSp)
         if (showsStepIcons) {
             val (upGlyph, downGlyph) = stepIcons()
-            val stepPx = GlassWidgets.dp(context, 18)
+            val stepDp = (16f * scale).roundToInt().coerceIn(12, 38)
+            val stepPx = GlassWidgets.dp(context, stepDp)
             views.setImageViewBitmap(
                 R.id.widget_up_icon,
                 GlassWidgets.glyphBitmap(context, upGlyph, Color.argb(235, 255, 255, 255), stepPx)
@@ -846,6 +864,8 @@ class GlassVolumeHorizontalWidget : GlassVolumeWidget() {
         R.layout.widget_volume_horizontal
 
     override val showsStepIcons: Boolean = true
+
+    override val horizontalLayout: Boolean = true
 }
 
 /** Brightness card: writes the system slider, needs the WRITE_SETTINGS grant. */
@@ -914,6 +934,8 @@ class GlassBrightnessHorizontalWidget : GlassBrightnessWidget() {
         R.layout.widget_brightness_horizontal
 
     override val showsStepIcons: Boolean = true
+
+    override val horizontalLayout: Boolean = true
 }
 
 class GlassClockWidget : GlassWidgetProvider() {
@@ -1024,8 +1046,15 @@ class GlassMusicWidget : GlassWidgetProvider() {
         // calling setSelected here makes the launcher show a loading error.
 
         val (cardWidthDp, cardHeightDp) = GlassWidgets.sizeDp(options)
+        // A short compact slot hides the artist line instead of clipping the
+        // transport row below the card edge.
+        if (size == GlassWidgets.MusicSize.COMPACT && cardHeightDp < 125) {
+            views.setViewVisibility(R.id.widget_artist, android.view.View.GONE)
+        } else {
+            views.setViewVisibility(R.id.widget_artist, android.view.View.VISIBLE)
+        }
         val artDp = when (size) {
-            GlassWidgets.MusicSize.COMPACT -> 52
+            GlassWidgets.MusicSize.COMPACT -> 44
             GlassWidgets.MusicSize.WIDE -> 68
             GlassWidgets.MusicSize.LARGE ->
                 (minOf(cardWidthDp, cardHeightDp) * 0.52f).roundToInt().coerceIn(96, 200)
@@ -1041,17 +1070,17 @@ class GlassMusicWidget : GlassWidgetProvider() {
         )
 
         val playCircleDp = when (size) {
-            GlassWidgets.MusicSize.COMPACT -> 34
+            GlassWidgets.MusicSize.COMPACT -> 30
             GlassWidgets.MusicSize.WIDE -> 38
             GlassWidgets.MusicSize.LARGE -> 50
         }
         val playIconDp = when (size) {
-            GlassWidgets.MusicSize.COMPACT -> 14
+            GlassWidgets.MusicSize.COMPACT -> 13
             GlassWidgets.MusicSize.WIDE -> 15
             GlassWidgets.MusicSize.LARGE -> 19
         }
         val skipCircleDp = when (size) {
-            GlassWidgets.MusicSize.COMPACT -> 26
+            GlassWidgets.MusicSize.COMPACT -> 24
             GlassWidgets.MusicSize.WIDE -> 28
             GlassWidgets.MusicSize.LARGE -> 34
         }

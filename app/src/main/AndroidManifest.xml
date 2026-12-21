@@ -6,6 +6,7 @@
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.WRITE_SETTINGS" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
@@ -196,6 +197,9 @@
             android:exported="false" />
         <activity
             android:name=".FloatBallSettingsActivity"
+            android:exported="false" />
+        <activity
+            android:name=".EdgeSidebarSettingsActivity"
             android:exported="false" />
         <activity
             android:name=".GestureSettingsActivity"

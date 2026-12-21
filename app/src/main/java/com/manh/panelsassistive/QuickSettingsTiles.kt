@@ -122,6 +122,7 @@ object QuickSettingsTiles {
         ActionDispatcher.selectedActionLabel(action)
             ?: ActionDispatcher.hideBallLabel(context, action)
             ?: ActionDispatcher.rotationLabel(context, action)
+            ?: ActionDispatcher.advancedLabel(context, action)
             ?: ActionDispatcher.quickActions(context)
                 .firstOrNull { it.id == ActionDispatcher.selectedActionType(action) }
                 ?.label
@@ -171,7 +172,7 @@ class QuickActionTileService : TileService() {
             collapseTo(GestureSettingsActivity::class.java)
             return
         }
-        if (QuickSettingsTiles.actionNeedsOverlay(action) && !Settings.canDrawOverlays(this)) {
+        if (QuickSettingsTiles.actionNeedsOverlay(action) && !AppPrefs.hasOverlayPermission(this)) {
             collapseTo(MainActivity::class.java)
             return
         }
@@ -236,7 +237,7 @@ class QuickTileActionsActivity : Activity() {
         }
         val action = AppPrefs.quickTileSecondaryAction(this)
         if (action != ActionDispatcher.NONE) {
-            if (QuickSettingsTiles.actionNeedsOverlay(action) && !Settings.canDrawOverlays(this)) {
+            if (QuickSettingsTiles.actionNeedsOverlay(action) && !AppPrefs.hasOverlayPermission(this)) {
                 startActivity(
                     Intent(this, MainActivity::class.java)
                         .putExtra(MainActivity.EXTRA_REQUEST_OVERLAY_PERMISSION, true)
@@ -261,7 +262,7 @@ class PanelsAssistiveTileService : TileService() {
 
     override fun onClick() {
         super.onClick()
-        if (!Settings.canDrawOverlays(this)) {
+        if (!AppPrefs.hasOverlayPermission(this)) {
             val intent = Intent(this, MainActivity::class.java)
                 .putExtra(MainActivity.EXTRA_REQUEST_OVERLAY_PERMISSION, true)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

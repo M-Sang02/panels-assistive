@@ -1,7 +1,9 @@
 package com.manh.panelsassistive
 
 import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.Activity
+import android.app.AppOpsManager
 import android.app.PendingIntent
 import android.appwidget.AppWidgetHost
 import android.appwidget.AppWidgetManager
@@ -42,13 +44,13 @@ import android.service.voice.VoiceInteractionSession
 import android.service.voice.VoiceInteractionSessionService
 import android.service.voice.VoiceInteractionService
 import android.text.InputType
-import android.text.TextUtils
 import android.util.Log
 import android.view.Gravity
 import android.view.Surface
 import android.view.View
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityManager
 import android.view.accessibility.AccessibilityWindowInfo
 import android.widget.EditText
 import android.widget.FrameLayout
@@ -230,12 +232,16 @@ internal object PanelViewportMetrics {
 object AppPrefs {
     private const val FILE_NAME = "panels_assistive"
     private const val KEY_FLOAT_BALL_ENABLED = "float_ball_enabled"
+    private const val KEY_FLOAT_BALL_ACCESSIBILITY_MODE = "float_ball_accessibility_mode"
+    private const val KEY_FLOAT_BALL_DISPLAY_MODE = "float_ball_display_mode"
     private const val KEY_FLOAT_BALL_HIDDEN_UNTIL = "float_ball_hidden_until"
+    private const val KEY_FLOAT_BALL_AUTO_HIDE_FULLSCREEN = "float_ball_auto_hide_fullscreen"
     private const val KEY_START_ON_BOOT = "start_on_boot"
     private const val KEY_CIRCLE_SEARCH_DELAY = "circle_search_delay"
     private const val KEY_CIRCLE_SEARCH_VIBRATE = "circle_search_vibrate"
     private const val KEY_EXPANSION_SHORTCUTS = "expansion_shortcuts"
     private const val KEY_RADIAL_MENU_ITEMS = "radial_menu_items"
+    private const val KEY_RADIAL_MENU_SLOTS = "radial_menu_slots"
     private const val KEY_RADIAL_MENU_PILLS = "radial_menu_pills"
     private const val KEY_RADIAL_MENU_BLUR = "radial_menu_blur"
     private const val KEY_RADIAL_MENU_BLUR_SCOPE = "radial_menu_blur_scope"
@@ -245,6 +251,8 @@ object AppPrefs {
     private const val KEY_RADIAL_MENU_LABELS = "radial_menu_labels"
     private const val KEY_RADIAL_MENU_DISTANCE = "radial_menu_distance"
     private const val KEY_RADIAL_MENU_ITEM_SIZE = "radial_menu_item_size"
+    private const val KEY_RADIAL_MENU_CORNER = "radial_menu_corner"
+    private const val KEY_RADIAL_LONG_PRESS_SETTINGS = "radial_long_press_settings"
     private const val MAX_FLOAT_BALL_ICON_BYTES = 16 * 1024 * 1024
     private const val KEY_FLOAT_BALL_SIZE = "float_ball_size"
     private const val KEY_FLOAT_BALL_X = "float_ball_x"
@@ -264,6 +272,7 @@ object AppPrefs {
     private const val KEY_PANEL_BACKGROUNDS_MIGRATED = "panel_backgrounds_migrated"
     private const val KEY_LANDSCAPE_LAYOUT_ENABLED = "landscape_layout_enabled"
     private const val KEY_WIDGET_POPUP_ENABLED = "widget_popup_enabled"
+    private const val KEY_QUICK_PANEL_SETTINGS = "quick_panel_settings"
     private const val KEY_POPUP_BLUR = "popup_blur"
     private const val KEY_POPUP_BLUR_RADIUS = "popup_blur_radius"
     private const val KEY_POPUP_BLUR_SCOPE = "popup_blur_scope"
@@ -340,6 +349,8 @@ object AppPrefs {
     private const val KEY_FLOAT_BALL_GIF_IDLE_SECONDS = "float_ball_gif_idle_seconds"
     private const val KEY_FLOAT_BALL_SLIDESHOW = "float_ball_slideshow"
     private const val KEY_FLOAT_BALL_SLIDESHOW_INTERVAL = "float_ball_slideshow_interval"
+    private const val KEY_FLOAT_BALL_SLIDESHOW_INTERVAL_MS = "float_ball_slideshow_interval_ms"
+    private const val KEY_FLOAT_BALL_SLIDESHOW_URIS = "float_ball_slideshow_uris"
     private const val KEY_FLOAT_BALL_SLIDESHOW_PAUSE_SCREEN_OFF = "float_ball_slideshow_pause_screen_off"
     private const val KEY_FLOAT_BALL_CROP_STATIC_SCALE = "float_ball_crop_static_scale"
     private const val KEY_FLOAT_BALL_CROP_STATIC_X = "float_ball_crop_static_x"
@@ -350,6 +361,8 @@ object AppPrefs {
     private const val KEY_FLOAT_BALL_CROP_GIF_Y = "float_ball_crop_gif_y"
     private const val KEY_FLOAT_BALL_CROP_GIF_CORNER = "float_ball_crop_gif_corner"
     private const val KEY_FLOAT_BALL_OPACITY = "float_ball_opacity"
+    // Share of the fill color kept on a fresh install (30% opaque).
+    const val DEFAULT_FLOAT_BALL_BACKGROUND_OPACITY = 30
     private const val KEY_FLOAT_BALL_CORNER = "float_ball_corner"
     private const val KEY_FLOAT_BALL_EDGE_HIDE_ENABLED = "float_ball_edge_hide_enabled"
     private const val KEY_FLOAT_BALL_EDGE_HIDE_PORTRAIT = "float_ball_edge_hide_portrait"
@@ -628,12 +641,88 @@ object AppPrefs {
         store(context).edit().putBoolean(KEY_FLOAT_BALL_ENABLED, enabled).apply()
     }
 
+    /** Display level of the Float Ball: normal overlay, Accessibility, or auto follow. */
+    const val FLOAT_BALL_DISPLAY_NORMAL = "normal"
+    const val FLOAT_BALL_DISPLAY_ACCESSIBILITY = "accessibility"
+    const val FLOAT_BALL_DISPLAY_AUTO = "auto"
+
+    fun floatBallDisplayMode(context: Context): String {
+        val prefs = store(context)
+        val saved = prefs.getString(KEY_FLOAT_BALL_DISPLAY_MODE, null)
+        if (saved == FLOAT_BALL_DISPLAY_NORMAL || saved == FLOAT_BALL_DISPLAY_AUTO) return saved
+        // The fixed Accessibility level is gone: it now follows Accessibility automatically.
+        return FLOAT_BALL_DISPLAY_AUTO
+    }
+
+    fun setFloatBallDisplayMode(context: Context, mode: String) {
+        store(context).edit()
+            .putString(KEY_FLOAT_BALL_DISPLAY_MODE, mode)
+            .remove(KEY_FLOAT_BALL_ACCESSIBILITY_MODE)
+            .apply()
+    }
+
+    /** True when the ball should use the Accessibility overlay window type right now. */
+    fun floatBallUsesAccessibilityOverlay(context: Context): Boolean {
+        val mode = floatBallDisplayMode(context)
+        if (mode == FLOAT_BALL_DISPLAY_NORMAL) return false
+        // The window token is only valid while the Accessibility service is connected.
+        return AccessibilityActionService.isEnabled(context) &&
+            AccessibilityActionService.isConnected()
+    }
+
+    /**
+     * Keeps the stored mode honest: mode 2 without Accessibility falls back to
+     * the default normal overlay. Mode 3 keeps following Accessibility.
+     */
+    fun syncFloatBallDisplayMode(context: Context): String {
+        val mode = floatBallDisplayMode(context)
+        if (mode == FLOAT_BALL_DISPLAY_ACCESSIBILITY &&
+            !AccessibilityActionService.isEnabled(context)
+        ) {
+            setFloatBallDisplayMode(context, FLOAT_BALL_DISPLAY_NORMAL)
+            return FLOAT_BALL_DISPLAY_NORMAL
+        }
+        return mode
+    }
+
+    /** Overlay permission check with an AppOps fallback for ROMs that report it wrong. */
+    fun hasOverlayPermission(context: Context): Boolean {
+        if (Settings.canDrawOverlays(context)) return true
+        return runCatching {
+            val appOps = context.getSystemService(Context.APP_OPS_SERVICE) as? AppOpsManager
+                ?: return false
+            val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                appOps.unsafeCheckOpNoThrow(
+                    AppOpsManager.OPSTR_SYSTEM_ALERT_WINDOW,
+                    Process.myUid(),
+                    context.packageName
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                appOps.checkOpNoThrow(
+                    AppOpsManager.OPSTR_SYSTEM_ALERT_WINDOW,
+                    Process.myUid(),
+                    context.packageName
+                )
+            }
+            mode == AppOpsManager.MODE_ALLOWED
+        }.getOrDefault(false)
+    }
+
     /** Wall-clock end of a temporary hide; 0 when the Float Ball is not hidden. */
     fun floatBallHiddenUntil(context: Context) =
         store(context).getLong(KEY_FLOAT_BALL_HIDDEN_UNTIL, 0L)
 
     fun setFloatBallHiddenUntil(context: Context, until: Long) {
         store(context).edit().putLong(KEY_FLOAT_BALL_HIDDEN_UNTIL, until).apply()
+    }
+
+    /** True when the ball hides itself while an app runs in fullscreen. */
+    fun floatBallAutoHideFullscreen(context: Context) =
+        store(context).getBoolean(KEY_FLOAT_BALL_AUTO_HIDE_FULLSCREEN, false)
+
+    fun setFloatBallAutoHideFullscreen(context: Context, enabled: Boolean) {
+        store(context).edit().putBoolean(KEY_FLOAT_BALL_AUTO_HIDE_FULLSCREEN, enabled).apply()
     }
 
     fun startOnBoot(context: Context) =
@@ -651,7 +740,7 @@ object AppPrefs {
     }
 
     fun circleSearchVibrate(context: Context) =
-        store(context).getBoolean(KEY_CIRCLE_SEARCH_VIBRATE, true)
+        store(context).getBoolean(KEY_CIRCLE_SEARCH_VIBRATE, false)
 
     fun setCircleSearchVibrate(context: Context, enabled: Boolean) {
         store(context).edit().putBoolean(KEY_CIRCLE_SEARCH_VIBRATE, enabled).apply()
@@ -699,9 +788,85 @@ object AppPrefs {
         store(context).edit().putString(KEY_EXPANSION_SHORTCUTS, array.toString()).apply()
     }
 
-    const val RADIAL_MENU_MAX_ITEMS = 12
+    // Ten is the most buttons the display blurs at once, so the menu stops there.
+    const val RADIAL_MENU_MAX_ITEMS = 10
+    const val RADIAL_MENU_OUTER_SLOTS = 6
+    const val RADIAL_MENU_INNER_SLOTS = 4
+    const val RADIAL_MENU_SLOT_COUNT = RADIAL_MENU_OUTER_SLOTS + RADIAL_MENU_INNER_SLOTS
 
-    fun radialMenuItems(context: Context): List<RadialMenuItem> {
+    /** Slot counts of the first slot model (seven outer, five inner). */
+    private const val LEGACY_OUTER_SLOTS = 7
+    private const val LEGACY_INNER_SLOTS = 5
+    private const val LEGACY_SLOT_COUNT = LEGACY_OUTER_SLOTS + LEGACY_INNER_SLOTS
+
+    /**
+     * Fixed menu slots. Index 0..5 is the outer ring from top to bottom; index
+     * 6..9 is the inner ring on the four middle rows. A null slot is empty.
+     */
+    fun radialMenuSlots(context: Context): List<RadialMenuItem?> {
+        val saved = store(context).getString(KEY_RADIAL_MENU_SLOTS, null)
+        if (saved == null) return legacyRadialSlots(context)
+        return try {
+            val array = JSONArray(saved)
+            val read = List(array.length()) { index ->
+                if (array.isNull(index)) null
+                else array.getJSONObject(index).let { item ->
+                    RadialMenuItem(
+                        item.getString("type"),
+                        item.getString("value"),
+                        item.getString("label"),
+                        item.optBoolean("pauseAccessibilityBeforeLaunch", false)
+                    )
+                }
+            }
+            if (read.size == LEGACY_SLOT_COUNT) migrateRadialSlots(read)
+            else List(RADIAL_MENU_SLOT_COUNT) { read.getOrNull(it) }
+        } catch (error: JSONException) {
+            Log.e("PanelsAssistive", "Unable to read radial menu slots", error)
+            List(RADIAL_MENU_SLOT_COUNT) { null }
+        }
+    }
+
+    /**
+     * Moves a saved seven-plus-five layout into the six-plus-four one. Items
+     * that no longer fit in their own ring go into any empty slot.
+     */
+    private fun migrateRadialSlots(old: List<RadialMenuItem?>): List<RadialMenuItem?> {
+        val slots = MutableList<RadialMenuItem?>(RADIAL_MENU_SLOT_COUNT) { null }
+        val outer = old.take(LEGACY_OUTER_SLOTS)
+        val inner = old.drop(LEGACY_OUTER_SLOTS)
+        outer.take(RADIAL_MENU_OUTER_SLOTS).forEachIndexed { index, item ->
+            slots[index] = item
+        }
+        inner.take(RADIAL_MENU_INNER_SLOTS).forEachIndexed { index, item ->
+            slots[RADIAL_MENU_OUTER_SLOTS + index] = item
+        }
+        var cursor = 0
+        (outer.drop(RADIAL_MENU_OUTER_SLOTS) + inner.drop(RADIAL_MENU_INNER_SLOTS))
+            .filterNotNull()
+            .forEach { item ->
+                while (cursor < slots.size && slots[cursor] != null) cursor++
+                if (cursor < slots.size) slots[cursor++] = item
+            }
+        return slots
+    }
+
+    /** Old builds stored one flat list: five inner items, then the outer ones. */
+    private fun legacyRadialSlots(context: Context): List<RadialMenuItem?> {
+        val items = legacyRadialItems(context)
+        if (items.isEmpty()) return List(RADIAL_MENU_SLOT_COUNT) { null }
+        val slots = MutableList<RadialMenuItem?>(RADIAL_MENU_SLOT_COUNT) { null }
+        items.drop(LEGACY_INNER_SLOTS).take(RADIAL_MENU_OUTER_SLOTS)
+            .forEachIndexed { index, item ->
+                slots[index] = item
+            }
+        items.take(RADIAL_MENU_INNER_SLOTS).forEachIndexed { index, item ->
+            slots[RADIAL_MENU_OUTER_SLOTS + index] = item
+        }
+        return slots
+    }
+
+    private fun legacyRadialItems(context: Context): List<RadialMenuItem> {
         val saved = store(context).getString(KEY_RADIAL_MENU_ITEMS, null) ?: return emptyList()
         return try {
             val array = JSONArray(saved)
@@ -721,29 +886,91 @@ object AppPrefs {
         }
     }
 
-    fun setRadialMenuItems(context: Context, items: List<RadialMenuItem>) {
+    fun setRadialMenuSlots(context: Context, slots: List<RadialMenuItem?>) {
         val array = JSONArray()
-        items.take(RADIAL_MENU_MAX_ITEMS).forEach { item ->
-            array.put(
-                JSONObject()
-                    .put("type", item.type)
-                    .put("value", item.value)
-                    .put("label", item.label)
-                    .put("pauseAccessibilityBeforeLaunch", item.pauseAccessibilityBeforeLaunch)
-            )
+        repeat(RADIAL_MENU_SLOT_COUNT) { index ->
+            val item = slots.getOrNull(index)
+            if (item == null) {
+                array.put(JSONObject.NULL)
+            } else {
+                array.put(
+                    JSONObject()
+                        .put("type", item.type)
+                        .put("value", item.value)
+                        .put("label", item.label)
+                        .put("pauseAccessibilityBeforeLaunch", item.pauseAccessibilityBeforeLaunch)
+                )
+            }
         }
-        store(context).edit().putString(KEY_RADIAL_MENU_ITEMS, array.toString()).apply()
+        store(context).edit()
+            .putString(KEY_RADIAL_MENU_SLOTS, array.toString())
+            .remove(KEY_RADIAL_MENU_ITEMS)
+            .apply()
+    }
+
+    fun setRadialMenuSlot(context: Context, index: Int, item: RadialMenuItem?) {
+        if (index !in 0 until RADIAL_MENU_SLOT_COUNT) return
+        val slots = radialMenuSlots(context).toMutableList()
+        slots[index] = item
+        setRadialMenuSlots(context, slots)
+    }
+
+    /** Moves a slot; the target item, if any, swaps into the source slot. */
+    fun moveRadialMenuSlot(context: Context, from: Int, to: Int) {
+        if (from == to) return
+        val slots = radialMenuSlots(context).toMutableList()
+        if (from !in slots.indices || to !in slots.indices) return
+        while (slots.size < RADIAL_MENU_SLOT_COUNT) slots.add(null)
+        val moved = slots[from]
+        slots[from] = slots[to]
+        slots[to] = moved
+        setRadialMenuSlots(context, slots)
+    }
+
+    /** Adds an item to the first free slot; the inner middle slot wins first. */
+    fun addRadialMenuItem(context: Context, item: RadialMenuItem): Boolean {
+        val slots = radialMenuSlots(context).toMutableList()
+        // Middle-out order inside a ring, inner ring first, then the outer one.
+        fun middleOrder(start: Int, count: Int): List<Int> {
+            val half = (count - 1) / 2f
+            return (0 until count).sortedBy { kotlin.math.abs(it - half) }.map { start + it }
+        }
+        val preferred = (middleOrder(RADIAL_MENU_OUTER_SLOTS, RADIAL_MENU_INNER_SLOTS) +
+            middleOrder(0, RADIAL_MENU_OUTER_SLOTS)).toIntArray()
+        val target = preferred.firstOrNull { slots.getOrNull(it) == null }
+            ?: slots.indexOfFirst { it == null }
+        if (target < 0 || target >= RADIAL_MENU_SLOT_COUNT) return false
+        slots[target] = item
+        setRadialMenuSlots(context, slots)
+        return true
+    }
+
+    fun radialMenuItemCount(context: Context): Int =
+        radialMenuSlots(context).count { it != null }
+
+    fun radialMenuItems(context: Context): List<RadialMenuItem> =
+        radialMenuSlots(context).filterNotNull()
+
+    fun setRadialMenuItems(context: Context, items: List<RadialMenuItem>) {
+        val slots = radialMenuSlots(context).toMutableList()
+        val extra = items.toMutableList()
+        for (index in slots.indices) {
+            if (slots[index] != null) continue
+            slots[index] = extra.removeFirstOrNull() ?: break
+        }
+        setRadialMenuSlots(context, slots)
     }
 
     fun radialMenuShowPills(context: Context) =
-        store(context).getBoolean(KEY_RADIAL_MENU_PILLS, true)
+        store(context).getBoolean(KEY_RADIAL_MENU_PILLS, false)
 
     fun setRadialMenuShowPills(context: Context, enabled: Boolean) {
         store(context).edit().putBoolean(KEY_RADIAL_MENU_PILLS, enabled).apply()
     }
 
+
     fun radialMenuBlurEnabled(context: Context) =
-        store(context).getBoolean(KEY_RADIAL_MENU_BLUR, true)
+        store(context).getBoolean(KEY_RADIAL_MENU_BLUR, false)
 
     fun setRadialMenuBlurEnabled(context: Context, enabled: Boolean) {
         store(context).edit().putBoolean(KEY_RADIAL_MENU_BLUR, enabled).apply()
@@ -772,14 +999,22 @@ object AppPrefs {
     }
 
     fun radialMenuBackgroundOpacity(context: Context) =
-        store(context).getInt(KEY_RADIAL_MENU_OPACITY, popupPanelOpacity(context)).coerceIn(0, 100)
+        store(context).getInt(KEY_RADIAL_MENU_OPACITY, 50).coerceIn(0, 100)
 
     fun setRadialMenuBackgroundOpacity(context: Context, opacity: Int) {
         store(context).edit().putInt(KEY_RADIAL_MENU_OPACITY, opacity.coerceIn(0, 100)).apply()
     }
 
+    /** Hold the open arc menu to open its settings page; off closes the menu instead. */
+    fun radialMenuLongPressSettings(context: Context) =
+        store(context).getBoolean(KEY_RADIAL_LONG_PRESS_SETTINGS, true)
+
+    fun setRadialMenuLongPressSettings(context: Context, enabled: Boolean) {
+        store(context).edit().putBoolean(KEY_RADIAL_LONG_PRESS_SETTINGS, enabled).apply()
+    }
+
     fun radialMenuShowLabels(context: Context) =
-        store(context).getBoolean(KEY_RADIAL_MENU_LABELS, true)
+        store(context).getBoolean(KEY_RADIAL_MENU_LABELS, false)
 
     fun setRadialMenuShowLabels(context: Context, enabled: Boolean) {
         store(context).edit().putBoolean(KEY_RADIAL_MENU_LABELS, enabled).apply()
@@ -793,11 +1028,20 @@ object AppPrefs {
     }
 
     fun radialMenuItemSize(context: Context) =
-        store(context).getInt(KEY_RADIAL_MENU_ITEM_SIZE, 62).coerceIn(42, 84)
+        store(context).getInt(KEY_RADIAL_MENU_ITEM_SIZE, 40).coerceIn(40, 80)
 
     fun setRadialMenuItemSize(context: Context, sizeDp: Int) {
-        store(context).edit().putInt(KEY_RADIAL_MENU_ITEM_SIZE, sizeDp.coerceIn(42, 84)).apply()
+        store(context).edit().putInt(KEY_RADIAL_MENU_ITEM_SIZE, sizeDp.coerceIn(40, 80)).apply()
     }
+
+    /** Corner radius of an action button, in percent of a full circle. */
+    fun radialMenuCornerPercent(context: Context) =
+        store(context).getInt(KEY_RADIAL_MENU_CORNER, 100).coerceIn(0, 100)
+
+    fun setRadialMenuCornerPercent(context: Context, percent: Int) {
+        store(context).edit().putInt(KEY_RADIAL_MENU_CORNER, percent.coerceIn(0, 100)).apply()
+    }
+
 
     /** Ordered keys shown as vertical bars in the expansion panel; media sits last by default. */
     val EXPANSION_SLIDER_KEYS = listOf("brightness", "ring", "notification", "alarm", "media")
@@ -1509,8 +1753,10 @@ object AppPrefs {
         }
     }
 
+    // Fresh installs start at 40dp so the ball stays easy to hit without
+    // covering the content behind it.
     fun floatBallSize(context: Context) =
-        store(context).getInt(KEY_FLOAT_BALL_SIZE, 52).coerceIn(20, 80)
+        store(context).getInt(KEY_FLOAT_BALL_SIZE, 40).coerceIn(20, 80)
 
     fun setFloatBallSize(context: Context, size: Int) {
         store(context).edit().putInt(KEY_FLOAT_BALL_SIZE, size.coerceIn(20, 80)).apply()
@@ -1948,6 +2194,81 @@ object AppPrefs {
         )
     }
 
+    /**
+     * Puts a removed item back with its saved position, offsets and spans.
+     * If the original spot is occupied, tries the same column and size on
+     * lower rows. Returns false when no matching row has room.
+     */
+    fun restorePanelItem(
+        context: Context,
+        landscape: Boolean,
+        panelId: String,
+        item: PanelItem
+    ): Boolean {
+        val page = panelPages(context, landscape).firstOrNull { it.id == panelId } ?: return false
+        val columns = page.columns.coerceIn(1, maxGridColumns(landscape))
+        val maxRows = page.rows.coerceIn(1, 30)
+        val freeMode = panelFreeMode(context)
+        val start = item.position.coerceAtLeast(0)
+        val baseColumn = start % columns
+        val baseRow = start / columns
+        val nameRows = labelRows(context, item.type)
+        fun upper(value: Float) = ceil(value - 0.001f).toInt()
+        fun collides(candidate: PanelItem): Boolean {
+            if (freeMode) return false
+            val candidateStart = candidate.position.coerceAtLeast(0)
+            val candidateColumn = candidateStart % columns
+            val candidateRow = candidateStart / columns
+            val left = floor(candidateColumn + candidate.offsetX).toInt()
+            val right = upper(candidateColumn + candidate.offsetX + candidate.spanX)
+            val top = floor(candidateRow + candidate.offsetY).toInt()
+            val bottom = upper(candidateRow + candidate.offsetY + candidate.spanY) + nameRows
+            return page.items.any { other ->
+                if (other.id == candidate.id) return@any false
+                val otherStart = other.position.coerceAtLeast(0)
+                val otherColumn = otherStart % columns
+                val otherRow = otherStart / columns
+                val otherLeft = floor(otherColumn + other.offsetX).toInt()
+                val otherRight = upper(otherColumn + other.offsetX + other.spanX)
+                val otherTop = floor(otherRow + other.offsetY).toInt()
+                val otherBottom = upper(otherRow + other.offsetY + other.spanY) +
+                    labelRows(context, other.type)
+                left < otherRight &&
+                    right > otherLeft &&
+                    top < otherBottom &&
+                    bottom > otherTop
+            }
+        }
+        fun fits(candidate: PanelItem): Boolean {
+            val candidateStart = candidate.position.coerceAtLeast(0)
+            val candidateColumn = candidateStart % columns
+            val candidateRow = candidateStart / columns
+            val originX = candidateColumn + candidate.offsetX
+            val originY = candidateRow + candidate.offsetY
+            if (originX < 0f || upper(originX + candidate.spanX) > columns) return false
+            if (originY < 0f || upper(originY + candidate.spanY) + nameRows > maxRows) return false
+            return !collides(candidate)
+        }
+        val normalized = item.copy(position = baseRow * columns + baseColumn)
+        val restored = if (fits(normalized)) {
+            normalized
+        } else {
+            var row = baseRow + 1
+            var placed: PanelItem? = null
+            while (row < maxRows) {
+                val candidate = normalized.copy(position = row * columns + baseColumn)
+                if (fits(candidate)) {
+                    placed = candidate
+                    break
+                }
+                row++
+            }
+            placed
+        } ?: return false
+        updatePanel(context, landscape, page.copy(items = page.items + restored))
+        return true
+    }
+
     fun removePanelItem(context: Context, landscape: Boolean, panelId: String, itemId: String) {
         val pages = panelPages(context, landscape).map { page ->
             if (page.id == panelId) page.copy(items = page.items.filterNot { it.id == itemId }) else page
@@ -1978,11 +2299,19 @@ object AppPrefs {
         store(context).edit().putBoolean(KEY_LANDSCAPE_LAYOUT_ENABLED, enabled).apply()
     }
 
-    fun widgetPopupEnabled(context: Context) =
-        store(context).getBoolean(KEY_WIDGET_POPUP_ENABLED, true)
+    /** The widget panel is always available; it opens only when an action calls it. */
+    fun widgetPopupEnabled(context: Context) = true
 
     fun setWidgetPopupEnabled(context: Context, enabled: Boolean) {
         store(context).edit().putBoolean(KEY_WIDGET_POPUP_ENABLED, enabled).apply()
+    }
+
+    // Triple tap while the panel is open goes straight to panel settings.
+    fun quickPanelSettingsEnabled(context: Context) =
+        store(context).getBoolean(KEY_QUICK_PANEL_SETTINGS, true)
+
+    fun setQuickPanelSettingsEnabled(context: Context, enabled: Boolean) {
+        store(context).edit().putBoolean(KEY_QUICK_PANEL_SETTINGS, enabled).apply()
     }
 
     // Blur is on by default: the shared panels (expansion, sliders) blur
@@ -2006,7 +2335,7 @@ object AppPrefs {
     const val OUTSIDE_PANEL_CLOSE_ON_BALL = 2
 
     fun outsidePanelAction(context: Context) =
-        store(context).getInt(KEY_OUTSIDE_PANEL_ACTION, OUTSIDE_PANEL_DIRECT)
+        store(context).getInt(KEY_OUTSIDE_PANEL_ACTION, OUTSIDE_PANEL_CLOSE_FIRST)
             .coerceIn(OUTSIDE_PANEL_DIRECT, OUTSIDE_PANEL_CLOSE_ON_BALL)
 
     fun setOutsidePanelAction(context: Context, action: Int) {
@@ -2021,7 +2350,7 @@ object AppPrefs {
             "widgets" -> KEY_OUTSIDE_WIDGET_ACTION
             "expansion" -> KEY_OUTSIDE_EXPANSION_ACTION
             "radial" -> KEY_OUTSIDE_RADIAL_ACTION
-            else -> return OUTSIDE_PANEL_DIRECT
+            else -> return OUTSIDE_PANEL_CLOSE_FIRST
         }
         return store(context).getInt(key, outsidePanelAction(context))
             .coerceIn(OUTSIDE_PANEL_DIRECT, OUTSIDE_PANEL_CLOSE_ON_BALL)
@@ -2397,7 +2726,7 @@ object AppPrefs {
 
     /** 0 = always fullscreen … 3 = freeform, long-press fullscreen (see FloatingApps.Policy). */
     fun freeformPolicy(context: Context) =
-        store(context).getInt(KEY_FREEFORM_POLICY, 1)
+        store(context).getInt(KEY_FREEFORM_POLICY, 2)
 
     fun setFreeformPolicy(context: Context, id: Int) {
         store(context).edit().putInt(KEY_FREEFORM_POLICY, id).apply()
@@ -3038,7 +3367,12 @@ object AppPrefs {
             .putString(KEY_FLOAT_BALL_ICON_URI, normalized.firstOrNull())
             .putBoolean(KEY_FLOAT_BALL_USE_DEFAULT, normalized.isEmpty())
             .apply()
-        FloatBallIconFiles.pruneUnused(context, normalized, floatBallGifUris(context))
+        FloatBallIconFiles.pruneUnused(
+            context,
+            normalized,
+            floatBallGifUris(context),
+            floatBallSlideshowUris(context)
+        )
     }
 
     fun floatBallGifUris(context: Context): List<String> {
@@ -3070,7 +3404,12 @@ object AppPrefs {
             .putString(KEY_FLOAT_BALL_ICON_MODE, if (normalized.isEmpty()) "static" else "gif")
             .putBoolean(KEY_FLOAT_BALL_USE_DEFAULT, normalized.isEmpty())
             .apply()
-        FloatBallIconFiles.pruneUnused(context, floatBallStaticUris(context), normalized)
+        FloatBallIconFiles.pruneUnused(
+            context,
+            floatBallStaticUris(context),
+            normalized,
+            floatBallSlideshowUris(context)
+        )
     }
 
     fun setFloatBallGifUri(context: Context, uri: String?) {
@@ -3106,6 +3445,7 @@ object AppPrefs {
             .remove(KEY_FLOAT_BALL_STATIC_URIS)
             .remove(KEY_FLOAT_BALL_GIF_URI)
             .remove(KEY_FLOAT_BALL_GIF_URIS)
+            .remove(KEY_FLOAT_BALL_SLIDESHOW_URIS)
             .remove(KEY_FLOAT_BALL_CROP_STATIC_SCALE)
             .remove(KEY_FLOAT_BALL_CROP_STATIC_X)
             .remove(KEY_FLOAT_BALL_CROP_STATIC_Y)
@@ -3153,14 +3493,65 @@ object AppPrefs {
         store(context).edit().putBoolean(KEY_FLOAT_BALL_SLIDESHOW, enabled).apply()
     }
 
-    fun floatBallSlideshowIntervalSeconds(context: Context) =
-        store(context).getInt(KEY_FLOAT_BALL_SLIDESHOW_INTERVAL, 10).coerceIn(5, 300)
+    // Slideshow timing is stored in milliseconds so the user can pick anything
+    // from 0.1 seconds up to 60 minutes. Older installs stored whole seconds in
+    // KEY_FLOAT_BALL_SLIDESHOW_INTERVAL; those values are migrated on read.
+    const val FLOAT_BALL_SLIDESHOW_MIN_MS = 100L
+    const val FLOAT_BALL_SLIDESHOW_MAX_MS = 60L * 60L * 1000L
 
-    fun setFloatBallSlideshowIntervalSeconds(context: Context, seconds: Int) {
-        store(context).edit().putInt(
-            KEY_FLOAT_BALL_SLIDESHOW_INTERVAL,
-            seconds.coerceIn(5, 300)
-        ).apply()
+    fun floatBallSlideshowIntervalMs(context: Context): Long {
+        val prefs = store(context)
+        if (prefs.contains(KEY_FLOAT_BALL_SLIDESHOW_INTERVAL_MS)) {
+            return prefs.getLong(KEY_FLOAT_BALL_SLIDESHOW_INTERVAL_MS, 10_000L)
+                .coerceIn(FLOAT_BALL_SLIDESHOW_MIN_MS, FLOAT_BALL_SLIDESHOW_MAX_MS)
+        }
+        val legacySeconds = prefs.getInt(KEY_FLOAT_BALL_SLIDESHOW_INTERVAL, 10)
+        return (legacySeconds.coerceAtLeast(1) * 1000L)
+            .coerceIn(FLOAT_BALL_SLIDESHOW_MIN_MS, FLOAT_BALL_SLIDESHOW_MAX_MS)
+    }
+
+    fun setFloatBallSlideshowIntervalMs(context: Context, milliseconds: Long) {
+        store(context).edit()
+            .putLong(
+                KEY_FLOAT_BALL_SLIDESHOW_INTERVAL_MS,
+                milliseconds.coerceIn(FLOAT_BALL_SLIDESHOW_MIN_MS, FLOAT_BALL_SLIDESHOW_MAX_MS)
+            )
+            .remove(KEY_FLOAT_BALL_SLIDESHOW_INTERVAL)
+            .apply()
+    }
+
+    /**
+     * Images chosen for the slideshow. This list is separate from the ball
+     * icons: adding or removing slideshow images never changes the icon menu.
+     */
+    fun floatBallSlideshowUris(context: Context): List<String> {
+        val saved = store(context).getString(KEY_FLOAT_BALL_SLIDESHOW_URIS, null)
+            ?: return emptyList()
+        return try {
+            JSONArray(saved).let { array ->
+                (0 until array.length()).mapNotNull { index ->
+                    array.optString(index).takeIf {
+                        it.isNotBlank() && FloatBallIconFiles.isAvailable(context, it)
+                    }
+                }
+            }
+        } catch (_: JSONException) {
+            emptyList()
+        }
+    }
+
+    fun setFloatBallSlideshowUris(context: Context, uris: List<String>) {
+        val normalized = uris.distinct()
+        val array = JSONArray().apply { normalized.forEach(::put) }
+        store(context).edit()
+            .putString(KEY_FLOAT_BALL_SLIDESHOW_URIS, array.toString())
+            .apply()
+        FloatBallIconFiles.pruneUnused(
+            context,
+            floatBallStaticUris(context),
+            floatBallGifUris(context),
+            floatBallSlideshowUris(context)
+        )
     }
 
     fun floatBallSlideshowPauseWhenScreenOff(context: Context) =
@@ -3186,17 +3577,25 @@ object AppPrefs {
         store(context).edit().putInt(KEY_FLOAT_BALL_CORNER, percent.coerceIn(0, 100)).apply()
     }
 
-    // Optional fill painted behind the ball artwork. Off by default so the
-    // transparent default icon stays see-through.
+    // Fill painted behind the ball artwork. Fresh installs keep it on at 30%
+    // opacity, so the ball reads as a soft glass dot, not a solid disc.
     fun floatBallBackgroundEnabled(context: Context) =
-        store(context).getBoolean(KEY_FLOAT_BALL_BG_ENABLED, false)
+        store(context).getBoolean(KEY_FLOAT_BALL_BG_ENABLED, true)
 
     fun setFloatBallBackgroundEnabled(context: Context, enabled: Boolean) {
         store(context).edit().putBoolean(KEY_FLOAT_BALL_BG_ENABLED, enabled).apply()
     }
 
     fun floatBallBackgroundColor(context: Context) =
-        store(context).getInt(KEY_FLOAT_BALL_BG_COLOR, sharedPanelColor(context))
+        store(context).getInt(
+            KEY_FLOAT_BALL_BG_COLOR,
+            Color.argb(
+                DEFAULT_FLOAT_BALL_BACKGROUND_OPACITY * 255 / 100,
+                Color.red(sharedPanelColor(context)),
+                Color.green(sharedPanelColor(context)),
+                Color.blue(sharedPanelColor(context))
+            )
+        )
 
     fun floatBallBackgroundOpacity(context: Context): Int =
         Color.alpha(floatBallBackgroundColor(context)) * 100 / 255
@@ -3508,10 +3907,66 @@ enum class Gesture(val preferenceKey: String) {
     SWIPE_UP("swipe_up_action")
 }
 
+object KeepScreenOn {
+    private const val TAG = "PanelsAssistive"
+    private const val WAKE_LOCK_TAG = "PanelsAssistive:KeepScreenOn"
+    private var wakeLock: PowerManager.WakeLock? = null
+
+    @Synchronized
+    fun apply(context: Context) {
+        if (AppPrefs.keepScreenOn(context)) acquire(context.applicationContext) else release()
+    }
+
+    @Synchronized
+    fun setEnabled(context: Context, enabled: Boolean): Boolean =
+        if (enabled) acquire(context.applicationContext) else {
+            release()
+            true
+        }
+
+    @Synchronized
+    @Suppress("DEPRECATION")
+    private fun acquire(context: Context): Boolean {
+        wakeLock?.let { if (it.isHeld) return true }
+        val power = context.getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return false
+        return try {
+            val lock = power.newWakeLock(
+                PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP,
+                WAKE_LOCK_TAG
+            )
+            lock.setReferenceCounted(false)
+            lock.acquire()
+            wakeLock = lock
+            true
+        } catch (error: Exception) {
+            Log.e(TAG, "Unable to hold screen wake lock", error)
+            false
+        }
+    }
+
+    @Synchronized
+    fun release() {
+        try {
+            if (wakeLock?.isHeld == true) wakeLock?.release()
+        } catch (_: Exception) {
+        }
+        wakeLock = null
+    }
+}
+
 data class ActionChoice(
     val id: String,
     val label: String,
     val requiresAccessibility: Boolean = false
+)
+
+/** Volume percentages (0-100, -1 = keep) plus the ringer mode for a saved preset. */
+data class RingerPreset(
+    val mode: String,
+    val media: Int = -1,
+    val call: Int = -1,
+    val alarm: Int = -1,
+    val notification: Int = -1
 )
 
 data class SelectedAppAction(
@@ -3522,10 +3977,14 @@ data class SelectedAppAction(
 
 object ActionDispatcher {
     const val WIDGET_POPUP = "widget_popup"
+    /** Widget panel opened with the panel chosen in the edge settings. */
+    const val EDGE_PANEL = "edge_panel"
     const val EXPANSION_PANEL = "expansion_panel"
     const val RADIAL_MENU = "radial_menu"
     const val BRIGHTNESS_SLIDER = "brightness_slider"
     const val MEDIA_VOLUME = "media_volume"
+    /** Group entry; the encoded preset is "ringer_preset:<mode>:<media>:<call>:<alarm>:<notify>". */
+    const val RINGER_PRESET = "ringer_preset"
     const val FLASHLIGHT = "flashlight"
     const val TOGGLE_FLOAT_BALL = "toggle_float_ball"
     /** Group entry; the chosen duration is stored after the colon ("hide_float_ball:15"). */
@@ -3544,6 +4003,18 @@ object ActionDispatcher {
     const val OPEN_SELECTED_SHORTCUT = "open_selected_shortcut"
     const val AUTO_ROTATION = "auto_rotation"
     const val KEEP_SCREEN_ON = "keep_screen_on"
+    const val ADVANCED_SHORTCUTS = "advanced_shortcuts"
+    const val ADVANCED_HIDDEN_SETTINGS = "advanced_hidden_settings"
+    const val ADVANCED_BATTERY_SAVER = "advanced_battery_saver"
+    const val ADVANCED_DEVELOPER_OPTIONS = "advanced_developer_options"
+    const val ADVANCED_APP_INFO = "advanced_app_info"
+    const val ADVANCED_ACCESSIBILITY = "advanced_accessibility"
+
+    /** Concrete advanced shortcuts; the picker shows one [ADVANCED_SHORTCUTS] row that opens these. */
+    val ADVANCED_ACTION_IDS = setOf(
+        ADVANCED_ACCESSIBILITY, ADVANCED_HIDDEN_SETTINGS, ADVANCED_BATTERY_SAVER,
+        ADVANCED_DEVELOPER_OPTIONS, ADVANCED_APP_INFO
+    )
     const val ROTATION_360 = "rotation_360"
     const val CIRCLE_SEARCH = "circle_search"
     const val NAV_GROUP = "navigation_group"
@@ -3559,11 +4030,13 @@ object ActionDispatcher {
     private val QUICK_ACTION_IDS = setOf(
         WIDGET_POPUP, RADIAL_MENU, BACKGROUND_RECORDING, FLASHLIGHT, AUTO_ROTATION, KEEP_SCREEN_ON,
         ROTATION_360, CIRCLE_SEARCH, NOTIFICATION_PANEL, NAV_BACK, NAV_HOME, NAV_RECENTS,
-        CALL_ASSISTANT, OPEN_ASSISTANT_SETTINGS, PAUSE_ACCESSIBILITY
+        CALL_ASSISTANT, OPEN_ASSISTANT_SETTINGS, PAUSE_ACCESSIBILITY,
+        ADVANCED_SHORTCUTS
     )
 
     private val SELECTABLE_ACTION_IDS = QUICK_ACTION_IDS + setOf(
-        EXPANSION_PANEL, MEDIA_VOLUME, BRIGHTNESS_SLIDER, TOGGLE_FLOAT_BALL, OPEN_APP
+        EXPANSION_PANEL, EDGE_PANEL, MEDIA_VOLUME, BRIGHTNESS_SLIDER, TOGGLE_FLOAT_BALL,
+        OPEN_APP, RINGER_PRESET
     )
 
     /** Single source of truth for the order shown by every action picker. */
@@ -3575,14 +4048,17 @@ object ActionDispatcher {
         add(ActionChoice(NONE, context.getString(R.string.action_none)))
         add(ActionChoice(HIDE_FLOAT_BALL, context.getString(R.string.action_hide_float_ball)))
         add(ActionChoice(WIDGET_POPUP, context.getString(R.string.action_widget_popup)))
+        add(ActionChoice(EDGE_PANEL, context.getString(R.string.action_edge_panel)))
         add(ActionChoice(EXPANSION_PANEL, context.getString(R.string.action_expansion_panel)))
         add(ActionChoice(RADIAL_MENU, context.getString(R.string.action_radial_menu)))
         add(ActionChoice(MEDIA_VOLUME, context.getString(R.string.action_media_volume)))
+        add(ActionChoice(RINGER_PRESET, context.getString(R.string.action_ringer_preset)))
         add(ActionChoice(BRIGHTNESS_SLIDER, context.getString(R.string.action_brightness_slider)))
         add(ActionChoice(BACKGROUND_RECORDING, context.getString(R.string.action_background_recording)))
         add(ActionChoice(FLASHLIGHT, context.getString(R.string.action_flashlight)))
         add(ActionChoice(AUTO_ROTATION, context.getString(R.string.action_auto_rotation)))
         add(ActionChoice(KEEP_SCREEN_ON, context.getString(R.string.action_keep_screen_on)))
+        add(ActionChoice(ADVANCED_SHORTCUTS, context.getString(R.string.action_advanced_shortcuts)))
         add(ActionChoice(ROTATION_360, context.getString(R.string.action_rotate_360)))
         add(ActionChoice(CIRCLE_SEARCH, context.getString(R.string.action_circle_search)))
         add(ActionChoice(OPEN_SELECTED_APP, context.getString(R.string.action_open_selected_app)))
@@ -3619,6 +4095,40 @@ object ActionDispatcher {
     fun pickerActions(context: Context, includeAssistant: Boolean = true): List<ActionChoice> =
         orderedActions(context, includeAssistant, expandedNav = false)
 
+    /** The concrete advanced shortcuts shown after picking the [ADVANCED_SHORTCUTS] row. */
+    fun advancedChoices(context: Context): List<ActionChoice> = listOf(
+        ActionChoice(ADVANCED_ACCESSIBILITY, context.getString(R.string.action_advanced_accessibility)),
+        ActionChoice(ADVANCED_HIDDEN_SETTINGS, context.getString(R.string.action_advanced_hidden_settings)),
+        ActionChoice(ADVANCED_BATTERY_SAVER, context.getString(R.string.action_advanced_battery_saver)),
+        ActionChoice(ADVANCED_DEVELOPER_OPTIONS, context.getString(R.string.action_advanced_developer_options)),
+        ActionChoice(ADVANCED_APP_INFO, context.getString(R.string.action_advanced_app_info))
+    )
+
+    /** Label of a saved concrete advanced shortcut ("advanced_accessibility" ...). */
+    fun advancedLabel(context: Context, action: String): String? =
+        advancedChoices(context).firstOrNull { it.id == selectedActionType(action) }?.label
+
+    /** Second step for the [ADVANCED_SHORTCUTS] row in every action picker. */
+    fun pickAdvancedShortcut(activity: Activity, current: String?, onPicked: (ActionChoice) -> Unit) {
+        val options = advancedChoices(activity)
+        GlassDialogs.show(
+            activity,
+            activity.getString(R.string.action_advanced_shortcuts),
+            options.map {
+                GlassDialogs.Item(
+                    id = it.id,
+                    label = it.label,
+                    actionId = it.id,
+                    glyph = ActionGlyphView.iconFor(it.id),
+                    selected = it.id == current
+                )
+            },
+            "Chọn lối tắt sẽ mở"
+        ) { picked ->
+            options.firstOrNull { it.id == picked.id }?.let(onPicked)
+        }
+    }
+
     fun navChoices(context: Context): List<ActionChoice> = listOf(
         ActionChoice(NAV_BACK, context.getString(R.string.action_nav_back), true),
         ActionChoice(NAV_HOME, context.getString(R.string.action_nav_home), true),
@@ -3627,6 +4137,61 @@ object ActionDispatcher {
 
     fun navLabel(context: Context, id: String): String? =
         navChoices(context).firstOrNull { it.id == id }?.label
+
+    /** Mode only keeps the volumes: the four percentages stay at -1. */
+    fun ringerPresetId(preset: RingerPreset): String =
+        "$RINGER_PRESET:${preset.mode}:${preset.media}:${preset.call}:${preset.alarm}:${preset.notification}"
+
+    fun ringerPresetId(mode: String): String = ringerPresetId(RingerPreset(mode))
+
+    fun ringerPreset(action: String): RingerPreset? {
+        if (!action.startsWith("$RINGER_PRESET:")) return null
+        val parts = action.split(':')
+        if (parts.size < 6) return null
+        val mode = parts[1].takeIf { it in AppPrefs.RINGER_MODE_KEYS } ?: return null
+        fun percent(index: Int): Int = parts[index].toIntOrNull()?.coerceIn(-1, 100) ?: -1
+        return RingerPreset(mode, percent(2), percent(3), percent(4), percent(5))
+    }
+
+    fun ringerPresetLabel(context: Context, action: String): String? {
+        val preset = ringerPreset(action) ?: return null
+        val modeLabel = when (preset.mode) {
+            "vibrate" -> context.getString(R.string.ringer_mode_vibrate)
+            "silent" -> context.getString(R.string.ringer_mode_silent)
+            else -> context.getString(R.string.ringer_mode_normal)
+        }
+        val hasVolumes = preset.media >= 0 || preset.call >= 0 ||
+            preset.alarm >= 0 || preset.notification >= 0
+        return if (hasVolumes) {
+            context.getString(R.string.ringer_preset_label, modeLabel)
+        } else {
+            modeLabel
+        }
+    }
+
+    /** Applies the saved volumes and ringer mode; shows the small confirmation toast. */
+    fun applyRingerPreset(context: Context, preset: RingerPreset): Boolean {
+        val audio = context.getSystemService(AudioManager::class.java) ?: return false
+        fun setStream(stream: Int, percent: Int) {
+            if (percent < 0) return
+            val max = runCatching { audio.getStreamMaxVolume(stream) }.getOrDefault(0)
+            if (max <= 0) return
+            val index = ((max * percent + 50) / 100).coerceIn(0, max)
+            runCatching { audio.setStreamVolume(stream, index, AudioManager.FLAG_SHOW_UI) }
+        }
+        setStream(AudioManager.STREAM_MUSIC, preset.media)
+        setStream(AudioManager.STREAM_VOICE_CALL, preset.call)
+        setStream(AudioManager.STREAM_ALARM, preset.alarm)
+        setStream(AudioManager.STREAM_NOTIFICATION, preset.notification)
+        val mode = when (preset.mode) {
+            "vibrate" -> AudioManager.RINGER_MODE_VIBRATE
+            "silent" -> AudioManager.RINGER_MODE_SILENT
+            else -> AudioManager.RINGER_MODE_NORMAL
+        }
+        runCatching { audio.ringerMode = mode }
+        Toast.makeText(context, R.string.ringer_preset_applied, Toast.LENGTH_SHORT).show()
+        return true
+    }
 
     fun hideBallId(minutes: Int) = "$HIDE_FLOAT_BALL:$minutes"
 
@@ -4030,15 +4595,19 @@ object ActionDispatcher {
             RotationController.toggle(context, mode)
             return
         }
+        ringerPreset(action)?.let { preset ->
+            applyRingerPreset(context, preset)
+            return
+        }
         when (action) {
             NONE -> Unit
-            WIDGET_POPUP -> {
-                if (AppPrefs.widgetPopupEnabled(context)) {
-                    FloatBallService.start(context, FloatBallService.ACTION_SHOW_POPUP)
-                } else {
-                    Toast.makeText(context, R.string.widget_popup_disabled, Toast.LENGTH_SHORT).show()
-                }
-            }
+            WIDGET_POPUP ->
+                FloatBallService.start(context, FloatBallService.ACTION_SHOW_POPUP)
+            EDGE_PANEL -> FloatBallService.start(
+                context,
+                FloatBallService.ACTION_SHOW_POPUP,
+                EdgeSidebarPrefs.panelId(context).takeIf { it.isNotBlank() }
+            )
             EXPANSION_PANEL ->
                 FloatBallService.start(context, FloatBallService.ACTION_SHOW_EXPANSION_PANEL)
             RADIAL_MENU ->
@@ -4109,6 +4678,16 @@ object ActionDispatcher {
             }
             ACCESSIBILITY_SETTINGS, PAUSE_ACCESSIBILITY ->
                 FloatBallService.closePanelsThenPauseAccessibility(context)
+            ADVANCED_HIDDEN_SETTINGS, ADVANCED_BATTERY_SAVER, ADVANCED_DEVELOPER_OPTIONS,
+            ADVANCED_APP_INFO, ADVANCED_ACCESSIBILITY -> {
+                if (!AdvancedShortcuts.open(context, action)) {
+                    Toast.makeText(
+                        context,
+                        R.string.advanced_shortcut_unavailable,
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+            }
             OPEN_APP -> context.startActivity(
                 Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             )
@@ -4116,35 +4695,41 @@ object ActionDispatcher {
     }
 
     /**
-     * Keep-screen-on: raises SCREEN_OFF_TIMEOUT to the maximum and restores the
-     * saved timeout when turned off. Shared by gestures, assistant, quick tiles
-     * and the expansion-panel buttons.
+     * Keep-screen-on: holds a screen wake lock so the display stays on even
+     * when the system timeout is capped. When WRITE_SETTINGS is granted the
+     * timeout is also raised and restored; the wake lock works without it.
+     * Shared by gestures, assistant, quick tiles and the expansion buttons.
      */
     fun toggleKeepScreenOn(context: Context) {
-        if (!Settings.System.canWrite(context)) {
-            context.startActivity(
-                Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS)
-                    .setData(android.net.Uri.parse("package:${context.packageName}"))
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            )
-            return
-        }
         try {
             if (AppPrefs.keepScreenOn(context)) {
-                Settings.System.putInt(
-                    context.contentResolver,
-                    Settings.System.SCREEN_OFF_TIMEOUT,
-                    AppPrefs.keepScreenOnTimeout(context)
-                )
+                KeepScreenOn.release()
+                if (Settings.System.canWrite(context) && AppPrefs.keepScreenOnTimeout(context) > 0) {
+                    runCatching {
+                        Settings.System.putInt(
+                            context.contentResolver,
+                            Settings.System.SCREEN_OFF_TIMEOUT,
+                            AppPrefs.keepScreenOnTimeout(context)
+                        )
+                    }
+                }
                 AppPrefs.setKeepScreenOn(context, false)
             } else {
-                val previous = Settings.System.getInt(
-                    context.contentResolver, Settings.System.SCREEN_OFF_TIMEOUT, 60000
-                ).takeIf { it in 15000..1800000 } ?: 60000
-                AppPrefs.setKeepScreenOnTimeout(context, previous)
-                Settings.System.putInt(
-                    context.contentResolver, Settings.System.SCREEN_OFF_TIMEOUT, Int.MAX_VALUE
-                )
+                if (Settings.System.canWrite(context)) {
+                    val previous = Settings.System.getInt(
+                        context.contentResolver, Settings.System.SCREEN_OFF_TIMEOUT, 60000
+                    ).takeIf { it in 15000..1800000 } ?: 60000
+                    AppPrefs.setKeepScreenOnTimeout(context, previous)
+                    runCatching {
+                        Settings.System.putInt(
+                            context.contentResolver, Settings.System.SCREEN_OFF_TIMEOUT, Int.MAX_VALUE
+                        )
+                    }
+                }
+                if (!KeepScreenOn.setEnabled(context, true)) {
+                    Toast.makeText(context, R.string.keep_screen_on_failed, Toast.LENGTH_SHORT).show()
+                    return
+                }
                 AppPrefs.setKeepScreenOn(context, true)
             }
         } catch (error: Exception) {
@@ -4875,9 +5460,14 @@ object FloatBallIconFiles {
         return true
     }
 
-    fun pruneUnused(context: Context, staticUris: List<String>, gifUris: List<String>) {
+    fun pruneUnused(
+        context: Context,
+        staticUris: List<String>,
+        gifUris: List<String>,
+        slideshowUris: List<String> = emptyList()
+    ) {
         val dir = directory(context)
-        val keepNames = (staticUris + gifUris)
+        val keepNames = (staticUris + gifUris + slideshowUris)
             .mapNotNull { runCatching { Uri.parse(it).lastPathSegment }.getOrNull() }
             .toSet()
         dir.listFiles()?.forEach { file ->
@@ -4958,7 +5548,6 @@ object FloatBallIconImport {
             AppPrefs.setFloatBallStaticUris(context, if (append) {
                 (imported + AppPrefs.floatBallStaticUris(context)).distinct()
             } else imported)
-            AppPrefs.setFloatBallSlideshowEnabled(context, false)
             return AppPrefs.FloatBallIconMode.STATIC
         } catch (error: Exception) {
             Log.e("FloatBallIconImport", "Unable to import the picked media", error)
@@ -4997,6 +5586,27 @@ class AccessibilityActionService : AccessibilityService() {
         accessibilityPauseRequested.set(false)
         PanelsAccessibilityEnvironment.attach(this)
         QuickSettingsTiles.updateListeningServices(this)
+        when (AppPrefs.syncFloatBallDisplayMode(this)) {
+            AppPrefs.FLOAT_BALL_DISPLAY_ACCESSIBILITY -> {
+                if (AppPrefs.hasOverlayPermission(this)) {
+                    runCatching {
+                        if (FloatBallService.running) FloatBallService.refreshOverlayLevel(this)
+                        else FloatBallService.start(this)
+                    }
+                } else {
+                    AppPrefs.setFloatBallDisplayMode(this, AppPrefs.FLOAT_BALL_DISPLAY_NORMAL)
+                }
+            }
+            AppPrefs.FLOAT_BALL_DISPLAY_AUTO -> {
+                if (FloatBallService.running) FloatBallService.refreshOverlayLevel(this)
+            }
+        }
+    }
+
+    override fun onUnbind(intent: Intent?): Boolean {
+        disconnect()
+        clearAccessibilityFloatBall()
+        return super.onUnbind(intent)
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
@@ -5008,9 +5618,20 @@ class AccessibilityActionService : AccessibilityService() {
     }
 
     override fun onDestroy() {
+        clearAccessibilityFloatBall()
         PanelsAccessibilityEnvironment.detach(this)
         disconnect()
         super.onDestroy()
+    }
+
+    /** Drops the Accessibility display level so the ball falls back to a normal overlay. */
+    private fun clearAccessibilityFloatBall() {
+        val mode = AppPrefs.floatBallDisplayMode(this)
+        if (mode == AppPrefs.FLOAT_BALL_DISPLAY_NORMAL) return
+        if (mode == AppPrefs.FLOAT_BALL_DISPLAY_ACCESSIBILITY) {
+            AppPrefs.setFloatBallDisplayMode(this, AppPrefs.FLOAT_BALL_DISPLAY_NORMAL)
+        }
+        if (FloatBallService.running) FloatBallService.refreshOverlayLevel(this)
     }
 
     private fun disconnect() {
@@ -5030,6 +5651,18 @@ class AccessibilityActionService : AccessibilityService() {
             activeService?.performGlobalAction(action) == true
 
         fun isConnected(): Boolean = activeService != null
+
+        /**
+         * WindowManager of the connected AccessibilityService. Only this
+         * instance carries the window token that TYPE_ACCESSIBILITY_OVERLAY
+         * needs; a foreground service's own WindowManager has no such token.
+         */
+        fun overlayWindowManager(): WindowManager? =
+            activeService?.let { service ->
+                runCatching {
+                    service.getSystemService(Context.WINDOW_SERVICE) as? WindowManager
+                }.getOrNull()
+            }
 
         fun disableIfConnected(
             context: Context,
@@ -5073,19 +5706,38 @@ class AccessibilityActionService : AccessibilityService() {
             ActionDispatcher.openAccessibilitySettings(context)
         }
 
+        /** Reads the real enabled state from AccessibilityManager, not a cached setting. */
         fun isEnabled(context: Context): Boolean {
-            val enabledServices = Settings.Secure.getString(
-                context.contentResolver,
-                Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
-            ) ?: return false
-            val expected = ComponentName(context, AccessibilityActionService::class.java)
-                .flattenToString()
-            val splitter = TextUtils.SimpleStringSplitter(':')
-            splitter.setString(enabledServices)
-            while (splitter.hasNext()) {
-                if (splitter.next().equals(expected, ignoreCase = true)) return true
+            if (activeService != null) return true
+            val manager = context.getSystemService(Context.ACCESSIBILITY_SERVICE)
+                as? AccessibilityManager ?: return false
+            val expectedPackage = context.packageName
+            val expectedClass = AccessibilityActionService::class.java.name
+            val enabled = runCatching {
+                manager.getEnabledAccessibilityServiceList(
+                    AccessibilityServiceInfo.FEEDBACK_ALL_MASK
+                )
+            }.getOrNull().orEmpty()
+            return enabled.any { info ->
+                // Some ROMs return a null resolveInfo or a short class name.
+                val id = runCatching { info.id }.getOrNull()
+                if (!id.isNullOrEmpty()) {
+                    val component = ComponentName.unflattenFromString(id)
+                    if (component != null &&
+                        component.packageName == expectedPackage &&
+                        component.className == expectedClass
+                    ) return@any true
+                }
+                val serviceInfo = info.resolveInfo?.serviceInfo ?: return@any false
+                val packageName = serviceInfo.packageName ?: return@any false
+                val rawName = serviceInfo.name ?: return@any false
+                val className = if (rawName.startsWith(".")) {
+                    packageName + rawName
+                } else {
+                    rawName
+                }
+                packageName == expectedPackage && className == expectedClass
             }
-            return false
         }
 
         /**
@@ -5194,12 +5846,16 @@ object PanelsAccessibilityEnvironment {
     private var lastEventPackage: String? = null
     @Volatile
     private var blockedPackage: String? = null
+    @Volatile
+    private var fullscreen = false
 
     private val listeners = CopyOnWriteArrayList<() -> Unit>()
     private val handler = Handler(Looper.getMainLooper())
     private var scheduled = false
 
     fun blockedPackage(): String? = blockedPackage
+
+    fun isFullscreen(): Boolean = fullscreen
 
     fun isBlocked(context: Context): Boolean =
         AppPrefs.isBlacklisted(context, blockedPackage)
@@ -5219,8 +5875,9 @@ object PanelsAccessibilityEnvironment {
 
     fun detach(service: AccessibilityService) {
         if (serviceRef === service) serviceRef = null
-        if (blockedPackage != null) {
+        if (blockedPackage != null || fullscreen) {
             blockedPackage = null
+            fullscreen = false
             notifyListeners()
         }
     }
@@ -5252,19 +5909,64 @@ object PanelsAccessibilityEnvironment {
 
     private fun refresh(service: AccessibilityService) {
         val windows = runCatching { service.windows }.getOrNull().orEmpty()
-        var foreground: String? = null
-        windows.forEach { window ->
-            if (window.type == AccessibilityWindowInfo.TYPE_APPLICATION && window.isFocused) {
-                foreground = runCatching { window.root?.packageName?.toString() }.getOrNull()
-            }
+        val focusedWindow = windows.firstOrNull { window ->
+            window.type == AccessibilityWindowInfo.TYPE_APPLICATION && window.isFocused
         }
-        if (foreground.isNullOrBlank()) foreground = lastEventPackage
+        val foreground = focusedWindow?.let { window ->
+            runCatching { window.root?.packageName?.toString() }.getOrNull()
+        }?.takeIf { it.isNotBlank() } ?: lastEventPackage
         val blocked = foreground?.takeIf {
             it != service.packageName && AppPrefs.isBlacklisted(service, it)
         }
-        val changed = blocked != blockedPackage
+        val fullscreenNow = focusedWindow != null &&
+            !foreground.isNullOrBlank() &&
+            foreground != service.packageName &&
+            isFullscreenWindow(service, windows, focusedWindow)
+        val changed = blocked != blockedPackage || fullscreenNow != fullscreen
         blockedPackage = blocked
+        fullscreen = fullscreenNow
         if (changed) notifyListeners()
+    }
+
+    /** True when the focused app window fills the screen and no status bar shows. */
+    private fun isFullscreenWindow(
+        service: AccessibilityService,
+        windows: List<AccessibilityWindowInfo>,
+        focused: AccessibilityWindowInfo
+    ): Boolean = runCatching {
+        val bounds = android.graphics.Rect()
+        focused.getBoundsInScreen(bounds)
+        val screen = screenSize(service)
+        if (bounds.width() < screen.x - 8 || bounds.height() < screen.y - 8) {
+            return@runCatching false
+        }
+        // A visible status bar window means the app is not in fullscreen.
+        val statusBarVisible = windows.any { window ->
+            if (window.type != AccessibilityWindowInfo.TYPE_SYSTEM) return@any false
+            val bar = android.graphics.Rect()
+            window.getBoundsInScreen(bar)
+            bar.top <= 0 && bar.height() in 1..(screen.y / 6) &&
+                bar.width() >= screen.x * 9 / 10
+        }
+        !statusBarVisible
+    }.getOrDefault(false)
+
+    private fun screenSize(service: AccessibilityService): android.graphics.Point {
+        val manager = service.getSystemService(Context.WINDOW_SERVICE) as? WindowManager
+        if (manager != null) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                val bounds = manager.maximumWindowMetrics.bounds
+                return android.graphics.Point(bounds.width(), bounds.height())
+            }
+            @Suppress("DEPRECATION")
+            val display = manager.defaultDisplay
+            val point = android.graphics.Point()
+            @Suppress("DEPRECATION")
+            display.getRealSize(point)
+            return point
+        }
+        val metrics = service.resources.displayMetrics
+        return android.graphics.Point(metrics.widthPixels, metrics.heightPixels)
     }
 
     private fun notifyListeners() {

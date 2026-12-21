@@ -26,9 +26,15 @@ class BootReceiver : BroadcastReceiver() {
         GlassWidgets.refreshMusicWidgets(context.applicationContext)
         if (AppPrefs.startOnBoot(context) &&
             AppPrefs.floatBallEnabled(context) &&
-            Settings.canDrawOverlays(context)
+            AppPrefs.hasOverlayPermission(context)
         ) {
             FloatBallService.start(context)
+        } else if (AppPrefs.startOnBoot(context) &&
+            EdgeSidebarPrefs.enabled(context) &&
+            AppPrefs.hasOverlayPermission(context)
+        ) {
+            // The edge handle runs without the float ball.
+            FloatBallService.start(context, FloatBallService.ACTION_SYNC_OVERLAYS)
         }
     }
 }

@@ -3,6 +3,7 @@ package com.manh.panelsassistive
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.Context
+import android.content.Intent
 import android.content.res.ColorStateList
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -162,6 +163,26 @@ object GlassUi {
         }
     }
 
+    /** Darker, accent-rimmed surface shown while a cell is being dragged. */
+    fun dragSurface(context: Context, radiusDp: Int = 14): Drawable {
+        val inset = dp(context, 1).coerceAtLeast(1)
+        val corner = dp(context, radiusDp).toFloat()
+        val rim = GradientDrawable().apply {
+            setColor(Color.TRANSPARENT)
+            cornerRadius = corner
+            setStroke(inset, withAlpha(ACCENT, 0.9f))
+        }
+        val fill = GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM,
+            intArrayOf(0xF2101C2B.toInt(), 0xF2081420.toInt())
+        ).apply {
+            cornerRadius = (corner - inset).coerceAtLeast(0f)
+        }
+        return LayerDrawable(arrayOf(rim, fill)).apply {
+            setLayerInset(1, inset, inset, inset, inset)
+        }
+    }
+
     fun fieldBackground(context: Context, radiusDp: Int = 12): Drawable =
         GradientDrawable().apply {
             setColor(FIELD_FILL)
@@ -267,25 +288,62 @@ object GlassUi {
             }
         }
 
+    /** Round top-right shortcut back to the settings home tab. */
+    fun homeButton(context: Context): FrameLayout =
+        FrameLayout(context).apply {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.argb(40, 224, 236, 255))
+                setStroke(dp(context, 1), Color.argb(80, 255, 255, 255))
+            }
+            contentDescription = "Trang chủ"
+            isClickable = true
+            isFocusable = true
+            addView(
+                LucideGlyphView(context, "home", ACCENT),
+                FrameLayout.LayoutParams(dp(context, 18), dp(context, 18), Gravity.CENTER)
+            )
+            setOnClickListener {
+                val activity = context as? Activity ?: return@setOnClickListener
+                openSettingsHome(activity)
+            }
+        }
+
+    fun openSettingsHome(activity: Activity) {
+        activity.startActivity(
+            Intent(activity, MainActivity::class.java).apply {
+                putExtra(MainActivity.EXTRA_OPEN_HOME, true)
+                addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            }
+        )
+        activity.finish()
+    }
+
     fun backBar(context: Context, onBack: () -> Unit): LinearLayout =
         LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            isClickable = true
-            isFocusable = true
-            contentDescription = "Quay lại"
             setPadding(0, dp(context, 2), 0, dp(context, 10))
-            addView(LucideGlyphView(context, "chevron-left", TEXT_SECONDARY), LinearLayout.LayoutParams(
-                dp(context, 18), dp(context, 18)
-            ))
-            addView(TextView(context).apply {
-                text = "Quay lại"
-                textSize = 13f
-                setTextColor(TEXT_SECONDARY)
-                includeFontPadding = false
-                setPadding(dp(context, 4), 0, 0, 0)
-            })
-            setOnClickListener { onBack() }
+            val back = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                isClickable = true
+                isFocusable = true
+                contentDescription = "Quay lại"
+                addView(LucideGlyphView(context, "chevron-left", TEXT_SECONDARY), LinearLayout.LayoutParams(
+                    dp(context, 18), dp(context, 18)
+                ))
+                addView(TextView(context).apply {
+                    text = "Quay lại"
+                    textSize = 13f
+                    setTextColor(TEXT_SECONDARY)
+                    includeFontPadding = false
+                    setPadding(dp(context, 4), 0, 0, 0)
+                })
+                setOnClickListener { onBack() }
+            }
+            addView(back, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            addView(homeButton(context), LinearLayout.LayoutParams(dp(context, 36), dp(context, 36)))
         }
 
     fun sectionHeader(context: Context, text: CharSequence): TextView =
@@ -648,9 +706,39 @@ object GlassUi {
         onOpacityChanged: ((Int) -> Unit)? = null,
         onPick: (Int) -> Unit
     ): LinearLayout {
+        var currentColor = initial
+        var currentOpacity = opacityPercent
+        val swatch = View(context).apply { contentDescription = "Màu hiện tại" }
+        fun paintSwatch() {
+            val preview = currentOpacity?.let { opacity ->
+                Color.argb(
+                    opacity.coerceIn(0, 100) * 255 / 100,
+                    Color.red(currentColor), Color.green(currentColor), Color.blue(currentColor)
+                )
+            } ?: currentColor
+            swatch.background = GradientDrawable().apply {
+                cornerRadius = dp(context, 9).toFloat()
+                setColor(preview)
+                setStroke(dp(context, 1), Color.argb(150, 255, 255, 255))
+            }
+        }
+        paintSwatch()
         val button = paletteButton(
-            context, initial, title, onPick, selected !in palette, palette,
-            opacityPercent, opacityMinimum, opacityTitle, onOpacityChanged
+            context, initial, title,
+            { color ->
+                currentColor = color
+                paintSwatch()
+                onPick(color)
+            },
+            selected !in palette, palette,
+            opacityPercent, opacityMinimum, opacityTitle,
+            onOpacityChanged?.let { changed ->
+                { opacity: Int ->
+                    currentOpacity = opacity
+                    paintSwatch()
+                    changed(opacity)
+                }
+            }
         ).apply {
             isClickable = false
             isFocusable = false
@@ -666,6 +754,9 @@ object GlassUi {
             isFocusable = true
             setOnClickListener { button.callOnClick() }
             addView(button, LinearLayout.LayoutParams(dp(context, 34), dp(context, 34)))
+            addView(swatch, LinearLayout.LayoutParams(dp(context, 34), dp(context, 34)).apply {
+                marginStart = dp(context, 10)
+            })
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT

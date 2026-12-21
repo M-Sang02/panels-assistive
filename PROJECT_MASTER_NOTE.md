@@ -1,5 +1,453 @@
 # Panels Assistive v0.3.0
 
+## 2026-12-20 (6) — Thanh bên tách hẳn bóng nổi, vùng chạm theo nút, kiểu thanh giống ảnh
+
+- Màn hình ngang: nút luôn căn giữa mép (`positionPercent = 50` khi `landscape`), không dùng vị trí dọc của màn dọc. Chế độ ngang mặc định bật (`KEY_LANDSCAPE` mặc định `true`).
+- Bóng nổi và thanh bên không còn liên quan: bỏ `EdgeSidebarHost.setCovered(...)` trong `refreshFloatBallCloseState()`, nên mở bảng/menu vòng không ẩn thanh bên.
+- Tắt bóng nổi không còn dừng service: `FloatBallService.stop()` chỉ gửi `ACTION_STOP` khi thanh bên đang bật; nhánh `ACTION_STOP` gọi `keepFloatBallAvailable()` thay vì `stopSelf()`. Các chỗ `stopSelf()` sau khi tắt bóng (dừng ghi màn hình, kết thúc tìm kiếm màn hình) cũng kiểm thêm `EdgeSidebarPrefs.enabled`.
+- Vùng chạm = đúng chiều dài nút (bỏ phần cộng thêm 20dp), nên vuốt chỉ ăn trong khoảng nút hiển thị và dài ra khi tăng "Chiều dài nút".
+- Nút vẽ sát mép trong vùng chạm (trái/phải theo mép), bo tròn hai đầu bằng nửa độ dày, độ dày mặc định 6dp. Kéo vào thì nút chạy theo ngón tay tới 24dp (bằng ngưỡng chạy hành động) rồi bật lại.
+
+## 2026-12-20 (5) — Thanh bên: kích thước nút, vị trí, viền, chế độ ngang
+
+- Bỏ dòng "Tự động đổi bên" trong cài đặt bóng nổi (mục "gim vào cạnh bên" đã bỏ trước đó). `AppPrefs.floatBallAutoMirror` vẫn còn trong mã nhưng không còn màn hình.
+- Chế độ nghỉ chuyển sang tab "Bóng nổi", nằm ngay dưới phần chọn biểu tượng: dòng "Chế độ nghỉ" có công tắc bên phải; bật thì hiện hai thanh trượt "Làm mờ sau" và "Độ mờ khi nghỉ" (dùng chung khoá `edge_sidebar_rest_*`).
+- `EdgeSidebarPrefs`: bỏ `stripLengthPercent`; thêm `edge_sidebar_handle_length` (24–240dp, mặc định 72), `edge_sidebar_handle_thickness` (2–16dp, mặc định 4), `edge_sidebar_position` (0–100%, mặc định 50), `edge_sidebar_border` / `edge_sidebar_border_color` / `edge_sidebar_border_opacity`, và bộ khoá chế độ ngang `edge_sidebar_landscape`, `edge_sidebar_landscape_length`, `edge_sidebar_landscape_strip`.
+- `EdgeSidebar`: dải chạm cao bằng chiều dài nút + 20dp; nút vẽ đơn sắc, có viền tuỳ chọn; cửa sổ đặt theo `positionPercent` (mép trên = 0, mép dưới = 100) nên kéo vị trí là nút chạy theo; `applyPosition()` cập nhật ngay khi kéo thanh trượt dọc. Đăng ký `ComponentCallbacks` để dựng lại nút khi xoay máy; chế độ ngang dùng chiều dài/vùng chạm riêng và nút nằm giữa mép.
+- `EdgeSidebarSettingsActivity`: thứ tự mới — bật/tắt, hành động khi kéo, Kích thước và vị trí (mép, "Di chuyển vị trí" mở bảng nổi có thanh trượt dọc ở giữa màn hình, chiều dài nút, độ dày nút, độ dày vùng bắt chạm), Màu và viền (màu nút + công tắc viền + màu viền, độ trong suốt viền nằm trong bảng chọn màu), Chế độ ngang (công tắc + chiều dài và vùng chạm khi ngang). Bỏ thẻ "Tự làm mờ".
+
+## 2026-12-20 (4) — Gộp thanh bên vào một file + thêm màu
+
+- Gộp `EdgeSidebarPrefs.kt` + `EdgeSidebar.kt` + `EdgeSidebarSettingsActivity.kt` thành một file `EdgeSidebar.kt` (prefs, config, component, host, màn hình cài đặt). Xoá hai file cũ; tên activity giữ nguyên nên manifest không đổi.
+- Thêm khoá màu dải: `edge_sidebar_color` (mặc định `#18293D`) và `edge_sidebar_color_opacity` (mặc định 80%). Dùng `PanelColorPicker` như các mục khác.
+- Cài đặt gọn còn: bật/tắt, hành động khi kéo, mép, chiều dài, độ dày, màu, tự làm mờ (bật, số giây, độ mờ).
+
+## 2026-12-20 (3) — Sửa hộp "Cài đặt chuông"
+
+- `GlassDialogs.sheet()` / `sheetOverlay()` có tham số `glyph`: hộp hiện icon của tính năng thay cho ảnh bóng nổi. Hộp "Cài đặt chuông" và "Bố cục âm lượng tùy chỉnh" dùng glyph `bell`.
+- `RingerPresetDialog`: bỏ nút ✕ ở cả hai hộp; hộp bố cục âm lượng chỉ còn nút ✓. Ba nút chế độ chuông giữ nguyên kiểu chip nhưng được căn giữa dòng.
+
+## 2026-12-20 (2) — Thanh bên thành nút gán hành động, bỏ bảng
+
+### Yêu cầu
+- Bỏ toàn bộ bảng thanh bên; chỉ giữ nút. Gộp cài đặt vào một chỗ, bớt mục trùng.
+- Thanh bên vẫn có công tắc bật/tắt, nhưng không tạo bảng: nó gán một hành động, dùng chung danh sách hành động với mục "Thao tác và cử chỉ".
+- Kéo nút để chạy hành động đã gán. Nếu hành động mở giao diện của bóng nổi (bảng tiện ích, menu vòng, bảng mở rộng, thanh độ sáng) thì nút tạm ẩn đến khi giao diện đó đóng.
+- Thanh bên chạy độc lập với bóng nổi: vẫn hiện khi bóng nổi tắt.
+- Nút nằm sát mép, cách mép tối đa 1dp để tránh kéo trượt.
+
+### Thay đổi trong mã
+- `EdgeSidebarPrefs.kt`: viết lại gọn — chỉ còn bật/tắt, mép, chiều dài, độ dày, hành động đã gán và chế độ nghỉ. Bỏ toàn bộ khoá bảng, mờ, tỉ lệ, trang, màu dải. Hằng `STRIP_GAP_DP = 1`.
+- `EdgeSidebar.kt`: viết lại thành một cửa sổ overlay duy nhất (dải chạm). Kéo ngang vào ≥ 24dp thì gọi `ActionDispatcher.dispatch` với hành động đã gán; vuốt dọc trả lại màn hình. Bỏ `EdgeSidebarState`, `EdgeSidebarItem`, bảng, thanh công cụ sửa.
+  - `EdgeSidebarHost.sync()` tự khởi động `FloatBallService` bằng `ACTION_SYNC_OVERLAYS` khi chỉ thanh bên bật, nên không phụ thuộc bóng nổi.
+  - `EdgeSidebarHost.setCovered()` ẩn/hiện nút.
+- `FloatBallService.kt`: thêm `ACTION_SYNC_OVERLAYS` (bật/dừng service chỉ vì thanh bên); `refreshFloatBallCloseState()` gọi `EdgeSidebarHost.setCovered(this, overlaySurface != NONE)`; `keepFloatBallAvailable()` chỉ `stopSelf()` khi cả bóng nổi và thanh bên đều tắt.
+- `EdgeSidebarSettingsActivity.kt`: một màn hình gọn — bật/tắt, hành động khi kéo (cùng bộ chọn hành động của cử chỉ, có bước phụ cho ẩn bóng nổi, điều hướng, lối tắt nâng cao, chuông, xoay 360, mở app/lối tắt), mép trái/phải, chiều dài, độ dày, chế độ nghỉ. Bỏ ba dòng/hộp cài đặt bảng cũ.
+- `WidgetPickerActivity.kt`: thêm đích `ACTION_PICKER_EDGE_SIDEBAR`, lưu qua `EdgeSidebarPrefs.setAction`.
+- `SettingsScreen.kt`: mô tả dòng "Thanh bên" đổi thành "Kéo dải ở mép để chạy hành động đã gán".
+- `BootReceiver.kt`: khởi động lại service cho thanh bên sau khi khởi động máy khi bóng nổi tắt.
+
+## 2026-12-20 — Thanh bên (Edge Sidebar) + mặc định bóng nổi 40dp / nền 30%
+
+### Yêu cầu
+- Bóng nổi mới cài: kích thước 40dp, nền mặc định trong suốt 30%.
+- Thêm mục "Thanh bên" ở tab Hành động và bảng ngoài trang chủ cài đặt, có công tắc bật/tắt nhanh; nhấn vào mở cài đặt thanh bên.
+- Component thanh bên kéo từ mép màn hình: vùng chạm 20–24dp, theo ngón tay (progress 0→1), nền mờ (scrim) theo tiến độ, chạm nền để đóng, snap theo 50% hoặc vuốt nhanh, không chặn thao tác giữa màn hình, nhẹ pin/RAM.
+- Cài đặt thanh bên gồm 3 dòng: (1) vị trí nút — mép, kích thước, độ dày, màu kèm thanh trong suốt; (2) chế độ nghỉ chuyển từ bóng nổi sang, có thanh trong suốt riêng cho đường vạch / viền / nền; (3) khu vực bảng — phạm vi hiển thị, hiệu ứng mờ, phạm vi mờ, hiện tên app, hiện lối tắt, tỉ lệ bảng, mở cài đặt bảng tiện ích.
+- Kéo từ mép lần 2 chuyển sang bảng kế tiếp (nếu có); đang mở mà kéo từ mép vào thì vào/ra chế độ sửa nhanh; công cụ sửa nằm đối diện nút kéo.
+
+### Thay đổi trong mã
+- `AssistiveCore.kt`: `floatBallSize` mặc định 52 → 40; `floatBallBackgroundEnabled` mặc định true; `floatBallBackgroundColor` mặc định alpha 30% (hằng `DEFAULT_FLOAT_BALL_BACKGROUND_OPACITY`).
+- `EdgeSidebarPrefs.kt` (mới): toàn bộ khoá của thanh bên (mép, dải chạm, bảng, mờ, tỉ lệ, trang tuỳ chỉnh, chế độ nghỉ) + `config()` trả `EdgeSidebarConfig`.
+- `EdgeSidebar.kt` (mới): component tái dùng.
+  - `EdgeSidebarConfig` + `EdgeSidebarState` (state tách khỏi UI) + `EdgeSidebar` (3 cửa sổ overlay: dải chạm, bảng, thanh công cụ sửa) + `EdgeSidebarHost` (giữ một bản duy nhất, `sync()` có debounce 140ms).
+  - Kéo: chỉ tiêu thụ cử chỉ ngang rõ ràng; vuốt dọc trả lại màn hình; snap theo 50% hoặc vuốt nhanh (<260ms).
+  - Scrim = `FLAG_DIM_BEHIND` với `dimAmount = progress × 0.42`; chạm ngoài (`ACTION_OUTSIDE`) đóng bảng.
+  - Mờ dùng `setBlurBehindRadius` của hệ thống (Android 12+), không chụp màn hình.
+- `EdgeSidebarSettingsActivity.kt` (mới): 3 dòng như yêu cầu, mỗi dòng mở hộp `GlassDialogs` có nút ✕.
+- Sửa lỗi biên dịch CI: `EdgeSidebar.kt` dùng `ScrollView.LayoutParams` — Kotlin không kế thừa lớp lồng của lớp cha Java, nên đổi sang `FrameLayout.LayoutParams` (ScrollView là FrameLayout).
+- `SettingsScreen.kt`: thêm dòng "Thanh bên" (tab Hành động) có công tắc nhanh.
+- `FloatBallService.kt`: `onCreate()` gọi `EdgeSidebarHost.sync(this)`, `onDestroy()` gọi `release()`.
+- `FloatBallSettingsActivity.kt`: bỏ lựa chọn "Thanh cạnh viền" khỏi Chế độ nghỉ của bóng nổi; nếu đang lưu chế độ đó thì tự chuyển về "Mờ dần".
+- `AndroidManifest.xml`: thêm `.EdgeSidebarSettingsActivity`.
+
+### Lưu ý
+- Chưa biên dịch (máy không có `java`) và chưa chạy trên máy; mới kiểm ngoặc cân bằng và XML hợp lệ.
+- Bảng thanh bên hiện là lưới ứng dụng (4 cột, 16 ô/trang) + ô lối tắt mở cài đặt thanh bên; bố cục sửa nhanh gồm thêm/xoá/di chuyển, tỉ lệ đổi trong cài đặt.
+- Xoay màn hình không tự dựng lại bảng; mở cài đặt thanh bên hoặc bật/tắt công tắc sẽ gọi `sync()` để dựng lại.
+
+# Panels Assistive v0.3.0
+
+## 2026-12-20 — Bóng nổi: gộp mục Trợ năng, bỏ ẩn cạnh, hộp báo lỗi mờ mới
+
+### Yêu cầu
+- "Mức hiển thị bóng nổi" chuyển từ Cài đặt nâng cao sang tab Cài đặt bóng nổi, vào khu cuối bảng (vùng Trợ năng).
+- "Tự ẩn khi mở toàn màn hình" cũng chuyển xuống khu Trợ năng đó.
+- Bỏ vài dòng trong tab bóng nổi vì Chế độ nghỉ đã làm việc này (ẩn cạnh).
+- Hộp báo khi không bật được mờ: nhỏ hơn, cùng kiểu thiết kế app; nội dung "Không thể bật mờ" / "Đã tự động tắt." / gợi ý thử chế độ kích hoạt mờ khác; dưới là công tắc làm mờ (đang tắt, bật lại được), rồi dòng "Chọn chế độ kích hoạt mờ" mở tab Hiệu ứng; góc trên phải có nút ✕.
+
+### Thay đổi trong mã
+- `GlassDialogs.kt`: `sheet()`/`sheetOverlay()` thêm tham số `closeButton` (nút ✕ ở góc trên phải); `Sheet.widthFraction` cho hộp nhỏ hơn.
+- `AdvancedSettingsActivity.kt`: bỏ `accessibilityBallCard()`, `selectFloatBallDisplayMode()` và lời gọi trong `render()`.
+- `FloatBallSettingsActivity.kt`:
+  - Thêm `accessibilityCard()` cuối tab bóng nổi: chọn mức hiển thị (tự động theo Trợ năng / chỉ trên ứng dụng khác) + công tắc "Tự ẩn khi mở toàn màn hình"; `selectFloatBallDisplayMode()` chuyển sang đây.
+  - `behaviorCard()` chỉ còn Khởi động cùng máy và Bám cạnh.
+  - Bỏ `edgeHideCard()`, `orientationSection()`, `edgeSliderBlock()`, `edgeValueText()` (thanh cạnh đã nằm trong Chế độ nghỉ); giữ công tắc "Tự động lật" ở `mirrorCard()`.
+  - `onResume()` gọi `AppPrefs.syncFloatBallDisplayMode()`.
+- `FloatBallService.kt`: `promptBlurModeFallback()` dùng `GlassDialogs.sheetOverlay(...)` nhỏ (0,78 bề ngang) thay `AlertDialog`: tiêu đề, "Đã tự động tắt.", gợi ý, công tắc `popup_blur`, dòng chọn chế độ mờ mở `EffectsSettingsActivity`, nút ✕. Mờ bị tắt tự động (`setPopupBlurEnabled(false)`) khi hộp hiện.
+- `strings.xml` / `values-vi/strings.xml`: thêm `blur_fail_title`, `blur_fail_auto_off`, `blur_fail_hint`, `blur_fail_choose_mode`.
+
+### Lưu ý
+- Khoá `float_ball_edge_hide_*` không còn giao diện; giá trị đã lưu vẫn được dịch vụ đọc.
+- Chưa biên dịch (máy không có `java`); chỉ kiểm ngoặc cân bằng và XML hợp lệ.
+
+## 2026-12-20 — Chế độ chuông: chip icon như Bảng mở rộng, "Bố cục âm lượng tùy chỉnh" thành hộp nổi
+
+### Yêu cầu
+- Các chế độ chuông trong hộp chọn phải khớp và đồng bộ với Bảng mở rộng (icon bell / vibrate / bell-off, không phải danh sách chữ).
+- Mục cố định âm lượng đổi tên thành "Bố cục âm lượng tùy chỉnh", icon chuông có bánh răng ở góc dưới bên trái.
+- Nhấn vào mục đó không mở tab chỉnh riêng nữa, mà hiện hộp nổi kiểu bảng tiện ích: 4 thanh trượt dọc, nút chọn chế độ chuông, dưới cùng là ✕ và ✓; hạn chế chữ, dùng icon.
+
+### Thay đổi trong mã
+- Thêm `RingerPresetDialog.kt`:
+  - `choose()`: hộp chọn gồm 3 chip icon chế độ chuông (cùng kiểu pill của `ringerModePill` trong Bảng mở rộng) và hàng "Bố cục âm lượng tùy chỉnh" với icon chuông + bánh răng ghép ở góc dưới trái.
+  - `edit()`: hộp nổi 4 thanh trượt dọc (SeekBar xoay 270°, icon music / phone / alarm-clock / bell, số % nhỏ bên dưới), chip chế độ chuông, nút ✕ (huỷ) và ✓ (lưu, áp dụng ngay và trả mã hành động).
+  - Giá trị trượt lấy từ preset đã lưu, nếu chưa có thì lấy mức âm lượng hiện tại của máy.
+- `GestureSettingsActivity.kt`: `pickRingerPreset()` gọi `RingerPresetDialog.choose()`; bỏ `pendingRingerPresetCommit`, `REQUEST_RINGER_PRESET` và nhánh xử lý kết quả trong `onActivityResult`.
+- Xoá `RingerPresetActivity.kt` và khai báo activity này trong `AndroidManifest.xml`.
+- `strings.xml` / `values-vi/strings.xml`: `ringer_preset_custom` = "Custom volume layout" / "Bố cục âm lượng tùy chỉnh".
+
+### Kiểm tra
+- Ngoặc `{}`/`()` cân bằng ở `RingerPresetDialog.kt` và `GestureSettingsActivity.kt`; strings XML hợp lệ; không còn tham chiếu `RingerPresetActivity`.
+- Chưa biên dịch, chưa chạy trên máy (máy không có `java`).
+
+## 2026-12-19 — Menu vòng trống: bỏ hộp thoại, thay bằng một nút + để thêm nhanh
+
+### Yêu cầu
+- Bỏ hộp thoại "Chưa gán hành động" khi mở menu vòng lúc chưa có lối tắt/hành động.
+- Thay vào đó hiện một nút nổi cạnh bóng nổi, là icon `+`, nhỏ gọn, đồng bộ kiểu thiết kế trong app, để thêm nhanh.
+- Menu vẫn như bình thường: chỉ có đúng một nút tạm là dấu `+`, sau khi thêm hành động đầu tiên thì hiện bình thường. Nhấn giữ bóng nổi khi đó vẫn vào cài đặt menu.
+
+### Thay đổi trong mã
+- `FloatBallService.kt`:
+  - Xoá `showRadialMenuEmptyDialog()`; thêm `radialMenuShownSlots()` trả về ô đang có, nếu tất cả còn trống thì trả về 10 ô với một `RadialMenuItem` tạm `radial_quick_add` ở ô giữa vòng trong.
+  - `showRadialMenu()` không thoát sớm nữa: menu mở với một nút `plus` (Lucide) trên nền kính tròn mờ nhẹ, cùng cỡ và cùng kiểu mờ với các nút khác.
+  - Chạm nút này gọi `openRadialQuickAdd()`: đóng menu rồi mở `WidgetPickerActivity` với đích `ACTION_PICKER_RADIAL`; hành động đầu tiên vào ô giữa vòng trong qua `addRadialMenuItem()`.
+  - `repositionRadialMenu()` dùng `radialMenuShownSlots()` để kéo bóng nổi khi menu chỉ có nút `+` vẫn chạy đúng.
+
+### Tệp thay đổi
+- `PROJECT_MASTER_NOTE.md`
+- `app/src/main/java/com/manh/panelsassistive/FloatBallService.kt`
+
+### Kiểm chứng
+- Ngoặc `{`/`}` và `(`/`)` cân bằng trong `FloatBallService.kt`; không còn tham chiếu `showRadialMenuEmptyDialog`.
+- Chưa biên dịch (máy không có JDK/Android SDK). Trên máy cần xem: xoá hết ô menu rồi mở menu — hiện một nút `+` cạnh bóng, không có hộp thoại; chạm `+` — mở bộ chọn; chọn một hành động — menu hiện nút đó ở ô giữa vòng trong; nhấn giữ bóng nổi khi đó — vào cài đặt menu vòng.
+
+## 2026-12-19 — Menu vòng: trả lại nền mờ từng nút, giới hạn 10 ô và tự căn đều từng hàng
+
+### Yêu cầu
+- Cách làm mờ mới làm mất mờ của toàn bộ nút, nên trả lại kiểu mờ cũ: mỗi nút một cửa sổ mờ riêng.
+- Giới hạn còn 10 ô: vòng ngoài 6 ô, vòng trong 4 ô, để mọi nút đều có mờ.
+- Tối ưu lại khoảng cách; mỗi hàng tự căn đều và lấy giữa: hàng 6 ô mà chỉ bật 5 ô thì 5 ô đó dãn đều quanh giữa. Hai hàng căn độc lập, hàng nào thiếu thì hàng đó tự cân lại.
+
+### Thay đổi trong mã
+- `AssistiveCore.kt`:
+  - `RADIAL_MENU_MAX_ITEMS = 10`, `RADIAL_MENU_OUTER_SLOTS = 6`, `RADIAL_MENU_INNER_SLOTS = 4`.
+  - `radialMenuSlots()` đọc dữ liệu đã lưu; mảng 12 ô của kiểu cũ được chuyển qua `migrateRadialSlots()` sang 6 + 4 (ô cũ không còn chỗ thì nhét vào ô trống đầu tiên). `legacyRadialSlots()` dùng `LEGACY_INNER_SLOTS` để không ghi quá mảng.
+  - `addRadialMenuItem()` chọn ô theo thứ tự giữa ra trong từng hàng: vòng trong 7, 8, 6, 9 rồi vòng ngoài 2, 3, 1, 4, 0, 5.
+- `FloatBallService.kt`:
+  - Trả lại `showRadialActionButton()` và `radialButtonBackdrop()`: mỗi nút là một `Dialog` nhỏ, `applyPopupBlur()` làm mờ nền cửa sổ đó; ảnh chụp cắt sẵn chỉ dùng khi chọn "Dùng Trợ năng" (`blurScreenshotFallbackNeeded()`).
+  - Bỏ `radialPlate()` và `radialPlateCorner()`; nút không còn nằm trong cửa sổ menu khi bật mờ từng nút.
+  - `repositionRadialMenu()` di chuyển từng cửa sổ nút khi kéo bóng nổi (nhánh không mờ thì dời từng con trong cửa sổ menu).
+  - `computeRadialLayout()`: bán kính trong đủ chỗ 4 ô cách nhau một cung, bán kính ngoài = bán kính trong + một cung (và đủ 6 ô); `halfSpan` cố định 74°. `placeRing()` dãn đều các ô đang bật của riêng hàng đó trên cả cung, ô đơn lẻ nằm giữa.
+- `values/strings.xml`, `values-vi/strings.xml`: `radial_menu_max_items` còn 10 hành động (6 ngoài, 4 trong); `radial_menu_layout_hint` ghi 6 ô/4 ô và việc tự căn lại hàng thiếu.
+
+### Tệp thay đổi
+- `PROJECT_MASTER_NOTE.md`
+- `app/src/main/java/com/manh/panelsassistive/FloatBallService.kt`
+- `app/src/main/java/com/manh/panelsassistive/AssistiveCore.kt`
+- `app/src/main/res/values/strings.xml`
+- `app/src/main/res/values-vi/strings.xml`
+
+### Kiểm chứng
+- Ngoặc `{`/`}` cân bằng trong `FloatBallService.kt` và `AssistiveCore.kt`; không còn tham chiếu `radialPlate`.
+- Máy không có JDK/Android SDK nên chưa biên dịch — cần build trên GitHub. Trên máy cần xem: đủ 10 nút đều mờ; tắt bớt ô thì hàng đó dãn đều quanh giữa, hàng kia không đổi; kéo bóng nổi khi menu mở thì menu và các nút đi theo; ô đã lưu từ bản 12 ô vẫn còn hành động.
+
+## 2026-12-19 — Nút thêm trong hộp sửa bảng, thông báo khôi phục gọn 5 giây và mặc định đóng bảng trước
+
+### Yêu cầu
+- Trong chế độ sửa bảng, khi mở rộng hộp công cụ có thêm nút “+” để thêm widget/lối tắt/ứng dụng/lối tắt ứng dụng như nhấn giữ ô trống trên bảng; chọn “+” không tự thu nhỏ hộp, chỉ thu nhỏ khi chọn các chế độ sửa khác.
+- Thông báo đã xoá mục gọn hơn, dùng biểu tượng thùng rác và nút biểu tượng khôi phục bên phải, hiển thị 5 giây.
+- Khôi phục trả mục về đúng vị trí, độ lệch và kích thước (tỉ lệ) cũ; nếu chỗ cũ đã bị chiếm thì đặt cùng cột, cùng kích thước xuống hàng dưới còn chỗ; nếu không đặt được thì giữ mục ở trạng thái tạm ẩn đến hết 5 giây mới xoá hẳn. Trong 5 giây đó vẫn thêm/di chuyển mục khác bình thường.
+- Chạm ngoài bảng mặc định là “Đóng bảng trước” cho cả ba loại bảng; đổi thứ tự lựa chọn trong Cài đặt nâng cao thành: Đóng bảng trước, Chạm ngoài để thao tác ngay, Đóng bằng nút bóng nổi.
+
+### Thay đổi trong mã
+- `FloatBallService.kt`:
+  - Hộp công cụ sửa bảng thêm nút `plus` (`popupEditToolbarAdd`, `popupEditToolbarAddGlyph`); mở rộng xếp 5 nút, thu gọn chỉ còn nút chế độ đang chọn. Chọn “+” gọi `showPopupAddOptions(firstFreePopupCell())` và giữ hộp đang mở; trạng thái mở rộng được giữ khi trình chọn tạm ẩn bảng, chỉ đặt lại khi vào lại chế độ sửa.
+  - `removePopupItem()` gọi `AppPrefs.restorePanelItem()` và chỉ vẽ lại bảng khi khôi phục thành công.
+- `AssistiveCore.kt`: thêm `restorePanelItem()` trả mục về đúng vị trí/độ lệch/kích thước cũ nếu còn chỗ; nếu vướng thì thử cùng cột và kích thước ở các hàng dưới; không đủ chỗ thì trả `false`. Đổi mặc định `outsidePanelAction()` và fallback theo từng bảng sang `OUTSIDE_PANEL_CLOSE_FIRST`.
+- `PanelEditDialogs.kt`: `showUndoNotice()` dùng biểu tượng `trash-2` và nút tròn `rotate-ccw`, khung `WRAP_CONTENT` ở giữa dưới, thời hạn 5 giây; `onUndo` trả `Boolean`, chỉ đóng thông báo khi khôi phục được, nếu không thì để thông báo hết giờ và xoá hẳn.
+- `WidgetPanelSettingsActivity.kt`: `removeItem()` dùng `restorePanelItem()` và giữ thông báo nếu chưa khôi phục được.
+- `AdvancedSettingsActivity.kt`: đổi thứ tự ba lựa chọn chạm ngoài bảng.
+- `values/strings.xml`, `values-vi/strings.xml`: thêm `restore_item`.
+
+### Tệp thay đổi
+- `PROJECT_MASTER_NOTE.md`
+- `app/src/main/java/com/manh/panelsassistive/FloatBallService.kt`
+- `app/src/main/java/com/manh/panelsassistive/AssistiveCore.kt`
+- `app/src/main/java/com/manh/panelsassistive/PanelEditDialogs.kt`
+- `app/src/main/java/com/manh/panelsassistive/AdvancedSettingsActivity.kt`
+- `app/src/main/java/com/manh/panelsassistive/WidgetPanelSettingsActivity.kt`
+- `app/src/main/res/values/strings.xml`
+- `app/src/main/res/values-vi/strings.xml`
+
+### Kiểm chứng
+- XML hợp lệ; `git diff --check` sạch cho các tệp vừa sửa; máy không có JDK/Android SDK nên chưa biên dịch APK — cần đưa lên GitHub để build.
+- Trên máy: vào sửa bảng, mở hộp công cụ, bấm “+” — chọn được loại mục và thêm vào bảng, hộp vẫn mở khi huỷ; chọn chế độ sửa khác — hộp thu nhỏ. Xoá một mục — thông báo nhỏ có thùng rác và nút khôi phục 5 giây; khôi phục khi chỗ trống — về đúng chỗ/kích thước; thêm mục khác chiếm chỗ rồi khôi phục — mục xuống hàng dưới cùng kích thước; hết 5 giây không khôi phục — mục bị xoá hẳn. Kiểm tra Cài đặt nâng cao → Khi chạm ngoài bảng có thứ tự mới và mặc định “Đóng bảng trước”.
+
+## 2026-12-19 — Sửa bảng: chạm ngoài không đóng, bóng nổi thoát sửa trước và tối ưu bóng tạm
+
+### Yêu cầu
+- Khi mở bảng tiện ích trong chế độ chỉnh sửa, chạm ngoài phạm vi bảng không đóng bảng.
+- Trong chế độ sửa, chạm lần 1 vào bóng nổi chỉ tắt chế độ sửa (lưu thay đổi trước) và trở lại bảng tiện ích bình thường; chạm lần nữa vào bóng nổi hoặc chạm ngoài bảng khi đó mới đóng bảng.
+- Bảng mở rộng (và thanh độ sáng) không gọi bóng nổi tạm thời khi đang tắt bóng nổi; chỉ bảng tiện ích và menu vòng dùng bóng tạm.
+
+### Thay đổi trong mã
+- `FloatBallService.kt`:
+  - Thêm `enterPanelEditMode()`, `exitPanelEditMode()` và `applyWidgetPanelOutsidePolicy()`: khi vào sửa bảng, cửa sổ bảng nhận chạm (touch-modal, bỏ `FLAG_NOT_FOCUSABLE`/`FLAG_NOT_TOUCH_MODAL`) và tắt `setCanceledOnTouchOutside` để chạm ngoài không đóng bảng, không lọt xuống ứng dụng phía sau; khi thoát sửa, khôi phục chính sách chạm ngoài theo cài đặt và vẽ lại bảng từ dữ liệu đã lưu.
+  - `handleTap()`: nếu đang sửa bảng thì gọi `exitPanelEditMode()` rồi thoát; lần chạm sau mới đóng bảng theo cơ chế hiện có. `longPressRunnable` dùng hai hàm vào/thoát sửa.
+  - `panelSwipeListener`: bỏ qua `ACTION_OUTSIDE` khi đang sửa bảng. `onDismissListener` gọi `PanelEditDialogs.dismissMove()` và đặt lại `popupEditModeKind`.
+  - Thêm `overlayNeedsTemporaryBall()` (chỉ `WIDGETS` và `RADIAL`) và `releaseTemporaryBallForOverlay()`; `showExpansionPanel()`, `showBrightnessSlider()` bỏ `showBallForOverlay()` và nhả bóng tạm; `keepFloatBallAvailable()` chỉ hiện bóng tạm cho hai loại bảng trên; `ACTION_REFRESH_WIDGETS` chỉ gọi `showBallForOverlay()` khi bảng tiện ích đang mở.
+
+### Tệp thay đổi
+- `PROJECT_MASTER_NOTE.md`
+- `app/src/main/java/com/manh/panelsassistive/FloatBallService.kt`
+
+### Kiểm chứng
+- `git diff --check` sạch; chưa biên dịch APK (không có JDK/Android SDK) — cần đưa lên GitHub để build.
+- Trên máy: mở bảng tiện ích, nhấn giữ bóng để vào sửa bảng — thử chạm ngoài bảng, bảng vẫn mở và không bấm vào app phía sau; chạm bóng lần 1 — thoát sửa, bảng vẫn mở bình thường; chạm bóng lần 2 hoặc chạm ngoài bảng (ở chế độ chạm ngoài cho phép đóng) — bảng đóng. Tắt bóng nổi, mở bảng mở rộng / thanh độ sáng bằng phím tắt — không có bóng tạm; mở bảng tiện ích / menu vòng — có bóng tạm và mất khi đóng.
+
+## 2026-12-19 — Đổi mục đích di chuyển không cần đóng bảng di chuyển
+
+### Yêu cầu
+- Trong chế độ sửa bảng, khi bảng di chuyển của một widget đang mở, chạm nút di chuyển của widget khác thì chuyển ngay sang di chuyển widget đó, không cần bấm dấu × đóng rồi chạm lại.
+- Tên trên bảng di chuyển đổi theo widget mới.
+- (Phần tự ẩn toàn màn hình đã tự hiện lại khi thoát toàn màn hình và ẩn lại ở lần toàn màn hình sau — giữ nguyên.)
+
+### Thay đổi trong mã
+- `PanelEditDialogs.kt`: `showMove()` dùng lại hộp thoại đang mở — nếu đã mở thì chỉ đổi tiêu đề và hàm `onMove`; lưu `moveDialog`, `moveDialogTitle`, `moveDialogOnMove`, xoá khi hộp thoại đóng. Bỏ lớp mờ và thêm `FLAG_NOT_TOUCH_MODAL` để chạm ra ngoài hộp thoại vẫn tới nút di chuyển của widget khác. Thêm `dismissMove()`. Áp dụng cho cả bảng sửa nổi và trình sửa xem trước vì cùng gọi `showMove()`.
+- `FloatBallService.kt`: `removePopup()` gọi `PanelEditDialogs.dismissMove()` để đóng bảng di chuyển khi bảng tiện ích đóng.
+
+### Tệp thay đổi
+- `PROJECT_MASTER_NOTE.md`
+- `app/src/main/java/com/manh/panelsassistive/PanelEditDialogs.kt`
+- `app/src/main/java/com/manh/panelsassistive/FloatBallService.kt`
+
+### Kiểm chứng
+- `git diff --check` sạch; chưa biên dịch APK (không có JDK/Android SDK) — cần đưa lên GitHub để build.
+- Trên máy: mở bảng tiện ích, bật sửa bảng, chạm nút di chuyển của widget A — bảng di chuyển hiện tên A; chạm nút di chuyển của widget B — bảng đổi tên B và mũi tên di chuyển B; bấm × — bảng đóng.
+
+## 2026-12-19 — Tự ẩn khi toàn màn hình và thông báo tạm ẩn
+
+### Yêu cầu
+- Thêm công tắc “Tự ẩn khi mở toàn màn hình” trong cài đặt bóng nổi để khi xem video / dùng ứng dụng toàn màn hình không bị bóng nổi che.
+- Thông báo tạm ẩn bóng nổi: “Đã tạm ẩn [30] phút, tự hiện lúc [giờ:phút]. Nhấn vào thông báo để hủy chế độ ẩn.” Thông báo xoá được như thông báo thường.
+- Khi bật tự ẩn toàn màn hình và đang ở toàn màn hình: hiện thông báo “Đang tạm ẩn ở chế độ toàn màn hình”. Bấm thông báo để tạm thời mở lại lần này (lần toàn màn hình sau ẩn lại). Có nút “Tắt tự ẩn toàn màn hình” dưới thông báo để tắt hẳn tính năng.
+- Thông báo đặt ở nhóm “Thông báo khác” (kênh `panels_other`), không trộn vào kênh “ứng dụng hoạt động nền”.
+
+### Thay đổi trong mã
+- `AssistiveCore.kt`:
+  - `AppPrefs`: thêm khóa `float_ball_auto_hide_fullscreen`, `floatBallAutoHideFullscreen()`, `setFloatBallAutoHideFullscreen()`.
+  - `PanelsAccessibilityEnvironment`: theo dõi trạng thái toàn màn hình theo sự kiện bằng `service.windows` — cửa sổ ứng dụng đang focus phủ kín màn hình và không có cửa sổ thanh trạng thái; bỏ qua ứng dụng của chính Panels. Thêm `isFullscreen()`; `blockedPackage` hoặc trạng thái toàn màn hình đổi thì báo cho listener.
+- `FloatBallService.kt`:
+  - `onEnvironmentChanged()` gọi `syncFullscreenState()` rồi `applyEnvironment()`; thêm `syncFullscreenState()`, `fullscreenHidesBall()`, các cờ `fullscreenActive`, `fullscreenShowOnce`, `fullscreenNoticeShown` (đặt lại khi thoát toàn màn hình).
+  - Thêm thông báo `showHideNotification()` (kênh `Other`, id 42) và `showFullscreenNotification()` (kênh `Other`, id 43, có nút tắt tự ẩn); thêm `cancelHideNotification()`, `cancelFullscreenNotification()`, `cancelBallNotifications()`.
+  - Thêm hành động `ACTION_CANCEL_HIDE` (xóa thời gian tạm ẩn, hiện bóng lại), `ACTION_FULLSCREEN_SHOW_ONCE` (mở lại lần này), `ACTION_DISABLE_FULLSCREEN_HIDE` (tắt công tắc tự ẩn toàn màn hình).
+  - `hideFloatBall()` lưu mốc hết hạn, hiện thông báo tạm ẩn; hết giờ hoặc bật bóng lại thì xoá thông báo. `applyEnvironment()`, `showFloatBall()`, `showBallForOverlay()`, `bringFloatBallToFront()`, `keepFloatBallAvailable()` tôn trọng `fullscreenHidesBall()`.
+  - `ACTION_UPDATE_FLOAT_BALL` gọi thêm `syncFullscreenState()` để công tắc trong cài đặt có hiệu lực ngay; `onCreate()` chạy `onEnvironmentChanged()` một lần để nhận trạng thái toàn màn hình có sẵn; `onDestroy()` và `ACTION_STOP` xoá thông báo.
+- `FloatBallSettingsActivity.kt`: thêm công tắc “Tự ẩn khi mở toàn màn hình” trong thẻ “Hành vi” (giữa mục ghim cạnh và hết thẻ).
+- `values/strings.xml`, `values-vi/strings.xml`: thêm chuỗi cho công tắc, thông báo tạm ẩn và thông báo toàn màn hình.
+
+### Tệp thay đổi
+- `PROJECT_MASTER_NOTE.md`
+- `app/src/main/java/com/manh/panelsassistive/AssistiveCore.kt`
+- `app/src/main/java/com/manh/panelsassistive/FloatBallService.kt`
+- `app/src/main/java/com/manh/panelsassistive/FloatBallSettingsActivity.kt`
+- `app/src/main/res/values/strings.xml`
+- `app/src/main/res/values-vi/strings.xml`
+
+### Kiểm chứng
+- XML hợp lệ; `git diff --check` sạch cho các tệp vừa sửa; máy không có JDK/Android SDK nên chưa biên dịch APK — cần đưa lên GitHub để build.
+- Trên máy: bật “Tự ẩn khi mở toàn màn hình” (có bật trợ năng Panels và quyền thông báo), mở video toàn màn hình — bóng ẩn, có thông báo; bấm thông báo — bóng hiện lại lần này, thoát vào lại toàn màn hình — bóng ẩn lại; bấm nút “Tắt tự ẩn toàn màn hình” — bóng hiện lại và công tắc tắt. Dùng hành động “Tạm ẩn bóng nổi” — có thông báo kèm giờ tự hiện, bấm thông báo — bóng hiện lại ngay; vuốt xoá thông báo bình thường.
+
+## 2026-12-18 — Hộp công cụ theo cỡ bóng và bóng nổi tạm thời khi tắt bóng nhưng dùng phím tắt
+
+### Yêu cầu
+- Hộp công cụ sửa bảng có chiều ngang bằng bóng nổi; nút và biểu tượng nhỏ hơn một chút, tự đổi theo kích thước bóng nổi.
+- Khi bóng nổi đang tắt nhưng người dùng gọi chức năng bằng phím tắt / ô nhanh (bảng tiện ích, bảng mở rộng, menu vòng cung, thanh độ sáng), bóng nổi tạm thời hiện lên để dùng các thao tác tương ứng; đóng chức năng đó (kể cả chạm ngoài vùng) thì bóng nổi tự tắt lại, không đổi công tắc bóng nổi của người dùng.
+
+### Thay đổi trong mã
+- `FloatBallService.kt`:
+  - Thêm `panelEditToolbarMetrics()`: bề rộng hộp = kích thước bóng hiện tại; đệm = cỡ bóng/10 (tối thiểu 3dp); nút = cỡ bóng − 2 đệm (nhỏ hơn bóng một chút); mũi tên = 40% nút; biểu tượng = 46% nút; khoảng cách = cỡ bóng/18.
+  - `showPanelEditToolbar()`, `refreshPanelEditToolbar()`, `updatePanelEditToolbarPosition()` dùng số đo trên, thêm `popupEditToolbarGlyphs`, tự tính lại khi kích thước bóng đổi.
+  - Thêm `temporaryFloatBall` và `showBallForOverlay()`: khi bóng nổi đang tắt, vẫn dựng bóng tạm (kể cả đang tạm ẩn) cho các chức năng gọi qua `ACTION_SHOW_POPUP`, `showExpansionPanel()`, `showRadialMenu()`, `showBrightnessSlider()`, `ACTION_REFRESH_WIDGETS`.
+  - `showFloatBall(ignoreHidden)` cho phép bỏ qua tạm ẩn cho bóng tạm; `bringFloatBallToFront()` cho phép bóng tạm lên trên bảng; `scheduleIdleMode()`, `armIdleTimer()`, `enterIdleMode()` giữ bóng tạm thức.
+  - `keepFloatBallAvailable()`: bóng đang bật thì như cũ; bóng đang tắt thì giữ bóng tạm khi còn overlay mở, đóng hết thì gỡ bóng tạm và dừng dịch vụ. `removePopup()` gọi `keepFloatBallAvailable()` mỗi khi đóng bảng; hộp thoại `onDismiss` và `removeRadialMenu()` đã gọi sẵn; `launchExpansionShortcut()` giữ dịch vụ/bóng tạm khi chuyển giữa các chức năng rồi tự dọn sau 1,2 giây nếu không còn overlay.
+
+### Tệp thay đổi
+- `PROJECT_MASTER_NOTE.md`
+- `app/src/main/java/com/manh/panelsassistive/FloatBallService.kt`
+
+### Kiểm chứng
+- `git diff --check` sạch cho tệp vừa sửa; máy không có JDK/Android SDK nên chưa biên dịch APK — cần đưa lên GitHub để build.
+- Trên máy: tắt bóng nổi, gán/ dùng phím tắt bảng tiện ích / menu vòng cung / bảng mở rộng / thanh độ sáng — bóng nổi hiện tạm; chạm ngoài hoặc đóng chức năng — bóng nổi mất lại, công tắc vẫn tắt. Đổi cỡ bóng trong cài đặt Bóng nổi rồi nhấn giữ bóng khi mở bảng — hộp rộng bằng bóng, nút nhỏ gọn theo cỡ bóng.
+
+## 2026-12-18 — Hộp công cụ sửa bảng thu gọn theo chiều dọc và bóng nổi thức khi sửa bảng
+
+### Yêu cầu
+- Thanh công cụ ngang 4 nút quá to và vướng khi sửa bảng; làm lại thành hộp nhỏ dọc.
+- Trên/ dưới bóng nổi là nút đang dùng (bút / x / tỉ lệ / di chuyển) kèm mũi tên hướng ra xa bóng; nhấn vào mở rộng đủ 4 nút theo chiều dọc, chọn xong tự thu lại và hiện đúng biểu tượng đang dùng.
+- Hộp ở trên bóng thì mũi tên chỉ lên; khi bóng sát mép trên thì hộp ở dưới và mũi tên chỉ xuống.
+- Hộp chỉ hiện trong chế độ sửa bảng; đóng bảng hoặc chạm ngoài bảng để đóng thì hộp đóng theo.
+- Trong lúc sửa bảng, bóng nổi tạm thời không vào chế độ nghỉ (mờ / nấp cạnh / thanh cạnh).
+
+### Thay đổi trong mã
+- `FloatBallService.kt`:
+  - Viết lại `showPanelEditToolbar()`: cột `LinearLayout` dọc rộng 56dp gồm mũi tên `chevron-up` / `chevron-down` (18dp) và 4 nút tròn 44dp (`pencil`, `x`, `expand`, `move`). Ban đầu thu gọn, chỉ nút đang chọn hiện; nút đang chọn hoặc mũi tên để mở rộng; chọn một nút thì đặt `popupEditModeKind`, gọi `populateWidgetList()` rồi thu gọn.
+  - Thêm `popupEditToolbarExpanded`, `popupEditToolbarAbove`, `popupEditToolbarArrow`, `popupEditToolbarChoices`, `togglePanelEditToolbar()`; `refreshPanelEditToolbar()` đổi thứ tự mũi tên (trên/dưới), đổi hướng mũi tên và tính lại chiều cao cửa sổ; `updatePanelEditToolbarPosition()` lật trên/dưới theo vị trí bóng và chiều cao hiện tại.
+  - Thêm `isPanelEditActive()`; `scheduleIdleMode()`, `armIdleTimer()`, `enterIdleMode()` bỏ qua chế độ nghỉ khi đang sửa bảng, và đánh thức bóng nếu đang nghỉ.
+  - `longPressRunnable` (sau khi đổi chế độ sửa) và `removePopup()` gọi `scheduleIdleMode()`; `dialog.setOnDismissListener` gọi `removePanelEditToolbar()` và `scheduleIdleMode()` để chạm ngoài bảng đóng cả hộp.
+- `app/src/main/res/values/strings.xml`, `values-vi/strings.xml`: thêm `panel_edit_toolbar_expand`, `panel_edit_toolbar_collapse`.
+
+### Tệp thay đổi
+- `PROJECT_MASTER_NOTE.md`
+- `app/src/main/java/com/manh/panelsassistive/FloatBallService.kt`
+- `app/src/main/res/values/strings.xml`
+- `app/src/main/res/values-vi/strings.xml`
+
+### Kiểm chứng
+- XML hợp lệ; kiểm tra diff các tệp vừa sửa; chưa biên dịch được APK trên máy (không có JDK/SDK) — cần đưa lên GitHub để build.
+- Trên máy: nhấn giữ bóng khi bảng mở — hộp nhỏ hiện trên bóng với mũi tên lên và biểu tượng bút; nhấn vào để xổ 4 nút dọc, chọn “x” — hộp thu lại còn biểu tượng “x” và các mục chỉ hiện nút xoá; kéo bóng lên sát mép trên — hộp xuống dưới, mũi tên chỉ xuống; chạm ngoài bảng hoặc đóng bảng — hộp mất theo; để yên hơn thời gian nghỉ — bóng vẫn hiện nguyên, không mờ/nấp cạnh.
+
+## 2026-12-18 — Hộp công cụ sửa bảng theo bóng nổi và nút về trang chủ
+
+### Yêu cầu
+- Khi bảng tiện ích đang mở, nhấn giữ bóng nổi vẫn vào chế độ sửa như cũ nhưng hiện thêm một hộp công cụ nhỏ giống thanh ghi âm nền nhanh.
+- Hộp có 4 nút biểu tượng: bút (sửa toàn diện mọi thứ như cũ), x (chỉ xoá), tỉ lệ (chỉ đổi kích thước), di chuyển (chỉ di chuyển) — cùng biểu tượng với cài đặt.
+- Hộp đi theo bóng nổi, mặc định nằm trên bóng nổi (không dịch bóng nổi xuống dưới); nếu bóng nổi ở sát trên cùng thì hộp lật xuống dưới. Bóng nổi bên dưới vẫn dùng để đóng chế độ này như cũ.
+- Thêm nút tròn ở góc trên bên phải của mọi trang cài đặt; nhấn vào quay về tab trang chủ của ứng dụng (nơi có Hành động và cử chỉ, bảng tiện ích…).
+
+### Thay đổi trong mã
+- `FloatBallService.kt`:
+  - Thêm `PopupEditMode { ALL, DELETE, RESIZE, MOVE }` và `popupEditModeKind` (mặc định `ALL`); `showPopupItemControls()` chỉ thêm nút xoá / đổi kích thước / di chuyển theo chế độ đang chọn.
+  - Thêm cửa sổ overlay nhỏ `popupEditToolbar` (LinearLayout bo tròn, 4 nút tròn 44dp: `pencil`, `x`, `expand`, `move`; nút đang chọn tô xanh) bằng `WindowManager` với kiểu `overlayWindowType()`. `showPanelEditToolbar()`, `removePanelEditToolbar()`, `refreshPanelEditToolbar()`, `syncPanelEditToolbar()`.
+  - `updatePanelEditToolbarPosition()` đặt hộp giữa theo bóng nổi, phía trên cách 8dp; nếu không đủ chỗ trên thì đặt dưới bóng nổi; gọi lại khi bóng nổi kéo/ngắm cạnh/đổi vị trí (`updateAttachedBallPosition`, `repositionFloatBall`).
+  - `longPressRunnable` khi bảng đang mở: bật sửa thì chọn `ALL`, dựng lại lưới, đưa bóng nổi lên trước rồi hiện hộp; tắt sửa thì ẩn hộp. Ẩn hộp khi đóng bảng, gỡ bóng nổi, mở trình chọn widget; hiện lại khi bảng hiện lại.
+- `GlassUi.kt`: thêm `homeButton(context)` (nút tròn 36dp biểu tượng `home`) và `openSettingsHome(activity)` mở `MainActivity` với cờ `EXTRA_OPEN_HOME` (`CLEAR_TOP | SINGLE_TOP`); `backBar()` tách vùng “Quay lại” và đặt nút trang chủ ở bên phải.
+- `MainActivity.kt`: xử lý `EXTRA_OPEN_HOME` trong `onResume()` — chọn tab `ACTIONS_AND_PANELS`, xoá bộ nhớ cuộn và cuộn lên đầu.
+- `WidgetPanelSettingsActivity.kt`, `BackgroundSettingsActivity.kt`: thêm nút tròn trang chủ ở góc trên bên phải tiêu đề (hai màn này không dùng `backBar`). Các màn dùng `backBar` (Cài đặt nâng cao, Thao tác và cử chỉ, Bóng nổi, Bảng mở rộng, Ghi âm nhanh, Hiệu ứng, Widget, Giao diện, Chỉnh sửa icon, Tìm kiếm vòng, Cửa sổ tự do, Lối tắt nâng cao, Nền bảng…) tự có nút này.
+
+### Tệp thay đổi
+- `PROJECT_MASTER_NOTE.md`
+- `app/src/main/java/com/manh/panelsassistive/FloatBallService.kt`
+- `app/src/main/java/com/manh/panelsassistive/GlassUi.kt`
+- `app/src/main/java/com/manh/panelsassistive/MainActivity.kt`
+- `app/src/main/java/com/manh/panelsassistive/WidgetPanelSettingsActivity.kt`
+- `app/src/main/java/com/manh/panelsassistive/BackgroundSettingsActivity.kt`
+
+### Kiểm chứng
+- Soát mã tĩnh và soát diff; máy không có JDK/Android SDK nên chưa biên dịch APK; chạy GitHub Actions "Android build" sau khi đưa file lên để xác nhận.
+- Trên máy: mở bảng tiện ích rồi nhấn giữ bóng nổi — hộp 4 nút hiện trên bóng nổi; thử lần lượt bút/x/tỉ lệ/di chuyển để xem đúng nút điều khiển trên từng mục; kéo bóng nổi và kéo sát mép trên để kiểm tra hộp đi theo và lật xuống; đóng bảng hoặc nhấn giữ lại để ẩn hộp; mở vài trang cài đặt và nhấn nút tròn góc trên bên phải để về tab trang chủ.
+
+## 2026-12-18 — Chạm 3 lần vào cài đặt bảng, kéo sắp xếp bảng và 3 nút sửa riêng
+
+### Yêu cầu
+- Chạm bóng nổi 3 lần khi bảng tiện ích đang mở thì vào thẳng cài đặt bảng tiện ích, không mở hộp "Quản lý bảng" nữa và không cần từ 2 bảng trở lên.
+- Bỏ tab/hộp quản lý bảng khi chạm 3 lần vì đã gộp vào cài đặt.
+- Thêm công tắc bật/tắt mở nhanh cài đặt bảng (mặc định bật; tắt thì chạm 3 lần không vào nữa).
+- Bảng chọn bảng ("Chọn bảng") có nút nhấn giữ để kéo sắp xếp lại thứ tự bảng xuất hiện, giống menu vòng.
+- Trong bản xem trước bảng, khi nhấn nút sửa (bút chì) thì hiện thêm 3 nút bên dưới, tổng cộng 6 nút và 6 biểu tượng: di chuyển, đổi kích thước, xoá. Mỗi nút chỉ hiện chức năng riêng của nó.
+- Xoá cơ chế nhấn giữ 3 nút cũ để mở chức năng; nhấn lại nút đang dùng hoặc nhấn lại nút sửa để đóng sửa và ẩn 3 nút dưới.
+
+### Thay đổi trong mã
+- `AssistiveCore.kt`: `AppPrefs` thêm khóa `quick_panel_settings` (mặc định `true`) với `quickPanelSettingsEnabled` / `setQuickPanelSettingsEnabled`.
+- `FloatBallService.kt`: khi bảng đang mở, chạm 3 lần gọi `openPanelSettingsFromPopup()` — kiểm tra công tắc, đóng bảng, mở `WidgetPanelSettingsActivity` (kèm cờ bố cục ngang). Xoá `showPanelOrderDialog()` và mọi chỗ gọi hộp "Quản lý bảng"; không còn điều kiện phải có từ 2 bảng.
+- `WidgetPanelSettingsActivity.kt`:
+  - Hàng nút dưới bản xem trước đổi thành cột 2 hàng: hàng trên giữ 3 nút mắt / thêm / sửa; hàng dưới chỉ hiện khi đang sửa với 3 nút di chuyển (`move`), đổi kích thước (`expand`), xoá (`trash`).
+  - Bỏ toàn bộ `setOnLongClickListener` trên 3 nút cũ. `toggleEditMode()`: nhấn nút sửa lần nữa khi đang sửa luôn tắt sửa; nhấn lại nút chế độ đang dùng cũng tắt sửa và ẩn hàng dưới.
+  - Hộp "Chọn bảng": `showPanelPickerSheet()` dựng lại danh sách theo thứ tự mới; mỗi dòng có biểu tượng tay nắm `grip`, nhấn giữ để kéo (`startPanelRowDrag`, `ACTION_DROP`) rồi gọi `AppPrefs.movePanel()`, cập nhật lại danh sách và nhãn bảng đang chọn.
+  - `settingsCard()`: thêm công tắc "Chạm 3 lần mở nhanh cài đặt bảng" kèm mô tả.
+- `values/strings.xml`, `values-vi/strings.xml`: thêm chữ `quick_panel_settings`, `quick_panel_settings_description`.
+
+### Tệp thay đổi
+- `PROJECT_MASTER_NOTE.md`
+- `app/src/main/java/com/manh/panelsassistive/AssistiveCore.kt`
+- `app/src/main/java/com/manh/panelsassistive/FloatBallService.kt`
+- `app/src/main/java/com/manh/panelsassistive/WidgetPanelSettingsActivity.kt`
+- `app/src/main/res/values/strings.xml`
+- `app/src/main/res/values-vi/strings.xml`
+
+### Kiểm chứng
+- Parse XML hai file chữ hợp lệ; soát mã tĩnh và tìm không còn `showPanelOrderDialog` / `manage_panels` trong `FloatBallService.kt`. Máy không có JDK/Android SDK nên chưa biên dịch APK; chạy GitHub Actions "Android build" sau khi đưa file lên để xác nhận.
+- Trên máy: mở bảng tiện ích, chạm bóng nổi 3 lần khi chỉ có 1 bảng và khi có nhiều bảng — phải vào thẳng cài đặt bảng; tắt công tắc "Chạm 3 lần mở nhanh cài đặt bảng" rồi thử lại — không vào nữa; mở "Chọn bảng", nhấn giữ một dòng rồi kéo lên/xuống để đổi thứ tự và kiểm tra thứ tự bảng khi mở bảng; trong bản xem trước nhấn nút sửa để hiện 3 nút dưới, thử từng chế độ chỉ di chuyển / chỉ đổi kích thước / chỉ xoá, rồi nhấn lại nút đó và nút sửa để ẩn 3 nút dưới.
+
+## 2026-12-18 — Mức hiển thị Trợ năng cho bóng nổi, Giữ màn hình sáng, gộp Lối tắt nâng cao và widget không bị kéo giãn
+
+### Yêu cầu
+- Bóng nổi có 3 mức hiển thị: mức thường (trên ứng dụng khác), mức dùng Trợ năng (hiện cả trên màn hình khoá, thông báo, cài đặt) và mức tự động theo Trợ năng. Mức dùng Trợ năng tự về mức thường khi Trợ năng tắt.
+- Thêm tùy chọn giữ màn hình sáng hoạt động cả khi ROM giới hạn thời gian tắt màn hình tối đa.
+- Nút chọn màu hiển thị ô màu hiện tại ngay cạnh.
+- Năm lối tắt nâng cao trong danh sách hành động gộp thành một mục "Lối tắt nâng cao"; nhấn vào mục này mới mở danh sách lựa chọn tiếp theo.
+- Widget trên launcher bên thứ ba không bị kéo giãn méo khi ô launcher rộng hoặc cao hơn kích thước thiết kế.
+- Hoàn lại cách bọc `FrameLayout` ép kích thước chung (làm hỏng widget trên launcher thứ ba, đặc biệt widget Nhạc bị cắt cụt và Âm lượng ngang bị dồn); giữ cách render cũ ổn trên launcher gốc và chỉ sửa riêng từng widget.
+
+### Thay đổi trong mã
+- `AssistiveCore.kt`:
+  - `AppPrefs`: thêm `float_ball_display_mode` (`normal`, `accessibility`, `auto`) với `floatBallDisplayMode`, `setFloatBallDisplayMode`, `floatBallUsesAccessibilityOverlay`, `syncFloatBallDisplayMode`; đọc tương thích cờ cũ `float_ball_accessibility_mode`.
+  - `hasOverlayPermission`: kiểm tra quyền hiển thị trên ứng dụng khác kèm `AppOpsManager` dự phòng cho ROM báo sai.
+  - `KeepScreenOn`: khóa đánh thức (`WakeLock`) giữ màn hình sáng; khi có quyền `Settings.System.canWrite` thì tạm nâng thời gian tắt màn hình và lưu giá trị cũ (`keep_screen_on_timeout`) để trả lại khi tắt; tự áp dụng lại trong `PanelsApp.onCreate`. `toggleKeepScreenOn` dùng khóa này nên hoạt động không cần quyền ghi cài đặt hệ thống.
+  - `ActionDispatcher`: thêm hằng `ADVANCED_SHORTCUTS` và tập `ADVANCED_ACTION_IDS`; thay 5 mục lối tắt nâng cao trong danh sách chọn bằng một mục nhóm; thêm `advancedChoices()`, `advancedLabel()`, `pickAdvancedShortcut()` để mở bước chọn thứ hai. Các mã hành động nâng cao cụ thể vẫn giữ nguyên để đọc/ghi và thực thi.
+  - Thêm `KEEP_SCREEN_ON` vào danh sách hành động chọn được trong trình chọn hành động (`ActionChoice(KEEP_SCREEN_ON, ...)`).
+- `FloatBallService.kt`: bóng nổi và thanh ẩn khi chạm cạnh dùng `WindowManager` của `AccessibilityService` với kiểu `TYPE_ACCESSIBILITY_OVERLAY` khi mức Trợ năng đang bật; các bảng/dialog vẫn dùng `TYPE_APPLICATION_OVERLAY`. Thêm `refreshOverlayLevel()` để dựng lại bóng khi đổi mức; thay các chỗ kiểm tra quyền bằng `AppPrefs.hasOverlayPermission`.
+- `AdvancedSettingsActivity.kt`: thêm thẻ "Mức hiển thị bóng nổi" với 3 lựa chọn; tự đồng bộ lại mức khi quay lại màn hình và hiện thông báo/xin quyền khi thiếu quyền.
+- `GlassUi.kt`: `paletteRow` thêm ô xem trước màu hiện tại (gồm độ mờ) cạnh nút chọn màu.
+- `GestureSettingsActivity.kt`, `WidgetPickerActivity.kt`: mục "Lối tắt nâng cao" mở bước chọn thứ hai và lưu mã lối tắt cụ thể; nếu hành động đang chọn là một lối tắt nâng cao thì danh sách vẫn hiện đúng nhóm và nhãn của lối tắt đó.
+- `AdvancedShortcutsActivity.kt`: danh sách lối tắt lấy từ `AdvancedShortcuts.entries` (gồm cả Trợ năng).
+- `ActionGlyphView.kt`, `QuickSettingsTiles.kt`: thêm biểu tượng và nhãn cho nhóm lối tắt nâng cao.
+- `GlassWidgets.kt`: bỏ `slotSizeDp`, `sizedOptions`, `cardSizeDp` và đoạn ép kích thước `widget_card` trong `render()`; `render()` trở lại đúng cách cũ (`layoutId` + `bindBackground` + `bind` theo kích thước ô launcher). Widget Nhạc 2x2 thu gọn ảnh bìa 44dp, nút nhỏ hơn và ẩn dòng nghệ sĩ khi ô thấp hơn 125dp thay vì cắt cụt; các cỡ khác giữ nguyên.
+- Widget Âm lượng/Độ sáng: biểu tượng, nút +/- và % tự co giãn theo kích thước ô (tỉ lệ theo diện tích, giới hạn 0.75–2 lần); ảnh trong layout dùng `wrap_content` + `adjustViewBounds` để đổi cỡ thật khi kéo to/nhỏ.
+- `widget_music.xml`: thu gọn khoảng cách để vừa ô 2x2. `widget_volume_horizontal.xml`, `widget_brightness_horizontal.xml`: căn lại cụm icon/giá trị ở giữa (icon 14dp, chữ 13sp, chừa lề 32dp hai bên) và nút -/+ 16dp cách mép 14dp để không dồn hoặc chồng nhau. `widget_volume_vertical.xml`, `widget_brightness_vertical.xml`: cụm giữa chừa lề trên/dưới 28dp, nút +/- 16dp cách mép 12dp.
+- `glass_widget_volume_*.xml`, `glass_widget_brightness_*.xml`: đổi `resizeMode` thành `horizontal|vertical` để thanh dọc/ngang kéo được cả hai chiều (ví dụ 2x2) và thanh dọc dài ra theo chiều cao ô. Các layout thanh dùng `match_parent` nên tự giãn theo ô, không có rule ép khung/maxHeight dùng chung.
+- `MainActivity.kt`, `BootReceiver.kt`, `SettingsScreen.kt`, `Themes.kt`, `AndroidManifest.xml`: dùng `hasOverlayPermission`, đồng bộ mức hiển thị, thêm quyền `WAKE_LOCK`, gọi `KeepScreenOn.apply` khi khởi động ứng dụng.
+- `values/strings.xml`, `values-vi/strings.xml`: thêm chữ cho mức hiển thị, giữ màn hình sáng, lối tắt nâng cao và mô tả của chúng.
+
+### Tệp thay đổi
+- `PROJECT_MASTER_NOTE.md`
+- `app/src/main/AndroidManifest.xml`
+- `app/src/main/java/com/manh/panelsassistive/ActionGlyphView.kt`
+- `app/src/main/java/com/manh/panelsassistive/AdvancedSettingsActivity.kt`
+- `app/src/main/java/com/manh/panelsassistive/AdvancedShortcutsActivity.kt`
+- `app/src/main/java/com/manh/panelsassistive/AssistiveCore.kt`
+- `app/src/main/java/com/manh/panelsassistive/BootReceiver.kt`
+- `app/src/main/java/com/manh/panelsassistive/FloatBallService.kt`
+- `app/src/main/java/com/manh/panelsassistive/GestureSettingsActivity.kt`
+- `app/src/main/java/com/manh/panelsassistive/GlassUi.kt`
+- `app/src/main/java/com/manh/panelsassistive/GlassWidgets.kt`
+- `app/src/main/java/com/manh/panelsassistive/MainActivity.kt`
+- `app/src/main/java/com/manh/panelsassistive/QuickSettingsTiles.kt`
+- `app/src/main/java/com/manh/panelsassistive/SettingsScreen.kt`
+- `app/src/main/java/com/manh/panelsassistive/Themes.kt`
+- `app/src/main/java/com/manh/panelsassistive/WidgetPickerActivity.kt`
+- `app/src/main/res/drawable/ic_shortcut_expansion.xml`, `ic_shortcut_panel.xml`, `ic_shortcut_radial.xml`, `ic_shortcut_toggle_ball.xml`, `ic_shortcut_volume.xml`
+- `app/src/main/res/layout/widget_brightness_horizontal.xml`, `widget_brightness_vertical.xml`, `widget_music.xml`, `widget_volume_horizontal.xml`, `widget_volume_vertical.xml`
+- `app/src/main/res/xml/glass_widget_brightness_horizontal.xml`, `glass_widget_brightness_vertical.xml`, `glass_widget_volume_horizontal.xml`, `glass_widget_volume_vertical.xml`
+- `app/src/main/res/values/strings.xml`, `app/src/main/res/values-vi/strings.xml`
+
+### Kiểm chứng
+- Chỉ soát mã tĩnh và soát diff; parse XML các layout/provider hợp lệ. Máy không có JDK/Android SDK nên chưa biên dịch APK; chạy GitHub Actions "Android build" sau khi đưa file lên để xác nhận.
+- Trên máy: thử 3 mức hiển thị bóng nổi (kể cả tắt Trợ năng khi ở mức 2 và 3); kiểm tra bóng nổi hiện trên màn hình khoá ở mức Trợ năng; bật/tắt giữ màn hình sáng từ lối tắt và kiểm tra màn hình không tắt sau thời gian chờ; xem ô màu hiện tại trong bảng chọn màu; mở danh sách hành động và xác nhận chỉ còn một mục "Lối tắt nâng cao" mở ra danh sách con; đặt widget lên launcher bên thứ ba ở ô rộng/cao khác nhau và kiểm tra: widget Nhạc ở ô thấp hiện dải ngang đầy đủ (không cắt ảnh bìa), Âm lượng ngang và Độ sáng dọc không dồn/chồng chữ, thanh dọc kéo dài theo chiều cao (1x2 lên 1x4), thanh ngang/dọc kéo được cả hai chiều (2x2).
+- Lưu ý: các thay đổi trên chưa được nâng phiên bản (vẫn `versionCode 30`, `versionName "0.3.0"`).
+
 ## 2026-12-17 — v0.3.0: chạm ngoài bảng theo từng bảng, bóng nổi, menu vòng cung và danh sách ảnh/GIF
 
 ### Yêu cầu
@@ -42,6 +490,48 @@
 ### Kiểm chứng
 - Soát tĩnh: cân bằng ngoặc `{}`/`()`, kiểm tra toàn bộ caller của `ActionDispatcher.dispatch` và `FloatingApps`, parse toàn bộ file XML hợp lệ; máy không có JDK/Android SDK nên cần chạy GitHub Actions “Android build”.
 - Trên máy: bật mờ khu vực nút và kiểm tra ảnh thay thế còn nguyên; thử ba chế độ chạm ngoài trên cả ba loại bảng (bảng tiện ích, bảng mở rộng, menu vòng cung); kéo bóng nổi sát mép trên/dưới xem menu vòng cung không còn co cụm; nhấn giữ một mục trong menu vòng cung và bảng mở rộng để mở cửa sổ nổi; thêm nhiều ảnh/GIF mới và xác nhận ảnh cũ vẫn còn trong danh sách; chạm cả dòng để mở bảng chọn màu; kiểm tra không còn công tắc cửa sổ tự do riêng cho lối tắt.
+
+## 2026-12-17 — Kéo thả đổi thứ tự biểu tượng và bảng Trình chiếu ảnh
+
+### Yêu cầu
+- Chỗ chọn biểu tượng ảnh/GIF: bỏ nút "Di chuyển" (mở bảng ↑/↓), thay bằng nhấn giữ rồi kéo để đổi thứ tự giống danh sách menu vòng cung.
+- Mục trình chiếu ảnh: bên ngoài chỉ còn nút "Trình chiếu ảnh"; nhấn vào mới mở bảng trình chiếu.
+- Trong bảng trình chiếu: công tắc bật/tắt ở trên cùng; thời gian chuyển ảnh thay thanh trượt bằng hai ô nhập `[phút]` và `[giây]` (ví dụ 0 phút 0.5 giây); chọn ảnh đang có bằng công tắc từng ảnh hoặc thêm ảnh mới từ thư viện.
+- Tốc độ chuyển ảnh từ 0.1 giây đến tối đa 60 phút.
+
+### Thay đổi trong mã
+- `FloatBallSettingsActivity.kt`:
+  - `renderIconGrid`: mỗi ô biểu tượng ở chế độ sửa (bút chì) có nhãn kéo ở góc trên trái, nhấn giữ để bắt đầu kéo và thả lên ô khác để đổi thứ tự (`startIconItemDrag`, `onDragListener` giống `GestureSettingsActivity` của menu vòng cung). Bỏ `showIconMoveControls` (nút ↑/↓).
+  - Khi bật chế độ sửa có dòng gợi ý "Nhấn giữ biểu tượng rồi kéo đến vị trí mới."
+  - Bỏ việc tự tắt trình chiếu khi chọn hoặc thêm ảnh mới (trước đây chọn ảnh không ở đầu danh sách hoặc thêm ảnh là trình chiếu bị tắt).
+  - Thay `slideshowControls()` bằng `showSlideshowDialog()`: bảng kính gồm công tắc bật/tắt, hai ô nhập phút/giây, danh sách ảnh hiện có với công tắc chọn từng ảnh, nút "Thêm ảnh từ thư viện", công tắc tạm dừng khi tắt màn hình và nút "Đóng".
+  - Thời gian hợp lệ 100 ms đến 3.600.000 ms; nhập số lẻ bằng dấu chấm hoặc phẩy; khi rời ô hoặc đóng bảng sẽ chuẩn hoá lại giá trị trong khoảng cho phép.
+  - Ảnh thêm từ thư viện trong bảng trình chiếu được nhập vào kho ứng dụng, thêm vào danh sách biểu tượng ảnh và tự chọn vào trình chiếu; quay lại bảng trình chiếu sau khi chọn ảnh.
+  - Các công tắc/thời gian của trình chiếu và GIF gọi `refreshFloatBallIcon()` để bóng nổi tải lại nguồn ảnh ngay (trước đây gọi `updateFloatBall()` chỉ định vị lại bóng, không áp dụng thay đổi phát/dừng).
+  - Khi xoá ảnh, danh sách ảnh trình chiếu được lọc theo danh sách còn lại.
+- `AssistiveCore.kt`:
+  - Lưu thời gian chuyển ảnh theo mili giây (`float_ball_slideshow_interval_ms`), đọc tương thích giá trị giây cũ (`float_ball_slideshow_interval`); hằng số `FLOAT_BALL_SLIDESHOW_MIN_MS = 100`, `FLOAT_BALL_SLIDESHOW_MAX_MS = 3_600_000`.
+  - Thêm `floatBallSlideshowUris` / `setFloatBallSlideshowUris` (`float_ball_slideshow_uris`): danh sách ảnh người dùng chọn cho trình chiếu; chưa cấu hình thì dùng toàn bộ ảnh tĩnh như trước.
+  - `clearFloatBallIcon` xoá thêm danh sách ảnh trình chiếu; `FloatBallIconImport` không tắt trình chiếu khi thêm ảnh.
+- `FloatBallService.kt`:
+  - Bộ đếm chuyển ảnh dùng `AppPrefs.floatBallSlideshowIntervalMs(context)`.
+  - Khi trình chiếu bật, bóng nổi dùng danh sách ảnh đã chọn (`floatBallSlideshowUris`), rỗng thì quay về toàn bộ ảnh tĩnh.
+- `values/strings.xml`, `values-vi/strings.xml`: thêm chữ cho bảng trình chiếu, gợi ý kéo thả và nhãn điều khiển kéo.
+
+### Kiểm chứng
+- Chỉ soát mã tĩnh: kiểm tra tên `R.string` có trong cả hai file ngôn ngữ, cân bằng ngoặc, parse XML hợp lệ, soát diff.
+- Máy làm việc không có JDK/Android SDK nên chưa biên dịch APK. Chạy GitHub Actions "Android build" sau khi đẩy file lên để xác nhận biên dịch.
+- Kiểm tra trên máy: mở Bóng nổi > Biểu tượng > nút ảnh > bút chì, nhấn giữ một ảnh rồi kéo lên ảnh khác; mở "Trình chiếu ảnh", bật công tắc, nhập 0 phút 0.5 giây, nhập 60 phút, thử số ngoài khoảng; tắt/bật từng ảnh; thêm ảnh từ thư viện rồi xem bóng nổi chạy đúng ảnh và đúng thời gian; xoá ảnh đang nằm trong trình chiếu.
+
+### Upload note
+- Chỉ đưa các file nguồn đã theo dõi trong repo lên GitHub. Không đưa thư mục `build`, `.gradle`, `local.properties`, thư mục lưu trữ `D:\panels_assistive_archive` hay các script/credential `ghcfg` vào repo.
+- File đã sửa trong đợt này:
+  - `app/src/main/java/com/manh/panelsassistive/FloatBallSettingsActivity.kt`
+  - `app/src/main/java/com/manh/panelsassistive/AssistiveCore.kt`
+  - `app/src/main/java/com/manh/panelsassistive/FloatBallService.kt`
+  - `app/src/main/res/values/strings.xml`
+  - `app/src/main/res/values-vi/strings.xml`
+  - `PROJECT_MASTER_NOTE.md`
 
 ## 2026-12-15 — Float Ball local blur and fill opacity
 
@@ -770,3 +1260,191 @@
 ### Kiểm chứng
 - Toàn bộ XML parse hợp lệ; Kotlin chỉ soát tĩnh (không có JDK/SDK trên máy) — chạy GitHub Actions “Android build”.
 - Trên máy: ghim cả hai widget nhạc rồi phát một bài có ảnh bìa màu — thẻ mới phải mờ nền theo bìa, chữ trắng rõ, nút giữa đổi play/pause; thử tiêu đề dài (cắt “…”, không tràn), trạng thái chưa phát (kính mờ + gợi ý), chạm thân thẻ mở đúng app, gán app riêng cho từng widget và “Phát nhạc ngay”; kiểm tra hai thẻ cùng cập nhật khi bấm prev/next.
+
+## v35 — Mặc định mới + dựng lại cài đặt menu vòng cung
+
+### Yêu cầu (đã làm)
+- Bỏ công tắc bật/tắt bảng tiện ích: chỉ mở khi có hành động gọi.
+- Cửa sổ tự do: mặc định chạm mở toàn màn hình, nhấn giữ mở cửa sổ nổi.
+- Mức hiển thị bóng: mặc định “Tự động theo Trợ năng”, xếp lên đầu rồi đến “Chỉ hiển thị trên ứng dụng khác”; bỏ lựa chọn “Dùng Trợ năng”.
+- Khoanh vùng tìm kiếm: mặc định tắt rung.
+- Cử chỉ mặc định: chạm 1 = bảng mở rộng, chạm 2 = bảng tiện ích, chạm 3 = menu vòng cung, nhấn giữ = đèn pin.
+- Gán hành động menu vòng cung không tự nhảy vào mục cài đặt.
+- Cài đặt menu vòng cung: lưới 2 cột (trái 7 ô vòng ngoài, phải 5 ô giữa vòng trong), ô trống có dấu +, icon trên tên dưới (tên 2 dòng), nút giữ để kéo ở góc trái trên và nút x góc phải trên; vị trí nút trong menu cố định theo ô; tên hành động mặc định tắt; làm mờ mặc định tắt (bật mới hiện khu vực + mức mờ); gộp khoảng cách, kích thước (mặc định 40dp, tối đa 80dp) và độ bo góc (mặc định 100%) vào “Khu vực chỉnh bóng lối tắt”; nền nút thành công tắc bật/tắt màu nền (độ trong suốt mặc định 50%).
+- Menu vòng cung chưa gán gì: không hiện nút nào, hiện hộp thoại báo chưa gán kèm nút + thêm nhanh (mục mới vào ô giữa vòng trong).
+
+### Thay đổi trong mã
+- `SettingsScreen.kt`: bỏ `checked`/`onChecked` của hàng “Bảng tiện ích”.
+- `AssistiveCore.kt`: `widgetPopupEnabled` luôn true; `circleSearchVibrate` mặc định false; `freeformPolicy` mặc định 2 = FULLSCREEN_LONG_FREE_WINDOW; `floatBallDisplayMode` mặc định AUTO (giá trị “accessibility” cũ tự thành AUTO); thêm mô hình ô cố định `radialMenuSlots`/`setRadialMenuSlots`/`setRadialMenuSlot`/`moveRadialMenuSlot` (hoán đổi)/`addRadialMenuItem` (ưu tiên ô 9 giữa vòng trong) + di trú từ danh sách cũ; `radialMenuCornerPercent` (khóa mới `radial_menu_corner`, mặc định 100%); mặc định mới: tên tắt, mờ tắt, nền nút tắt, độ trong suốt 50%, kích thước nút 40dp (40–80).
+- `FloatBallService.kt`: bỏ chặn `widgetPopupEnabled`; mặc định cử chỉ mới; `showRadialMenu` đọc ô, dựng nút theo ô cố định (vòng ngoài hàng 0–6, vòng trong hàng 1–5), bo góc theo `radialMenuCornerPercent`; thêm `showRadialMenuEmptyDialog` (Tiêu đề “Chưa gán hành động” + nút Thêm mở bộ chọn, thêm vào ô 9).
+- `GestureSettingsActivity.kt`: viết lại `renderRadialMenuSettings` thành 4 khối theo thứ tự tên → mờ → lưới nút + khu vực chỉnh bóng → nền bảng; thêm `radialSlotCell` (ô vuông, icon trên, tên 2 dòng, giữ để kéo, x để xóa, chạm để chọn/gán) và `sliderBlock`; bỏ tự mở cài đặt khi gán RADIAL_MENU; cập nhật cử chỉ mặc định.
+- `WidgetPickerActivity.kt`: thêm `EXTRA_RADIAL_SLOT`, ghi thẳng vào ô khi có slot, ngược lại thêm vào ô trống.
+- `values/strings.xml`, `values-vi/strings.xml`: thêm chuỗi hộp thoại trống, “Bố trí nút”, “Khu vực chỉnh bóng lối tắt”, “Độ bo góc nút”, “Màu nền nút”.
+
+### Chưa làm trong vòng này
+- Chế độ sửa ngay trong menu vòng cung (x/kéo/+ và nhấn ngoài không đóng) — mục 8 phần sau.
+- Dựng lại cài đặt bảng mở rộng (5 thanh dọc, nút chuông, lối tắt 8 ô) — mục 9 và 10.
+
+### Kiểm chứng
+- XML parse hợp lệ; số ngoặc `{`/`}` cân bằng ở các tệp đã sửa; máy không có JDK/SDK nên chưa biên dịch — chạy GitHub Actions.
+- Trên máy: kiểm tra lưới 12 ô, kéo đổi ô, xóa, thêm; menu hiện đúng vị trí ô; hộp thoại khi chưa gán; mặc định cử chỉ mới sau khi cài mới (bản cũ giữ giá trị đã lưu).
+
+## v36 — “Cài đặt chuông” gộp 3 chế độ + preset âm lượng cố định
+
+### Yêu cầu (đã làm)
+- Gộp 3 dòng chế độ chuông lẻ (bình thường / chỉ rung / im lặng) vào một mục tên “Cài đặt chuông”.
+- Trong bộ chọn hành động, “Cài đặt chuông” có 4 dòng: 3 chế độ chuông trước, dòng 4 là “Cài đặt lẻ cố định âm lượng và chuông”.
+- Dòng 4 mở bảng có 4 thanh trượt (Media, Gọi, Báo thức, Thông báo) và 3 nút chế độ chuông; nút ✓ “Lưu và áp dụng” thay cho nút mũi tên.
+- Nhấn ✓ lưu giá trị vào chính hành động đang gán, áp dụng ngay và hiện thông báo nhỏ “Đã áp dụng chuông tùy chỉnh”.
+- Lần gán lối tắt mới sẽ mở bảng mới và lưu riêng cho hành động đó; ghim ra màn hình chính thì chạm lối tắt là áp dụng preset đã lưu.
+
+### Thay đổi trong mã
+- `AssistiveCore.kt`: thêm `RingerPreset` và `RINGER_PRESET` (nhóm hành động). Mã hành động dạng `ringer_preset:<mode>:<media>:<call>:<alarm>:<notify>` (phần trăm 0–100, -1 = giữ nguyên). Thêm `ringerPresetId(...)`, `ringerPreset(action)`, `ringerPresetLabel(...)`, `applyRingerPreset(...)` (đặt 4 mức âm lượng bằng `setStreamVolume`, đặt chế độ chuông bằng `runCatching`, hiện toast); `dispatch` xử lý preset trước `when`; thêm dòng vào `orderedActions` và vào `SELECTABLE_ACTION_IDS` để ghim được lối tắt.
+- `RingerPresetActivity.kt` (mới): 4 thanh trượt âm lượng (khởi tạo theo mức hiện tại của máy), 3 nút chế độ chuông, nút ✓ “Lưu và áp dụng”; trả mã hành động qua `EXTRA_PRESET`.
+- `GestureSettingsActivity.kt`: thêm `pickRingerPreset(...)` dùng chung cho bộ chọn hành động và màn hình tạo lối tắt; xử lý kết quả `REQUEST_RINGER_PRESET` qua `pendingRingerPresetCommit`; nhãn/icon của hành động preset hiển thị đúng; thêm preset vào danh sách tính năng ghim.
+- `ExpansionSettingsActivity.kt`: đổi tên thẻ thành “Cài đặt chuông” và thêm dòng “Cài đặt lẻ cố định âm lượng và chuông” mở `RingerPresetActivity`.
+- `ActionGlyphView.kt`: icon `bell` cho `RINGER_PRESET`.
+- `AndroidManifest.xml`: khai báo `.RingerPresetActivity`.
+- Chuỗi mới ở `values/strings.xml` và `values-vi/strings.xml`.
+
+### Kiểm chứng
+- XML (2 tệp chuỗi + manifest) parse hợp lệ; ngoặc cân bằng ở các tệp Kotlin đã sửa; chưa biên dịch vì máy không có JDK/SDK.
+- Trên máy: gán “Cài đặt chuông” cho một cử chỉ, chọn chế độ lẻ và kiểm tra áp dụng; chọn dòng 4, kéo thanh, chọn chế độ, nhấn ✓ và xem toast; ghim lối tắt ra màn hình chính rồi chạm thử.
+
+## v37 — Sửa vòng ngoài/vòng trong và làm mờ nút; dựng lại cài đặt bảng mở rộng
+
+### Yêu cầu (đã làm)
+- Menu vòng cung bị ngược so với cài đặt: ô ngoài phải là 7 ô ở vòng lớn, ô trong là 5 ô ở vòng nhỏ như lưới cài đặt.
+- Làm mờ khu vực nút chỉ đúng khi nút tròn; khi đổi sang nút vuông/bo góc nhẹ lại phải tắt mờ. Cần mờ theo đúng hình nút.
+- Cài đặt bảng mở rộng: 5 thanh dọc một hàng, mỗi ô có icon, tên (2 dòng), công tắc, nút giữ để kéo; lối tắt 8 ô (4 trên, 4 dưới) với x góc trên phải, nút kéo góc dưới trái.
+
+### Thay đổi trong mã
+- `FloatBallService.kt`: `computeRadialLayout` đổi chỉ số vòng — ô 0–6 (vòng ngoài) dùng bán kính ngoài, ô 7–11 (vòng trong) dùng bán kính trong. Độ mờ từng nút (`radialButtonBackdrop`) dùng cùng góc bo với nút vẽ ra: `radialMenuItemSize/2 × radialMenuCornerPercent%` (tính bằng dp) thay cho `popupPanelCorner`, nên mờ đúng từ vuông đến tròn.
+- `ExpansionSettingsActivity.kt`: `sliderCard` thành một hàng 5 ô dọc (`sliderCell`: icon, tên 2 dòng, công tắc ẩn/hiện, nút giữ kéo đổi thứ tự — `sliderOrder`/`reorderSliders`); `shortcutCard` thành lưới 4×2 (`shortcutCell`: icon, tên 3 dòng, x góc trên phải, nút giữ góc dưới trái, kéo đổi chỗ — `swapShortcuts`); thêm `startOrderDrag`, import `ClipData`, `Build`.
+
+### Chưa làm
+- Chế độ sửa ngay trong menu vòng cung (x/kéo/+ và nhấn ngoài không đóng).
+- Ô “Nút chế độ chuông” trong cài đặt chưa đổi sang kiểu ô thanh dọc như các thanh âm lượng.
+
+### Kiểm chứng
+- XML parse hợp lệ; ngoặc cân bằng; chưa biên dịch.
+- Trên máy: mở menu vòng cung — vòng ngoài phải có 7 nút ở xa bóng, vòng trong 5 nút; bật mờ và đổi độ bo góc để xem vùng mờ đổi hình theo nút; mở Cài đặt → Bảng mở rộng để kéo đổi thứ tự thanh và lối tắt.
+
+## v38 — Sửa ngay trong menu vòng cung + ô nút chuông kiểu thanh
+
+### Yêu cầu (đã làm)
+- Nhấn giữ khi menu vòng cung đang mở để vào chế độ sửa ngay trên menu.
+- Trong chế độ sửa: nút có x ở góc trên phải, biểu tượng giữ ở góc trên trái để kéo; ô trống hiện dấu +; kéo sang ô trống thì chuyển vào, kéo sang ô có nút thì đổi chỗ; nhấn ngoài không đóng; nhấn lại bóng nổi để lưu và đóng.
+- Ô “Nút chế độ chuông” trong cài đặt bảng mở rộng đổi sang kiểu ô như các thanh: icon, tên 2 dòng, công tắc.
+
+### Thay đổi trong mã
+- `FloatBallService.kt`: thêm `radialEditMode`; `computeRadialLayout(..., includeEmpty)` dựng thêm ô trống bằng mục `__empty_slot__` mang chỉ số ô; chế độ sửa tắt mờ tùng nút để kéo thả trong một cửa sổ; thêm `rebuildRadialMenu`, `openRadialSlotPicker`, `startRadialSlotDrag`, `attachRadialDrop`; nhấn giữ nền menu để vào chế độ sửa, nhấn ngoài bị bỏ qua, nhấn bóng tắt chế độ sửa và đóng; xoá ô bằng x, kéo đổi chỗ bằng `moveRadialMenuSlot`.
+- `ActionGlyphView.kt`: icon `plus` cho ô trống.
+- `ExpansionSettingsActivity.kt`: thẻ “Cài đặt chuông” hiển thị một ô kiểu thanh (icon, tên, công tắc bật/tắt cả thanh) và giữ dòng “Cài đặt lẻ cố định âm lượng và chuông”.
+
+### Chưa làm
+- Kéo ô trong menu vòng cung chưa hỗ trợ thả vào vùng nút riêng khi đang bật mờ từng nút (chế độ sửa tự tắt mờ từng nút).
+
+### Kiểm chứng
+- XML hợp lệ; ngoặc cân bằng; chưa biên dịch.
+- Trên máy: mở menu vòng cung, nhấn giữ nền để vào sửa, thử x, +, kéo đổi chỗ, nhấn ngoài và nhấn bóng để thoát; xem ô chuông trong Cài đặt → Bảng mở rộng.
+
+## v39 — Cân khoảng cách menu vòng cung + ô chuông/lối tắt kiểu ô
+
+### Yêu cầu (đã làm)
+- Menu vòng cung: vòng ngoài thưa, vòng trong đè lên nhau — chỉnh lại cho khoảng cách hai vòng đều nhau.
+- Cài đặt → Bảng mở rộng: công tắc trong ô thanh cân giữa, tăng khoảng cách tới nút giữ kéo để tránh bấm nhầm.
+- “Cài đặt chuông”: 3 ô chuông/rung/im lặng bật tắt riêng, mỗi ô có nút giữ kéo; bỏ dòng “Cài đặt lẻ cố định âm lượng và chuông”.
+- “Lối tắt cạnh nút chuông”: 2 ô một hàng, nút hoán đổi góc trên trái, nút x góc trên phải.
+- Lưới lối tắt bảng: nhấn giữ được ở mọi chỗ trong ô trừ vùng nút x; áp dụng cùng cách cho mọi nút kéo được.
+
+### Thay đổi trong mã
+- `FloatBallService.kt`: `computeRadialLayout` tính bán kính theo một “chord” chung `itemSize + 10dp`; bán kính ngoài = max(thanh trượt, chord/sin(arcSpan/12)); bán kính trong = bán kính ngoài − chord; bước góc vòng trong suy ra từ bán kính trong nên hai vòng có khoảng cách bằng nhau; dùng `span` chung khi cắt theo màn hình; `placeItem` nhận tỉ lệ 0–1.
+- `ExpansionSettingsActivity.kt`: `centeredSwitch` bọc công tắc trong FrameLayout căn giữa; thêm khoảng đệm 12dp trước nút giữ; `ringerCard`/`ringerCell` thành 3 ô riêng, kéo đổi thứ tự bằng `reorderRinger`; bỏ dòng “Cài đặt lẻ…” khỏi màn hình này; `quickToggleCard`/`quickToggleCell` thành 2 ô một hàng có hoán đổi và x ở hai góc trên; `shortcutCell` nhấn giữ cả ô; mọi nút dùng `startOrderDrag(view, id)` + `attachDrop` đọc id từ `clipData`.
+- `GestureSettingsActivity.kt`: ô bố trí menu vòng cung nhấn giữ cả ô để kéo; thả đọc chỉ số nguồn từ `clipData`.
+
+### Chưa làm
+- Chưa biên dịch trên máy này (không có JDK/Android SDK).
+
+### Kiểm chứng
+- Ngoặc `{`/`}` cân bằng ở 3 tệp Kotlin đã sửa; XML không đổi.
+- Trên máy: xem khoảng cách hai vòng menu, căn công tắc trong ô thanh, kéo 3 ô chuông và 2 ô nút nhanh, giữ ô lối tắt bảng để đổi chỗ.
+
+## v40 — Đồng bộ mờ nút menu vòng cung + nhấn giữ mở cài đặt + bôi tối ô khi kéo
+
+### Yêu cầu (đã làm)
+- Hai nút trên cùng hàng ngoài của menu vòng cung trông tối/lạc kiểu so với các nút khác — làm cho mọi nút cùng kiểu mờ.
+- Bỏ cơ chế nhấn giữ để vào chế độ sửa trên menu vòng cung; nhấn giữ khi menu đang mở sẽ mở trang cài đặt menu vòng cung.
+- Thêm công tắc bật/tắt “Nhấn giữ khi menu đang mở để vào cài đặt” (mặc định bật). Tắt thì nhấn giữ sẽ đóng menu.
+- Khi nhấn giữ nút di chuyển ở các cài đặt (menu vòng cung, bảng mở rộng, chọn icon bóng nổi, danh sách bảng), ô nguồn tối lại kèm viền màu nhấn cho đến khi thả xong.
+
+### Thay đổi trong mã
+- `FloatBallService.kt`: xoá `radialEditMode`, `rebuildRadialMenu`, `openRadialSlotPicker`, `startRadialSlotDrag`, `attachRadialDrop`, `RADIAL_EMPTY_TYPE`, tham số `includeEmpty`, nút x/grip và ô trống trên menu; thêm `openRadialMenuSettings()` mở `GestureSettingsActivity` với `EXTRA_RADIAL_MENU_SETTINGS`; nhấn giữ nền menu gọi hàm này khi công tắc bật, ngược lại đóng menu; `showRadialActionButton` phủ một lớp màu sáng 17% + viền mảnh lên mọi nút để nút trên nền tối không bị lạc.
+- `AssistiveCore.kt`: thêm khoá `radial_long_press_settings`, `radialMenuLongPressSettings` (mặc định true), `setRadialMenuLongPressSettings`.
+- `GlassUi.kt`: thêm `dragSurface(context, radiusDp)` — nền tối + viền màu nhấn.
+- `GestureSettingsActivity.kt`: thêm công tắc nhấn giữ vào thẻ bố trí; bôi tối ô khi bắt đầu kéo, trả nền ở `ACTION_DRAG_ENDED`.
+- `ExpansionSettingsActivity.kt`, `FloatBallSettingsActivity.kt`, `WidgetPanelSettingsActivity.kt`: bôi tối ô/ hàng đang kéo, trả nền gốc khi thả xong.
+
+### Chưa làm
+- Chưa biên dịch trên máy này (không có JDK/Android SDK).
+
+### Kiểm chứng
+- Ngoặc cân bằng ở 7 tệp Kotlin đã sửa; XML hợp lệ.
+- Trên máy: mở menu vòng cung xem 2 nút trên cùng đã đồng bộ; nhấn giữ nền menu mở trang cài đặt menu vòng cung; tắt công tắc rồi thử lại; kéo ô ở từng màn cài đặt xem ô nguồn có tối đi.
+
+## v41 — Nền nút menu vòng cung đồng nhất (2 nút trên cùng vẫn lệch)
+
+### Yêu cầu (đã làm)
+- Hai nút trên cùng hàng ngoài vẫn sáng/lệch kiểu mờ so với các nút khác khi nền phía sau sáng.
+- Làm mọi nút cùng một kiểu nền, không phụ thuộc ảnh nền phía sau.
+
+### Thay đổi trong mã
+- `FloatBallService.showRadialActionButton`: dựng nền nút thành 3 lớp — ảnh nền mờ (nếu có), lớp phủ tối `argb(200, 20, 30, 46)`, rồi lớp sáng 44 + viền mảnh. Mọi nút dùng chung một bộ lớp, nên nút trên nền sáng không còn nhạt hơn nút bên cạnh.
+- `FloatBallService.showRadialMenu`: trước khi tạo nút mới, gọi `dismissRadialActionDialogs()` để bỏ nút còn sót của lần mở trước (nguyên nhân hai nút bị lẫn kiểu nền cũ).
+
+### Chưa làm
+- Chưa biên dịch trên máy này (không có JDK/Android SDK).
+
+### Kiểm chứng
+- Ngoặc `{`/`}` cân bằng ở `FloatBallService.kt` (1125/1125); không đổi XML.
+- Trên máy: mở menu vòng cung ở vị trí có ảnh nền sáng, xem tất cả nút cùng một độ mờ; mở/đóng menu liên tục xem không còn nút chồng lệch.
+
+## v42 — Nhấn giữ bóng nổi khi menu vòng đang mở + icon app/lối tắt trong cài đặt menu vòng
+
+### Yêu cầu (đã làm)
+- Nhấn giữ bóng nổi khi menu vòng cung đang mở không có tác dụng — nay sẽ mở cài đặt menu vòng cung.
+- Ô app/lối tắt trong bố trí menu vòng cung chỉ hiện icon chung — nay hiện đúng icon app hoặc icon lối tắt.
+
+### Thay đổi trong mã
+- `FloatBallService.longPressRunnable`: kiểm tra `radialMenuRoot != null` trước mọi nhánh khác. Menu đang mở thì công tắc bật → `openRadialMenuSettings()`, công tắc tắt → `removeRadialMenu()`. Nhờ vậy giữ bóng nổi không còn kích hoạt hành động nhấn giữ thường (đèn pin).
+- `GestureSettingsActivity.radialSlotIcon(item)`: dựng icon như `shortcutIcon` của bảng mở rộng — `PanelItemType.APP` lấy `getActivityIcon`, `PanelItemType.SHORTCUT` lấy `LauncherShortcut.shortcutIcon`, sau đó qua `IconPacks.resolve`; hành động khác giữ `ActionGlyphView`. `radialSlotCell` dùng hàm này thay cho glyph chung.
+
+### Chưa làm
+- Chưa biên dịch trên máy này (không có JDK/Android SDK).
+
+### Kiểm chứng
+- Ngoặc `{`/`}` cân bằng: `FloatBallService.kt` 1128/1128, `GestureSettingsActivity.kt` 313/313.
+- Trên máy: mở menu vòng, giữ bóng nổi xem có mở trang cài đặt; mở trang bố trí nút xem ô "Máy tính" và ô app/lối tắt đã có icon thật.
+
+## v43 — Menu vòng cung dùng một cửa sổ, mỗi nút tự cắt ảnh nền mờ (nguyên nhân: giới hạn 10 cửa sổ mờ)
+
+### Yêu cầu (đã làm)
+- Hai ô trên cùng của menu vòng cung không mờ như các ô khác. Người dùng thử xoá 1 ô thì 1 ô gần trên cùng có mờ lại, xoá 2 ô thì mờ hết.
+- Kiểm tra xem có phải do giới hạn số lượng cửa sổ mờ không, sửa nếu được.
+
+### Nguyên nhân
+- Mỗi nút là một `Dialog` riêng, và mỗi cửa sổ xin làm mờ nền. AOSP giới hạn số yêu cầu làm mờ trên một màn hình là **10** và chỉ giữ 10 cửa sổ trên cùng (commit `Don't blur too many layers`, frameworks/native). Menu có 12 nút nên 2 nút bị bỏ mờ — đúng 2 ô trên cùng. Xoá bớt ô thì số cửa sổ xuống dưới 10 nên mờ lại.
+
+### Thay đổi trong mã
+- `FloatBallService`: bỏ hẳn 12 cửa sổ nút (`showRadialActionButton` đã xoá). Mọi nút vẫn nằm trong cửa sổ menu vòng cung duy nhất.
+- Thêm `radialPlate(backdrop, cornerPx)` (lớp ảnh nền mờ → lớp tối `argb(200, 20, 30, 46)` → lớp sáng + viền) và `radialPlateCorner(itemSize)`.
+- `showRadialMenu`: khi tách nền mờ từng nút, đặt nền `radialPlate(null, ...)` và `alpha = 0`, gom vào `pendingRadialButtons`. Sau khi cửa sổ hiện, chụp một khung hình bằng Trợ năng, cắt ảnh mờ cho từng nút rồi gắn `radialPlate(crop, ...)` và cho hiện dần. Hết 700 ms mà chưa có khung hình thì hiện nút với nền tối (vẫn đồng đều). Không cần Trợ năng thì hiện ngay.
+- `repositionRadialMenu`: bỏ nhánh di chuyển từng `Dialog`; nút nằm trong cửa sổ chung nên cửa sổ di chuyển là đủ.
+- Cửa sổ menu vẫn đặt bán kính mờ gốc = 0 khi tách nền mờ từng nút (`radialButtonsSeparateBlur`), nên không xin thêm cửa sổ mờ nào.
+
+### Chưa làm
+- Chưa biên dịch trên máy này (không có JDK/Android SDK).
+
+### Kiểm chứng
+- Ngoặc `{`/`}` cân bằng ở `FloatBallService.kt` (1110/1110), ngoặc tròn 3827/3827.
+- Trên máy: mở menu vòng cung đủ 12 ô, xem cả 12 nút cùng độ mờ; thử thêm/bớt ô; thử khi tắt Trợ năng (nút hiện nền tối, không mờ); kéo bóng nổi khi menu mở xem menu đi theo.

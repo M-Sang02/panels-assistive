@@ -1,13 +1,21 @@
 package com.manh.panelsassistive
 
 import android.app.Activity
+import android.content.ClipData
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.text.Editable
+import android.text.InputType
+import android.text.TextWatcher
 import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
+import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -15,10 +23,11 @@ import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
+import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.roundToLong
 
 class FloatBallSettingsActivity : Activity() {
-    private var selectedSettingsTab = SETTINGS_TAB_BALL
     private var reopenIconManagerAfterCrop: AppPrefs.FloatBallIconMode? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -30,6 +39,8 @@ class FloatBallSettingsActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        // Keep the display level in line with the real Accessibility state.
+        AppPrefs.syncFloatBallDisplayMode(this)
         render()
     }
 
@@ -45,36 +56,13 @@ class FloatBallSettingsActivity : Activity() {
             getString(R.string.float_ball_title),
             "Biểu tượng, kích thước, chạy ngầm và ẩn cạnh."
         ))
-        root.addView(settingsTabs())
-        if (selectedSettingsTab == SETTINGS_TAB_IDLE) {
-            root.addView(idleModeCard())
-        } else {
-            root.addView(iconCard())
-            root.addView(displayCard())
-            root.addView(appearanceCard())
-            root.addView(behaviorCard())
-            root.addView(edgeHideCard())
-        }
+        root.addView(iconCard())
+        root.addView(restCard())
+        root.addView(displayCard())
+        root.addView(appearanceCard())
+        root.addView(behaviorCard())
+        root.addView(accessibilityCard())
         GlassUi.setPageContent(this, ScrollView(this).apply { addView(root) })
-    }
-
-    private fun settingsTabs(): LinearLayout = LinearLayout(this).apply {
-        orientation = LinearLayout.HORIZONTAL
-        setPadding(0, dp(8), 0, dp(4))
-        addView(
-            iconTab(getString(R.string.float_ball_tab), selectedSettingsTab == SETTINGS_TAB_BALL) {
-                selectedSettingsTab = SETTINGS_TAB_BALL
-                render()
-            },
-            LinearLayout.LayoutParams(0, dp(42), 1f).apply { marginEnd = dp(6) }
-        )
-        addView(
-            iconTab(getString(R.string.idle_mode_tab), selectedSettingsTab == SETTINGS_TAB_IDLE) {
-                selectedSettingsTab = SETTINGS_TAB_IDLE
-                render()
-            },
-            LinearLayout.LayoutParams(0, dp(42), 1f)
-        )
     }
 
     private fun iconCard(): LinearLayout = GlassUi.glassCard(this).apply {
@@ -118,6 +106,10 @@ class FloatBallSettingsActivity : Activity() {
                 setOnClickListener { showIconManager(mode) }
             }, LinearLayout.LayoutParams(0, dp(58), 1f).apply { marginStart = dp(6) })
         }, rowParams(top = 4))
+        addView(GlassUi.actionButton(
+            this@FloatBallSettingsActivity,
+            getString(R.string.float_ball_slideshow_button)
+        ) { showSlideshowDialog() }, rowParams(top = 8))
     }
 
     private fun showIconManager(mode: AppPrefs.FloatBallIconMode) {
@@ -153,11 +145,6 @@ class FloatBallSettingsActivity : Activity() {
                 addView(cardTitle("Chạy GIF"))
                 addView(gifAnimationControls())
             }, rowParams())
-        } else if (!isGif && AppPrefs.floatBallStaticUris(this).size > 1) {
-            sheet.content.addView(GlassUi.glassCard(this).apply {
-                addView(cardTitle("Trình chiếu ảnh"))
-                addView(slideshowControls())
-            }, rowParams())
         }
         if (customIconCount(mode) > 0) {
             sheet.content.addView(GlassUi.actionButton(this, getString(R.string.crop_float_ball_icon)) {
@@ -181,6 +168,13 @@ class FloatBallSettingsActivity : Activity() {
         val customUris = if (isGif) AppPrefs.floatBallGifUris(this)
             else AppPrefs.floatBallStaticUris(this)
         val useDefault = AppPrefs.floatBallUsesDefaultIcon(this)
+        if (editing && customUris.isNotEmpty()) {
+            body.addView(label(
+                getString(R.string.float_ball_icon_drag_hint),
+                11,
+                GlassUi.TEXT_MUTED
+            ).apply { setPadding(dp(4), 0, dp(4), dp(6)) })
+        }
         val cells = mutableListOf<View>()
         cells += iconGridCell(null, "Mặc định", selected = useDefault, editing = false) {
             AppPrefs.setFloatBallUsesDefaultIcon(this, true)
@@ -207,7 +201,6 @@ class FloatBallSettingsActivity : Activity() {
                     if (isGif) AppPrefs.setFloatBallGifUris(this, reordered)
                     else {
                         AppPrefs.setFloatBallStaticUris(this, reordered)
-                        AppPrefs.setFloatBallSlideshowEnabled(this, false)
                     }
                 }
                 refreshFloatBallIcon()
@@ -215,6 +208,39 @@ class FloatBallSettingsActivity : Activity() {
                 sheet.dismiss()
             }.also { cell ->
                 if (editing) {
+                    cell.tag = index
+                    cell.setOnLongClickListener { startIconItemDrag(cell, index) }
+                    cell.setOnDragListener { target, event ->
+                        when (event.action) {
+                            android.view.DragEvent.ACTION_DRAG_STARTED -> true
+                            android.view.DragEvent.ACTION_DRAG_ENTERED -> {
+                                target.alpha = 0.65f
+                                true
+                            }
+                            android.view.DragEvent.ACTION_DRAG_EXITED -> {
+                                target.alpha = 1f
+                                true
+                            }
+                            android.view.DragEvent.ACTION_DROP -> {
+                                val from = (event.localState as? View)?.tag as? Int
+                                val to = target.tag as? Int
+                                target.alpha = 1f
+                                if (from != null && to != null && from != to &&
+                                    from in customUris.indices && to in customUris.indices
+                                ) {
+                                    moveManagedIcon(mode, from, to)
+                                    renderIconGrid(body, mode, editing = true, sheet = sheet)
+                                }
+                                true
+                            }
+                            android.view.DragEvent.ACTION_DRAG_ENDED -> {
+                                target.alpha = 1f
+                                target.background = dragOriginals.remove(target)
+                                true
+                            }
+                            else -> true
+                        }
+                    }
                     addCornerAction(cell, "x", "Xóa biểu tượng") {
                         if (isGif) {
                             val previousMode = AppPrefs.floatBallIconMode(this)
@@ -234,11 +260,7 @@ class FloatBallSettingsActivity : Activity() {
                         refreshFloatBallIcon()
                         renderIconGrid(body, mode, editing = true, sheet = sheet)
                     }
-                    addCornerAction(cell, "move", "Di chuyển biểu tượng") {
-                        showIconMoveControls(mode, index, customUris.size) {
-                            renderIconGrid(body, mode, editing = true, sheet = sheet)
-                        }
-                    }
+                    addDragHandle(cell)
                 }
             }
         }
@@ -330,33 +352,39 @@ class FloatBallSettingsActivity : Activity() {
             setOnClickListener { onClick() }
         }
 
-    private fun showIconMoveControls(
-        mode: AppPrefs.FloatBallIconMode,
-        index: Int,
-        count: Int,
-        onMoved: () -> Unit
-    ) {
-        val sheet = GlassDialogs.sheet(this, "Di chuyển biểu tượng", "Chọn vị trí trong danh sách.", null)
-        val canUp = index > 0
-        val canDown = index < count - 1
-        val controls = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-            addView(GlassUi.actionButton(this@FloatBallSettingsActivity, "↑", prominent = canUp) {
-                moveManagedIcon(mode, index, index - 1)
-                sheet.dismiss()
-                onMoved()
-            }.apply { isEnabled = canUp; alpha = if (canUp) 1f else 0.38f },
-                LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginEnd = dp(6) })
-            addView(GlassUi.actionButton(this@FloatBallSettingsActivity, "↓", prominent = canDown) {
-                moveManagedIcon(mode, index, index + 1)
-                sheet.dismiss()
-                onMoved()
-            }.apply { isEnabled = canDown; alpha = if (canDown) 1f else 0.38f },
-                LinearLayout.LayoutParams(0, dp(48), 1f))
+    private val dragOriginals = mutableMapOf<View, android.graphics.drawable.Drawable?>()
+
+    @Suppress("DEPRECATION")
+    private fun startIconItemDrag(view: View, index: Int): Boolean {
+        // Darken the cell that is being moved so the user sees the source.
+        dragOriginals[view] = view.background
+        view.background = GlassUi.dragSurface(this)
+        val clip = ClipData.newPlainText("float-ball-icon-index", index.toString())
+        val shadow = View.DragShadowBuilder(view)
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            view.startDragAndDrop(clip, shadow, view, 0)
+        } else {
+            view.startDrag(clip, shadow, view, 0)
         }
-        sheet.content.addView(controls)
-        sheet.show()
+    }
+
+    private fun addDragHandle(cell: View) {
+        val frame = cell as? FrameLayout ?: return
+        val handle = FrameLayout(this).apply {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(0xCC24384B.toInt())
+                setStroke(dp(1), 0x667FA0BB)
+            }
+            contentDescription = getString(R.string.float_ball_icon_drag_handle)
+            isClickable = false
+            isFocusable = false
+            addView(LucideGlyphView(this@FloatBallSettingsActivity, "grip", GlassUi.TEXT_PRIMARY),
+                FrameLayout.LayoutParams(dp(16), dp(16), Gravity.CENTER))
+        }
+        frame.addView(handle, FrameLayout.LayoutParams(dp(28), dp(28), Gravity.TOP or Gravity.START).apply {
+            setMargins(dp(2), dp(2), dp(2), dp(2))
+        })
     }
 
     private fun moveManagedIcon(mode: AppPrefs.FloatBallIconMode, from: Int, to: Int) {
@@ -579,6 +607,98 @@ class FloatBallSettingsActivity : Activity() {
         addView(hint(getString(R.string.snap_to_edge_description)))
     }
 
+    /**
+     * Trợ năng zone at the end of the ball tab: the display level the ball uses
+     * and the fullscreen auto-hide, both driven by the Accessibility service.
+     */
+    private fun accessibilityCard(): LinearLayout = GlassUi.glassCard(this).apply {
+        val activity = this@FloatBallSettingsActivity
+        addView(cardTitle("Trợ năng"))
+        addView(hint(
+            "Chọn mức hiển thị cho bóng nổi. Mức tự động theo Trợ năng hiển thị trên cả " +
+                "màn hình khoá, thông báo và cài đặt."
+        ))
+        val selected = AppPrefs.floatBallDisplayMode(activity)
+        listOf(
+            Triple(
+                AppPrefs.FLOAT_BALL_DISPLAY_AUTO,
+                "Tự động theo Trợ năng",
+                "Mặc định. Dùng mức Trợ năng khi Trợ năng bật, về mức thường khi Trợ năng tắt."
+            ),
+            Triple(
+                AppPrefs.FLOAT_BALL_DISPLAY_NORMAL,
+                "Chỉ hiển thị trên ứng dụng khác",
+                "Bóng nổi chỉ dùng quyền hiển thị trên ứng dụng khác."
+            )
+        ).forEach { (mode, title, description) ->
+            val active = selected == mode
+            addView(LinearLayout(activity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(8), dp(8), dp(4), dp(8))
+                isClickable = true
+                isFocusable = true
+                addView(TextView(activity).apply {
+                    text = if (active) "●" else "○"
+                    textSize = 18f
+                    gravity = Gravity.CENTER
+                    setTextColor(if (active) GlassUi.ACCENT else GlassUi.TEXT_MUTED)
+                }, LinearLayout.LayoutParams(dp(28), dp(28)))
+                val copy = LinearLayout(activity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(dp(8), 0, 0, 0)
+                    addView(label(title, 13, GlassUi.TEXT_PRIMARY, bold = active))
+                    addView(label(description, 11, GlassUi.TEXT_MUTED).apply { setPadding(0, dp(2), 0, 0) })
+                }
+                addView(copy, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                setOnClickListener { selectFloatBallDisplayMode(mode) }
+            }, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ))
+        }
+        addView(GlassUi.divider(activity))
+        addView(GlassUi.switch(
+            activity,
+            AppPrefs.floatBallAutoHideFullscreen(activity)
+        ) { enabled ->
+            AppPrefs.setFloatBallAutoHideFullscreen(activity, enabled)
+            updateFloatBall()
+        }.apply {
+            text = getString(R.string.float_ball_auto_hide_fullscreen)
+            setTextColor(GlassUi.TEXT_PRIMARY)
+        })
+        addView(hint(getString(R.string.float_ball_auto_hide_fullscreen_description)))
+    }
+
+    private fun selectFloatBallDisplayMode(mode: String) {
+        if (mode == AppPrefs.FLOAT_BALL_DISPLAY_NORMAL) {
+            AppPrefs.setFloatBallDisplayMode(this, mode)
+            if (FloatBallService.running) FloatBallService.refreshOverlayLevel(this)
+            render()
+            return
+        }
+        if (!AppPrefs.hasOverlayPermission(this)) {
+            render()
+            Toast.makeText(this, R.string.overlay_permission_required, Toast.LENGTH_LONG).show()
+            HideFromRecents.beginExternalResult()
+            startActivity(
+                Intent(
+                    android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                    Uri.parse("package:$packageName")
+                )
+            )
+            return
+        }
+        AppPrefs.setFloatBallDisplayMode(this, mode)
+        // Choosing an Accessibility level also turns the ball on, so the main
+        // switch and the visible ball never disagree.
+        AppPrefs.setFloatBallEnabled(this, true)
+        if (FloatBallService.running) FloatBallService.refreshOverlayLevel(this)
+        else FloatBallService.start(this)
+        render()
+    }
+
     private fun idleModeCard(): LinearLayout = GlassUi.glassCard(this).apply {
         addView(cardTitle(getString(R.string.idle_mode_title)))
         addView(hint(getString(R.string.idle_mode_description)))
@@ -603,15 +723,20 @@ class FloatBallSettingsActivity : Activity() {
         })
         addView(hint(getString(R.string.idle_mode_enabled_description)))
 
+        // The edge bar rest mode now lives in the edge sidebar (Thanh bên),
+        // so the ball keeps only the two modes that act on the ball itself.
         var mode = AppPrefs.idleMode(this@FloatBallSettingsActivity)
+        if (mode == AppPrefs.IDLE_MODE_EDGE_BAR) {
+            mode = AppPrefs.IDLE_MODE_FADE
+            AppPrefs.setIdleMode(this@FloatBallSettingsActivity, mode)
+        }
         val modes = LinearLayout(this@FloatBallSettingsActivity).apply {
             orientation = LinearLayout.HORIZONTAL
             setPadding(0, dp(8), 0, dp(8))
         }
         listOf(
             Triple(AppPrefs.IDLE_MODE_FADE, R.string.idle_mode_fade, R.string.idle_mode_fade_description),
-            Triple(AppPrefs.IDLE_MODE_PEEK, R.string.idle_mode_peek, R.string.idle_mode_peek_description),
-            Triple(AppPrefs.IDLE_MODE_EDGE_BAR, R.string.idle_mode_edge_bar, R.string.idle_mode_edge_bar_description)
+            Triple(AppPrefs.IDLE_MODE_PEEK, R.string.idle_mode_peek, R.string.idle_mode_peek_description)
         ).forEachIndexed { index, (key, titleRes, descriptionRes) ->
             modes.addView(
                 iconTab(getString(titleRes), mode == key) {
@@ -873,105 +998,108 @@ class FloatBallSettingsActivity : Activity() {
         setStroke(dp(1), GlassUi.TEXT_SECONDARY)
     }
 
-    private fun edgeHideCard(): LinearLayout = GlassUi.glassCard(this).apply {
-        addView(cardTitle(getString(R.string.float_ball_edge_hide)))
-        addView(hint(getString(R.string.float_ball_edge_hide_description)))
-        val options = LinearLayout(this@FloatBallSettingsActivity).apply {
-            orientation = LinearLayout.VERTICAL
-            visibility = if (AppPrefs.floatBallEdgeHideEnabled(this@FloatBallSettingsActivity)) {
-                View.VISIBLE
-            } else View.GONE
-        }
-        addView(GlassUi.switch(
-            this@FloatBallSettingsActivity,
-            AppPrefs.floatBallEdgeHideEnabled(this@FloatBallSettingsActivity)
-        ) { enabled ->
-            AppPrefs.setFloatBallEdgeHideEnabled(this@FloatBallSettingsActivity, enabled)
-            options.visibility = if (enabled) View.VISIBLE else View.GONE
-            updateFloatBall()
-        }.apply {
-            text = "Bật ẩn vào thanh bên"
-            setTextColor(GlassUi.TEXT_PRIMARY)
+    /**
+     * Rest mode: the edge handle fades after a while. It sits right under the
+     * icon picker and shows the two sliders only while it is on.
+     */
+    private fun restCard(): LinearLayout = GlassUi.glassCard(this).apply {
+        val context = this@FloatBallSettingsActivity
+        addView(LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(label("Chế độ nghỉ", 14, GlassUi.TEXT_PRIMARY, true),
+                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            addView(GlassUi.switch(context, EdgeSidebarPrefs.restEnabled(context)) { enabled ->
+                EdgeSidebarPrefs.setRestEnabled(context, enabled)
+                // The ball peek follows the rest mode; turning rest off ends it.
+                if (!enabled && AppPrefs.idleMode(context) == AppPrefs.IDLE_MODE_PEEK) {
+                    AppPrefs.setIdleModeEnabled(context, false)
+                    updateIdleMode()
+                }
+                EdgeSidebarHost.sync(context)
+                render()
+            })
         })
-        options.addView(orientationSection(landscape = false, title = "Áp dụng cho màn hình dọc"))
-        options.addView(orientationSection(landscape = true, title = "Áp dụng cho màn hình ngang"))
-        options.addView(GlassUi.switch(
-            this@FloatBallSettingsActivity,
-            AppPrefs.floatBallAutoMirror(this@FloatBallSettingsActivity)
-        ) { enabled ->
-            AppPrefs.setFloatBallAutoMirror(this@FloatBallSettingsActivity, enabled)
-            updateFloatBall()
-        }.apply {
-            text = getString(R.string.float_ball_auto_mirror)
-            setTextColor(GlassUi.TEXT_PRIMARY)
-        })
-        options.addView(hint(getString(R.string.float_ball_auto_mirror_description)))
-        addView(options)
-    }
-
-    private fun orientationSection(landscape: Boolean, title: String): LinearLayout {
-        val section = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(0, dp(6), 0, 0)
-        }
-        val sliderBlock = edgeSliderBlock(landscape).apply {
-            visibility = if (AppPrefs.floatBallEdgeHideForOrientation(this@FloatBallSettingsActivity, landscape)) {
-                View.VISIBLE
-            } else View.GONE
-        }
-        section.addView(GlassUi.switch(
-            this,
-            AppPrefs.floatBallEdgeHideForOrientation(this, landscape)
-        ) { enabled ->
-            AppPrefs.setFloatBallEdgeHideForOrientation(this, landscape, enabled)
-            sliderBlock.visibility = if (enabled) View.VISIBLE else View.GONE
-            updateFloatBall()
-        }.apply {
-            text = title
-            setTextColor(GlassUi.TEXT_PRIMARY)
-        })
-        section.addView(sliderBlock)
-        return section
-    }
-
-    private fun edgeSliderBlock(landscape: Boolean): LinearLayout {
-        val block = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(0, dp(2), 0, dp(6))
-        }
-        val valueLabel = GlassUi.bodyText(this, "", 13f, GlassUi.ACCENT, true)
-        val saved = AppPrefs.floatBallEdgeValue(this, landscape)
-        valueLabel.text = edgeValueText(saved)
-        block.addView(valueLabel)
-        val (container, bar) = GlassUi.notchedSlider(this)
-        bar.max = 200
-        bar.progress = saved + 100
-        GlassUi.setSliderValueRange(bar, -100.0)
-        block.addView(container)
-        block.addView(hint("Kéo sang trái hoặc phải để chọn cạnh ẩn. Mốc giữa = không ẩn."))
-        bar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(bar: SeekBar?, progress: Int, fromUser: Boolean) {
-                if (!fromUser) return
-                var value = progress - 100
-                if (abs(value) <= 5) value = 0
-                AppPrefs.setFloatBallEdgeValue(this@FloatBallSettingsActivity, landscape, value)
-                valueLabel.text = edgeValueText(value)
-                updateFloatBall()
+        addView(hint("Thanh bên tự mờ đi sau một lúc không dùng."))
+        if (EdgeSidebarPrefs.restEnabled(context)) {
+            val peekOn = AppPrefs.idleModeEnabled(context) &&
+                AppPrefs.idleMode(context) == AppPrefs.IDLE_MODE_PEEK
+            addIdleSlider(
+                this,
+                "Làm mờ sau",
+                { "$it giây" },
+                2,
+                60,
+                EdgeSidebarPrefs.restDelaySeconds(context)
+            ) { seconds ->
+                EdgeSidebarPrefs.setRestDelaySeconds(context, seconds)
+                // The ball peeks on the same timer as the handle fade.
+                if (peekOn) {
+                    AppPrefs.setIdleDelaySeconds(context, seconds)
+                    updateIdleMode()
+                }
+                EdgeSidebarHost.sync(context)
             }
-
-            override fun onStartTrackingTouch(bar: SeekBar?) = Unit
-            override fun onStopTrackingTouch(bar: SeekBar?) {
-                val progress = bar?.progress ?: 100
-                if (abs(progress - 100) <= 5) bar?.progress = 100
+            addIdleSlider(
+                this,
+                "Độ mờ khi nghỉ",
+                { "$it%" },
+                5,
+                100,
+                EdgeSidebarPrefs.restOpacity(context)
+            ) { opacity ->
+                EdgeSidebarPrefs.setRestOpacity(context, opacity)
+                EdgeSidebarHost.sync(context)
             }
-        })
-        return block
-    }
-
-    private fun edgeValueText(value: Int): String = when {
-        value == 0 -> "Không ẩn — bóng nổi giữ nguyên vị trí."
-        value < 0 -> "Ẩn cạnh trái ${abs(value)}%."
-        else -> "Ẩn cạnh phải $value%."
+            // Peek: the ball also slides into the edge when rest starts, and
+            // only a part of it stays out. The distance slider sets that part.
+            addView(LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, dp(10), 0, 0)
+                addView(label("Ló ra khi nghỉ", 14, GlassUi.TEXT_PRIMARY, true),
+                    LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                addView(GlassUi.switch(context, peekOn) { enabled ->
+                    if (enabled) {
+                        AppPrefs.setIdleModeEnabled(context, true)
+                        AppPrefs.setIdleMode(context, AppPrefs.IDLE_MODE_PEEK)
+                        AppPrefs.setIdleDelaySeconds(
+                            context,
+                            EdgeSidebarPrefs.restDelaySeconds(context)
+                        )
+                    } else {
+                        AppPrefs.setIdleModeEnabled(context, false)
+                    }
+                    updateIdleMode()
+                    render()
+                })
+            })
+            addView(hint("Vào chế độ nghỉ, bóng thu vào mép và chỉ ló ra một phần."))
+            if (peekOn) {
+                addIdleSlider(
+                    this,
+                    "Độ ló vào",
+                    { "$it% kích thước bóng" },
+                    -75,
+                    100,
+                    AppPrefs.idlePeekDistance(context)
+                ) { distance ->
+                    AppPrefs.setIdlePeekDistance(context, distance)
+                    updateIdleMode()
+                }
+                addIdleSlider(
+                    this,
+                    "Độ mờ khi ló",
+                    { "$it%" },
+                    5,
+                    100,
+                    AppPrefs.idlePeekOpacity(context)
+                ) { value ->
+                    AppPrefs.setIdlePeekOpacity(context, value)
+                    updateIdleMode()
+                }
+            }
+        }
     }
 
     private fun gifAnimationControls(): LinearLayout {
@@ -985,7 +1113,7 @@ class FloatBallSettingsActivity : Activity() {
             idleOptions.visibility = if (enabled && AppPrefs.floatBallGifPauseWhenIdle(this)) {
                 View.VISIBLE
             } else View.GONE
-            updateFloatBall()
+            refreshFloatBallIcon()
         }.apply {
             text = getString(R.string.float_ball_play_gif)
             setTextColor(GlassUi.TEXT_PRIMARY)
@@ -999,7 +1127,7 @@ class FloatBallSettingsActivity : Activity() {
             idleOptions.visibility = if (AppPrefs.floatBallGifPlayEnabled(this) && enabled) {
                 View.VISIBLE
             } else View.GONE
-            updateFloatBall()
+            refreshFloatBallIcon()
         }.apply {
             text = getString(R.string.float_ball_gif_pause_idle)
             setTextColor(GlassUi.TEXT_PRIMARY)
@@ -1030,49 +1158,302 @@ class FloatBallSettingsActivity : Activity() {
         return controls
     }
 
-    private fun slideshowControls(): LinearLayout {
-        val controls = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        controls.addView(GlassUi.switch(
+    private fun showSlideshowDialog() {
+        val sheet = GlassDialogs.sheet(
             this,
-            AppPrefs.floatBallSlideshowEnabled(this)
-        ) { enabled ->
+            getString(R.string.float_ball_slideshow_button),
+            getString(R.string.float_ball_slideshow_description),
+            "Đóng"
+        )
+        val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+
+        content.addView(GlassUi.switch(this, AppPrefs.floatBallSlideshowEnabled(this)) { enabled ->
             AppPrefs.setFloatBallSlideshowEnabled(this, enabled)
-            updateFloatBall()
+            refreshFloatBallIcon()
         }.apply {
             text = getString(R.string.float_ball_slideshow)
             setTextColor(GlassUi.TEXT_PRIMARY)
         })
-        addHint(controls, getString(R.string.float_ball_slideshow_description))
-        val intervalValue = label(
-            getString(R.string.float_ball_slideshow_interval, AppPrefs.floatBallSlideshowIntervalSeconds(this)),
+
+        content.addView(label(
+            getString(R.string.float_ball_slideshow_interval_label),
             13,
-            GlassUi.ACCENT,
+            GlassUi.TEXT_SECONDARY,
             true
+        ).apply { setPadding(0, dp(10), 0, dp(4)) })
+
+        val totalMs = AppPrefs.floatBallSlideshowIntervalMs(this)
+        val minutesField = intervalField(
+            formatIntervalValue((totalMs / 60_000L).toDouble(), 0),
+            "0"
         )
-        controls.addView(intervalValue)
-        controls.addView(GlassUi.slider(this).apply {
-            max = 295
-            progress = AppPrefs.floatBallSlideshowIntervalSeconds(this@FloatBallSettingsActivity) - 5
-            GlassUi.setSliderValueRange(this, 5.0, unit = " s")
-            setOnSeekBarChangeListener(simpleListener { value ->
-                val seconds = value + 5
-                AppPrefs.setFloatBallSlideshowIntervalSeconds(this@FloatBallSettingsActivity, seconds)
-                intervalValue.text = getString(R.string.float_ball_slideshow_interval, seconds)
-                updateFloatBall()
-            })
+        val secondsField = intervalField(
+            formatIntervalValue((totalMs % 60_000L) / 1000.0, 3),
+            "0.5"
+        )
+        val timeRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        timeRow.addView(minutesField, LinearLayout.LayoutParams(0, dp(46), 1f))
+        timeRow.addView(
+            intervalUnit(getString(R.string.float_ball_slideshow_minutes)),
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { setMargins(dp(8), 0, dp(10), 0) }
+        )
+        timeRow.addView(secondsField, LinearLayout.LayoutParams(0, dp(46), 1f))
+        timeRow.addView(
+            intervalUnit(getString(R.string.float_ball_slideshow_seconds)),
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { setMargins(dp(8), 0, 0, 0) }
+        )
+        content.addView(timeRow)
+        addHint(content, getString(R.string.float_ball_slideshow_range_hint))
+
+        var updatingFields = false
+        fun commitInterval(rewrite: Boolean) {
+            val minutesValue = parseIntervalNumber(minutesField.text.toString()) ?: return
+            val secondsValue = parseIntervalNumber(secondsField.text.toString()) ?: return
+            if (minutesValue < 0.0 || secondsValue < 0.0) return
+            val raw = ((minutesValue * 60.0 + secondsValue) * 1000.0).roundToLong()
+            val clamped = raw.coerceIn(
+                AppPrefs.FLOAT_BALL_SLIDESHOW_MIN_MS,
+                AppPrefs.FLOAT_BALL_SLIDESHOW_MAX_MS
+            )
+            AppPrefs.setFloatBallSlideshowIntervalMs(this, clamped)
+            refreshFloatBallIcon()
+            if (rewrite) {
+                updatingFields = true
+                minutesField.setText(formatIntervalValue((clamped / 60_000L).toDouble(), 0))
+                secondsField.setText(formatIntervalValue((clamped % 60_000L) / 1000.0, 3))
+                minutesField.setSelection(minutesField.text.length)
+                secondsField.setSelection(secondsField.text.length)
+                updatingFields = false
+            }
+        }
+        val watcher = object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
+            override fun afterTextChanged(s: Editable?) {
+                if (!updatingFields) commitInterval(rewrite = false)
+            }
+        }
+        minutesField.addTextChangedListener(watcher)
+        secondsField.addTextChangedListener(watcher)
+        val focusCommit = View.OnFocusChangeListener { _, hasFocus ->
+            if (!hasFocus) commitInterval(rewrite = true)
+        }
+        minutesField.onFocusChangeListener = focusCommit
+        secondsField.onFocusChangeListener = focusCommit
+
+        val imagesHeader = label(
+            getString(R.string.float_ball_slideshow_images, 0),
+            13,
+            GlassUi.TEXT_SECONDARY,
+            true
+        ).apply { setPadding(0, dp(12), 0, dp(4)) }
+        content.addView(imagesHeader)
+        val imageList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val imageScroll = ScrollView(this).apply {
+            isVerticalScrollBarEnabled = false
+            addView(imageList)
+        }
+        val imageScrollParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        )
+        content.addView(imageScroll, imageScrollParams)
+        fun renderSlideshowImages() {
+            val current = AppPrefs.floatBallSlideshowUris(this)
+            imagesHeader.text = getString(R.string.float_ball_slideshow_images, current.size)
+            imageList.removeAllViews()
+            if (current.isEmpty()) {
+                addHint(imageList, getString(R.string.float_ball_slideshow_no_images))
+                imageScrollParams.height = LinearLayout.LayoutParams.WRAP_CONTENT
+            } else {
+                current.forEachIndexed { index, uri ->
+                    imageList.addView(slideshowImageRow(index, uri) {
+                        AppPrefs.setFloatBallSlideshowUris(
+                            this,
+                            AppPrefs.floatBallSlideshowUris(this).filter { it != uri }
+                        )
+                        refreshFloatBallIcon()
+                        renderSlideshowImages()
+                    })
+                }
+                imageScrollParams.height = minOf(dp(212), current.size * dp(58) + dp(8))
+            }
+            imageScroll.layoutParams = imageScrollParams
+        }
+        renderSlideshowImages()
+
+        content.addView(GlassUi.actionButton(
+            this,
+            getString(R.string.float_ball_slideshow_add_images)
+        ) {
+            sheet.dismiss()
+            showSlideshowAddChooser()
         })
-        controls.addView(GlassUi.switch(
+        content.addView(GlassUi.switch(
             this,
             AppPrefs.floatBallSlideshowPauseWhenScreenOff(this)
         ) { enabled ->
             AppPrefs.setFloatBallSlideshowPauseWhenScreenOff(this, enabled)
-            updateFloatBall()
+            refreshFloatBallIcon()
         }.apply {
             text = getString(R.string.float_ball_slideshow_pause_screen_off)
             setTextColor(GlassUi.TEXT_PRIMARY)
         })
-        addHint(controls, getString(R.string.float_ball_slideshow_pause_screen_off_description))
-        return controls
+        addHint(content, getString(R.string.float_ball_slideshow_pause_screen_off_description))
+
+        sheet.onDismiss = { commitInterval(rewrite = true) }
+        sheet.content.addView(content)
+        sheet.show()
+    }
+
+    private fun showSlideshowAddChooser() {
+        val sheet = GlassDialogs.sheet(
+            this,
+            getString(R.string.float_ball_slideshow_add_title),
+            null,
+            "Đóng"
+        )
+        sheet.content.addView(GlassUi.actionButton(
+            this,
+            getString(R.string.float_ball_slideshow_add_from_icon)
+        ) {
+            sheet.dismiss()
+            showSlideshowBallIconPicker()
+        })
+        sheet.content.addView(GlassUi.actionButton(
+            this,
+            getString(R.string.float_ball_slideshow_add_from_gallery)
+        ) {
+            sheet.dismiss()
+            if (!ImagePicker.start(this, REQUEST_SLIDESHOW_PICK, multiple = true)) {
+                Toast.makeText(this, R.string.image_picker_unavailable, Toast.LENGTH_LONG).show()
+                showSlideshowDialog()
+            }
+        })
+        sheet.show()
+    }
+
+    private fun showSlideshowBallIconPicker() {
+        val sheet = GlassDialogs.sheet(
+            this,
+            getString(R.string.float_ball_slideshow_ball_icons_title),
+            getString(R.string.float_ball_slideshow_ball_icons_hint),
+            "Đóng"
+        )
+        val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val icons = AppPrefs.floatBallStaticUris(this)
+        if (icons.isEmpty()) {
+            addHint(body, getString(R.string.float_ball_slideshow_no_ball_icons))
+        } else {
+            val current = AppPrefs.floatBallSlideshowUris(this)
+            val cells = icons.mapIndexed { index, uri ->
+                iconGridCell(uri, "Ảnh ${index + 1}", uri in current, editing = false) {
+                    if (uri in AppPrefs.floatBallSlideshowUris(this)) {
+                        Toast.makeText(
+                            this,
+                            R.string.float_ball_slideshow_already_added,
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    } else {
+                        AppPrefs.setFloatBallSlideshowUris(
+                            this,
+                            AppPrefs.floatBallSlideshowUris(this) + uri
+                        )
+                        refreshFloatBallIcon()
+                        sheet.dismiss()
+                        showSlideshowDialog()
+                    }
+                }
+            }
+            cells.chunked(3).forEach { rowCells ->
+                val row = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER
+                }
+                rowCells.forEach { cell ->
+                    row.addView(cell, LinearLayout.LayoutParams(0, dp(104), 1f).apply {
+                        setMargins(dp(3), dp(3), dp(3), dp(3))
+                    })
+                }
+                repeat(3 - rowCells.size) {
+                    row.addView(View(this), LinearLayout.LayoutParams(0, dp(104), 1f))
+                }
+                body.addView(row)
+            }
+        }
+        sheet.content.addView(ScrollView(this).apply {
+            isVerticalScrollBarEnabled = false
+            addView(body)
+        }, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            (resources.displayMetrics.heightPixels * 0.48f).toInt().coerceAtLeast(dp(240))
+        ))
+        sheet.show()
+    }
+
+    private fun slideshowImageRow(
+        index: Int,
+        uri: String,
+        onRemove: () -> Unit
+    ): LinearLayout = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        setPadding(dp(8), dp(6), dp(8), dp(6))
+        background = GlassUi.glassSurface(this@FloatBallSettingsActivity, 12)
+        layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(6) }
+        addView(ImageView(this@FloatBallSettingsActivity).apply {
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            runCatching { setImageURI(Uri.parse(uri)) }
+        }, LinearLayout.LayoutParams(dp(42), dp(42)))
+        addView(label("Ảnh ${index + 1}", 13, GlassUi.TEXT_PRIMARY).apply {
+            setPadding(dp(10), 0, dp(6), 0)
+        }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        addView(managerIconButton("x", getString(R.string.float_ball_slideshow_remove_image)) {
+            onRemove()
+        }, LinearLayout.LayoutParams(dp(34), dp(34)))
+    }
+
+    private fun intervalField(value: String, hintText: String): EditText =
+        EditText(this).apply {
+            setText(value)
+            hint = hintText
+            textSize = 15f
+            setTextColor(GlassUi.TEXT_PRIMARY)
+            setHintTextColor(GlassUi.TEXT_MUTED)
+            gravity = Gravity.CENTER
+            includeFontPadding = false
+            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+            maxLines = 1
+            setSingleLine(true)
+            background = GlassUi.fieldBackground(this@FloatBallSettingsActivity, 12)
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+        }
+
+    private fun intervalUnit(text: String): TextView =
+        label(text, 13, GlassUi.TEXT_SECONDARY)
+
+    private fun parseIntervalNumber(raw: String): Double? {
+        val cleaned = raw.trim().replace(',', '.')
+        if (cleaned.isEmpty() || cleaned == ".") return null
+        return cleaned.toDoubleOrNull()
+    }
+
+    private fun formatIntervalValue(value: Double, decimals: Int): String {
+        val formatted = String.format(Locale.US, "%.${decimals}f", value)
+        val trimmed = formatted.trimEnd('0').trimEnd('.')
+        return if (trimmed.isEmpty() || trimmed == "-0") "0" else trimmed
     }
 
     private fun simpleListener(onChanged: (Int) -> Unit) = object : SeekBar.OnSeekBarChangeListener {
@@ -1110,6 +1491,11 @@ class FloatBallSettingsActivity : Activity() {
             }
             return
         }
+        if (requestCode == REQUEST_SLIDESHOW_PICK) {
+            if (resultCode == RESULT_OK) importSlideshowPicked(data)
+            showSlideshowDialog()
+            return
+        }
         val managedPicker = requestCode == REQUEST_MANAGER_STATIC || requestCode == REQUEST_MANAGER_GIF
         if (!managedPicker || resultCode != RESULT_OK) return
         val isGif = requestCode == REQUEST_MANAGER_GIF
@@ -1122,6 +1508,36 @@ class FloatBallSettingsActivity : Activity() {
         refreshFloatBallIcon()
         render()
         if (managedPicker) showIconManager(mode)
+    }
+
+    /** Adds gallery picks to the slideshow only; the ball icon list stays unchanged. */
+    private fun importSlideshowPicked(data: Intent?) {
+        val picked = buildList {
+            data?.data?.let(::add)
+            data?.clipData?.let { clip ->
+                for (index in 0 until clip.itemCount) add(clip.getItemAt(index).uri)
+            }
+        }.distinct().filterNot { uri ->
+            val type = runCatching { contentResolver.getType(uri) }.getOrNull()
+            type?.equals("image/gif", ignoreCase = true) == true
+        }
+        if (picked.isEmpty()) return
+        picked.forEach { uri ->
+            runCatching {
+                contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            }
+        }
+        val saved = FloatBallIconFiles.importStatic(this, picked)
+        // Copying into app storage is an upgrade; the picker URI still works
+        // for this session, so never drop the pick if copying fails.
+        val imported = saved.ifEmpty { picked.map(Uri::toString) }
+        val existing = AppPrefs.floatBallSlideshowUris(this)
+        AppPrefs.setFloatBallSlideshowUris(this, (existing + imported).distinct())
+        refreshFloatBallIcon()
+        render()
     }
 
     private fun refreshFloatBallIcon() {
@@ -1186,10 +1602,9 @@ class FloatBallSettingsActivity : Activity() {
     private fun dp(value: Int): Int = GlassUi.dp(this, value)
 
     companion object {
-        private const val SETTINGS_TAB_BALL = "ball"
-        private const val SETTINGS_TAB_IDLE = "idle"
         private const val REQUEST_CROP = 103
         private const val REQUEST_MANAGER_STATIC = 104
         private const val REQUEST_MANAGER_GIF = 105
+        private const val REQUEST_SLIDESHOW_PICK = 106
     }
 }

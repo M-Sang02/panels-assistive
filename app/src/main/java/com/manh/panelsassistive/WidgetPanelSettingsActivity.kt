@@ -3,10 +3,12 @@ package com.manh.panelsassistive
 import android.app.Activity
 import android.appwidget.AppWidgetHost
 import android.appwidget.AppWidgetManager
+import android.content.ClipData
 import android.content.ComponentName
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -127,9 +129,18 @@ class WidgetPanelSettingsActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(18), dp(16), dp(18), dp(28))
         }
-        content.addView(text(getString(R.string.brand_name), 11, GlassUi.ACCENT, true).apply {
-            letterSpacing = 0.18f
-        })
+        content.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(text(getString(R.string.brand_name), 11, GlassUi.ACCENT, true).apply {
+                letterSpacing = 0.18f
+            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            addView(GlassUi.homeButton(this@WidgetPanelSettingsActivity),
+                LinearLayout.LayoutParams(dp(36), dp(36)))
+        }, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ))
         content.addView(text(
             getString(if (landscape) R.string.landscape_panel_editor else R.string.widget_panel_editor),
             24,
@@ -172,11 +183,15 @@ class WidgetPanelSettingsActivity : Activity() {
             LinearLayout.LayoutParams.WRAP_CONTENT
         ))
         content.addView(LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
+            orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
             lateinit var previewButton: FrameLayout
             lateinit var addButton: FrameLayout
             lateinit var editButton: FrameLayout
+            lateinit var moveOnlyButton: FrameLayout
+            lateinit var resizeOnlyButton: FrameLayout
+            lateinit var deleteOnlyButton: FrameLayout
+            lateinit var modeRow: LinearLayout
             fun refreshButtons() {
                 previewButton.background = GlassUi.tabSurface(
                     this@WidgetPanelSettingsActivity,
@@ -188,26 +203,31 @@ class WidgetPanelSettingsActivity : Activity() {
                 )
                 editButton.background = GlassUi.tabSurface(
                     this@WidgetPanelSettingsActivity,
-                    editMode == EditMode.ALL || editMode == EditMode.DELETE
+                    editMode == EditMode.ALL
+                )
+                moveOnlyButton.background = GlassUi.tabSurface(
+                    this@WidgetPanelSettingsActivity,
+                    editMode == EditMode.MOVE
+                )
+                resizeOnlyButton.background = GlassUi.tabSurface(
+                    this@WidgetPanelSettingsActivity,
+                    editMode == EditMode.RESIZE
+                )
+                deleteOnlyButton.background = GlassUi.tabSurface(
+                    this@WidgetPanelSettingsActivity,
+                    editMode == EditMode.DELETE
                 )
                 editButton.contentDescription = getString(
                     if (editingPreview) R.string.finish_editing_panel else R.string.edit_panel_items
                 )
+                modeRow.visibility = if (editingPreview) View.VISIBLE else View.GONE
             }
             refreshEditorButtons = { refreshButtons() }
             previewButton = editorButton("eye", R.string.preview_panel_outside_app) {
                 previewPopup()
             }
-            previewButton.setOnLongClickListener {
-                toggleEditMode(EditMode.MOVE)
-                true
-            }
             addButton = editorButton("plus", R.string.add_panel_item) {
                 showAddItemDialog(nextAvailablePosition())
-            }
-            addButton.setOnLongClickListener {
-                toggleEditMode(EditMode.RESIZE)
-                true
             }
             editButton = editorButton(
                 "pencil",
@@ -215,23 +235,53 @@ class WidgetPanelSettingsActivity : Activity() {
             ) {
                 toggleEditMode(EditMode.ALL)
             }
-            editButton.setOnLongClickListener {
-                toggleEditMode(EditMode.DELETE)
-                true
+            moveOnlyButton = editorButton("move", R.string.move_panel_item) {
+                toggleEditMode(EditMode.MOVE)
             }
-            addView(previewButton, LinearLayout.LayoutParams(0, dp(44), 1f).apply {
-                marginEnd = dp(6)
-            })
-            addView(addButton, LinearLayout.LayoutParams(0, dp(44), 1f).apply {
-                setMargins(dp(6), 0, dp(6), 0)
-            })
-            addView(editButton, LinearLayout.LayoutParams(0, dp(44), 1f).apply {
-                marginStart = dp(6)
-            })
+            resizeOnlyButton = editorButton("expand", R.string.resize_panel_item) {
+                toggleEditMode(EditMode.RESIZE)
+            }
+            deleteOnlyButton = editorButton("trash", R.string.remove_panel_item) {
+                toggleEditMode(EditMode.DELETE)
+            }
+            val mainRow = LinearLayout(this@WidgetPanelSettingsActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER
+                addView(previewButton, LinearLayout.LayoutParams(0, dp(44), 1f).apply {
+                    marginEnd = dp(6)
+                })
+                addView(addButton, LinearLayout.LayoutParams(0, dp(44), 1f).apply {
+                    setMargins(dp(6), 0, dp(6), 0)
+                })
+                addView(editButton, LinearLayout.LayoutParams(0, dp(44), 1f).apply {
+                    marginStart = dp(6)
+                })
+            }
+            modeRow = LinearLayout(this@WidgetPanelSettingsActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER
+                addView(moveOnlyButton, LinearLayout.LayoutParams(0, dp(44), 1f).apply {
+                    marginEnd = dp(6)
+                })
+                addView(resizeOnlyButton, LinearLayout.LayoutParams(0, dp(44), 1f).apply {
+                    setMargins(dp(6), 0, dp(6), 0)
+                })
+                addView(deleteOnlyButton, LinearLayout.LayoutParams(0, dp(44), 1f).apply {
+                    marginStart = dp(6)
+                })
+            }
+            addView(mainRow, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                dp(44)
+            ))
+            addView(modeRow, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                dp(44)
+            ).apply { topMargin = dp(6) })
             refreshButtons()
         }, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT,
-            dp(52)
+            LinearLayout.LayoutParams.WRAP_CONTENT
         ))
         val scroll = ScrollView(this).apply {
             isFillViewport = true
@@ -255,7 +305,11 @@ class WidgetPanelSettingsActivity : Activity() {
         }
 
     private fun toggleEditMode(mode: EditMode) {
-        editMode = if (editMode == mode) EditMode.NONE else mode
+        editMode = when {
+            mode == EditMode.ALL && editingPreview -> EditMode.NONE
+            editMode == mode -> EditMode.NONE
+            else -> mode
+        }
         refreshEditorButtons?.invoke()
         renderPreview()
         Toast.makeText(
@@ -651,6 +705,15 @@ class WidgetPanelSettingsActivity : Activity() {
     }
 
     private fun settingsCard(): LinearLayout = glassCard().apply {
+        addView(styledSwitch(
+            R.string.quick_panel_settings,
+            AppPrefs.quickPanelSettingsEnabled(this@WidgetPanelSettingsActivity)
+        ) { checked ->
+            AppPrefs.setQuickPanelSettingsEnabled(this@WidgetPanelSettingsActivity, checked)
+        })
+        addView(text(getString(R.string.quick_panel_settings_description), 12, secondary).apply {
+            setPadding(0, dp(2), 0, dp(6))
+        })
         addView(styledSwitch(R.string.show_panel_labels, AppPrefs.showPanelLabels(this@WidgetPanelSettingsActivity)) { checked ->
             AppPrefs.setShowPanelLabels(this@WidgetPanelSettingsActivity, checked)
             renderPreview()
@@ -875,27 +938,53 @@ class WidgetPanelSettingsActivity : Activity() {
         }
     }
 
-    /** Glass panel chooser: tap a row to edit it, "…" for rename / duplicate / delete. */
+    /** Glass panel chooser: tap a row to edit it, hold and drag to reorder, "…" for more. */
     private fun showPanelPickerSheet() {
         val sheet = GlassDialogs.sheet(
             this,
             "Chọn bảng",
-            "Chạm để chỉnh bảng đó · dấu … để đổi tên, nhân bản hoặc xoá."
+            "Chạm để chỉnh bảng đó · nhấn giữ rồi kéo để đổi thứ tự · dấu … để đổi tên, nhân bản hoặc xoá."
         )
         val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        val pages = AppPrefs.panelPages(this, landscape)
-        val listHeight = minOf(dp(300), dp(58) * pages.size + dp(4))
+        fun renderRows() {
+            list.removeAllViews()
+            AppPrefs.panelPages(this, landscape).forEachIndexed { index, page ->
+                list.addView(panelPickerRow(page, index, sheet) {
+                    renderRows()
+                    renderPanelPicker()
+                })
+            }
+        }
         sheet.content.addView(ScrollView(this).apply {
             isVerticalScrollBarEnabled = false
             addView(list)
-        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, listHeight))
-        pages.forEach { page ->
-            list.addView(panelPickerRow(page, sheet))
-        }
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(300)))
+        renderRows()
         sheet.show()
     }
 
-    private fun panelPickerRow(page: WidgetPanelPage, sheet: GlassDialogs.Sheet): LinearLayout {
+    @Suppress("DEPRECATION")
+    private val dragOriginals = mutableMapOf<View, android.graphics.drawable.Drawable?>()
+
+    private fun startPanelRowDrag(view: View, index: Int): Boolean {
+        // Darken the row that is being moved so the user sees the source.
+        dragOriginals[view] = view.background
+        view.background = GlassUi.dragSurface(this, 12)
+        val clip = ClipData.newPlainText("panel-index", index.toString())
+        val shadow = View.DragShadowBuilder(view)
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            view.startDragAndDrop(clip, shadow, view, 0)
+        } else {
+            view.startDrag(clip, shadow, view, 0)
+        }
+    }
+
+    private fun panelPickerRow(
+        page: WidgetPanelPage,
+        index: Int,
+        sheet: GlassDialogs.Sheet,
+        onReordered: () -> Unit
+    ): LinearLayout {
         val isCurrent = page.id == AppPrefs.currentPanelId(this, landscape)
         val items = page.items.size
         return LinearLayout(this).apply {
@@ -904,10 +993,48 @@ class WidgetPanelSettingsActivity : Activity() {
             setPadding(dp(8), dp(6), dp(4), dp(6))
             isClickable = true
             isFocusable = true
+            tag = index
             setOnClickListener {
                 AppPrefs.setCurrentPanel(this@WidgetPanelSettingsActivity, landscape, page.id)
                 sheet.dismiss()
                 render()
+            }
+            setOnLongClickListener {
+                startPanelRowDrag(this, index)
+            }
+            setOnDragListener { target, event ->
+                when (event.action) {
+                    android.view.DragEvent.ACTION_DRAG_STARTED -> true
+                    android.view.DragEvent.ACTION_DRAG_ENTERED -> {
+                        target.alpha = 0.65f
+                        true
+                    }
+                    android.view.DragEvent.ACTION_DRAG_EXITED -> {
+                        target.alpha = 1f
+                        true
+                    }
+                    android.view.DragEvent.ACTION_DROP -> {
+                        val from = (event.localState as? View)?.tag as? Int
+                        val to = target.tag as? Int
+                        target.alpha = 1f
+                        if (from != null && to != null && from != to) {
+                            AppPrefs.movePanel(
+                                this@WidgetPanelSettingsActivity,
+                                landscape,
+                                from,
+                                to
+                            )
+                            onReordered()
+                        }
+                        true
+                    }
+                    android.view.DragEvent.ACTION_DRAG_ENDED -> {
+                        target.alpha = 1f
+                        target.background = dragOriginals.remove(target)
+                        true
+                    }
+                    else -> true
+                }
             }
             addView(GlassUi.iconTile(this@WidgetPanelSettingsActivity, "layout-grid", 34, 18))
             addView(LinearLayout(this@WidgetPanelSettingsActivity).apply {
@@ -926,6 +1053,10 @@ class WidgetPanelSettingsActivity : Activity() {
                     secondary
                 ).apply { setPadding(0, dp(2), 0, 0) })
             }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            addView(
+                LucideGlyphView(this@WidgetPanelSettingsActivity, "grip", secondary),
+                LinearLayout.LayoutParams(dp(18), dp(18))
+            )
             addView(panelIconAction("more-vertical", R.string.panel_actions) {
                 sheet.dismiss()
                 showPanelRowActions(page)
@@ -1348,8 +1479,9 @@ class WidgetPanelSettingsActivity : Activity() {
             previewGrid,
             getString(R.string.panel_item_removed),
             onUndo = {
-                AppPrefs.addPanelItem(this, landscape, page.id, item)
-                renderPreview()
+                val restored = AppPrefs.restorePanelItem(this, landscape, page.id, item)
+                if (restored) renderPreview()
+                restored
             },
             onExpire = {
                 if (item.type == PanelItemType.WIDGET) {

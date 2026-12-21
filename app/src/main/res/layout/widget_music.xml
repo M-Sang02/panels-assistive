@@ -19,12 +19,12 @@
         android:layout_height="match_parent"
         android:gravity="center"
         android:orientation="vertical"
-        android:padding="8dp">
+        android:padding="6dp">
 
         <ImageView
             android:id="@+id/widget_art"
-            android:layout_width="52dp"
-            android:layout_height="52dp"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
             android:scaleType="fitCenter"
             android:contentDescription="Ảnh bìa" />
 
@@ -33,7 +33,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginStart="10dp"
-            android:layout_marginTop="5dp"
+            android:layout_marginTop="3dp"
             android:layout_marginEnd="10dp"
             android:ellipsize="end"
             android:gravity="center"
@@ -54,7 +54,6 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginStart="12dp"
-            android:layout_marginTop="1dp"
             android:layout_marginEnd="12dp"
             android:ellipsize="end"
             android:gravity="center"
@@ -71,15 +70,15 @@
 
         <LinearLayout
             android:layout_width="wrap_content"
-            android:layout_height="34dp"
-            android:layout_marginTop="6dp"
+            android:layout_height="30dp"
+            android:layout_marginTop="4dp"
             android:gravity="center"
             android:orientation="horizontal">
 
             <ImageButton
                 android:id="@+id/widget_prev"
-                android:layout_width="26dp"
-                android:layout_height="26dp"
+                android:layout_width="24dp"
+                android:layout_height="24dp"
                 android:background="@android:color/transparent"
                 android:contentDescription="Bài trước"
                 android:padding="0dp"
@@ -87,10 +86,10 @@
                 android:src="@android:color/transparent" />
 
             <FrameLayout
-                android:layout_width="34dp"
-                android:layout_height="34dp"
-                android:layout_marginStart="12dp"
-                android:layout_marginEnd="12dp">
+                android:layout_width="30dp"
+                android:layout_height="30dp"
+                android:layout_marginStart="10dp"
+                android:layout_marginEnd="10dp">
 
                 <ImageView
                     android:id="@+id/widget_play_bg"
@@ -112,8 +111,8 @@
 
             <ImageButton
                 android:id="@+id/widget_next"
-                android:layout_width="26dp"
-                android:layout_height="26dp"
+                android:layout_width="24dp"
+                android:layout_height="24dp"
                 android:background="@android:color/transparent"
                 android:contentDescription="Bài tiếp theo"
                 android:padding="0dp"

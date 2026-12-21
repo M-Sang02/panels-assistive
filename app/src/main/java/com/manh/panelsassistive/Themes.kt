@@ -189,6 +189,7 @@ class PanelsApp : Application() {
         WidgetLevelObserver.ensure(this)
         HideFromRecents.install(this)
         NotificationChannels.ensure(this)
+        KeepScreenOn.apply(this)
     }
 }
 

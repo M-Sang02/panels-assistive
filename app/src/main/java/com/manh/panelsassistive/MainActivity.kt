@@ -36,7 +36,7 @@ class MainActivity : Activity() {
         window.statusBarColor = background
         window.navigationBarColor = background
         if (intent.getBooleanExtra(EXTRA_REQUEST_OVERLAY_PERMISSION, false) &&
-            !Settings.canDrawOverlays(this)
+            !AppPrefs.hasOverlayPermission(this)
         ) {
             intent.removeExtra(EXTRA_REQUEST_OVERLAY_PERMISSION)
             AppPrefs.setPendingOverlayEnable(this, true)
@@ -54,17 +54,31 @@ class MainActivity : Activity() {
         super.onResume()
         window.statusBarColor = GlassUi.PAGE_COLOR
         window.navigationBarColor = GlassUi.PAGE_COLOR
-        if (AppPrefs.floatBallEnabled(this) && !Settings.canDrawOverlays(this)) {
+        if (AppPrefs.floatBallEnabled(this) && !AppPrefs.hasOverlayPermission(this)) {
             FloatBallService.stop(this)
         }
-        if (AppPrefs.takePendingOverlayEnable(this) && Settings.canDrawOverlays(this)) {
+        val modeBefore = AppPrefs.floatBallDisplayMode(this)
+        val modeAfter = AppPrefs.syncFloatBallDisplayMode(this)
+        if (modeBefore != modeAfter && FloatBallService.running) {
+            FloatBallService.refreshOverlayLevel(this)
+        }
+        if (AppPrefs.takePendingOverlayEnable(this) && AppPrefs.hasOverlayPermission(this)) {
             FloatBallService.start(this)
         }
         if (AppPrefs.applyPendingImageWidgets(this) > 0) {
             GlassWidgets.refreshAll(this)
             Toast.makeText(this, "Đã khôi phục nội dung widget ảnh.", Toast.LENGTH_SHORT).show()
         }
-        val previousScroll = settingsScroll?.scrollY ?: settingsScrollByTab[settingsTab] ?: 0
+        val openHome = intent.getBooleanExtra(EXTRA_OPEN_HOME, false)
+        if (openHome) {
+            intent.removeExtra(EXTRA_OPEN_HOME)
+            settingsTab = SettingsScreen.Tab.ACTIONS_AND_PANELS
+            settingsScrollByTab.clear()
+            settingsScroll = null
+        }
+        val previousScroll = if (openHome) 0 else {
+            settingsScroll?.scrollY ?: settingsScrollByTab[settingsTab] ?: 0
+        }
         settingsScrollByTab[settingsTab] = previousScroll
         renderSettings(previousScroll)
         launchRequestedPicker()
@@ -341,7 +355,7 @@ class MainActivity : Activity() {
                 if (serialized.isBlank()) throw java.io.IOException("Empty settings backup.")
                 AppPrefs.importSettings(this, serialized)
                 if (AppPrefs.floatBallEnabled(this)) {
-                    if (Settings.canDrawOverlays(this)) {
+                    if (AppPrefs.hasOverlayPermission(this)) {
                         FloatBallService.start(this)
                     } else {
                         AppPrefs.setPendingOverlayEnable(this, true)
@@ -482,6 +496,8 @@ class MainActivity : Activity() {
             "com.manh.panelsassistive.extra.RECORDING_OVERLAY_REQUESTED"
         const val EXTRA_SHORTCUT_ACTION =
             "com.manh.panelsassistive.extra.SHORTCUT_ACTION"
+        const val EXTRA_OPEN_HOME =
+            "com.manh.panelsassistive.extra.OPEN_HOME"
         private const val REQUEST_CAMERA = 41
         private const val REQUEST_FLOAT_ICON_STATIC = 42
         private const val REQUEST_FLOAT_ICON_GIF = 43

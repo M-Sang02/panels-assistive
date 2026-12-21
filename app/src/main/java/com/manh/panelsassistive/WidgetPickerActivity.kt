@@ -48,6 +48,7 @@ class WidgetPickerActivity : Activity() {
     private var panelId: String = ""
     private var targetPosition: Int = -1
     private var expansionSlot: Int = -1
+    private var radialSlot: Int = -1
     private var actionPickerTarget: String? = null
     private var currentType: String = PanelItemType.WIDGET
     private var pauseAccessibilityBeforeLaunch = false
@@ -73,6 +74,7 @@ class WidgetPickerActivity : Activity() {
             ?: AppPrefs.currentPanelId(this, landscapeLayout)
         targetPosition = intent.getIntExtra(EXTRA_POSITION, -1)
         expansionSlot = intent.getIntExtra(EXTRA_EXPANSION_SLOT, -1)
+        radialSlot = intent.getIntExtra(EXTRA_RADIAL_SLOT, -1)
         actionPickerTarget = intent.getStringExtra(EXTRA_ACTION_PICKER_TARGET)
         currentType = intent.getStringExtra(EXTRA_ITEM_TYPE) ?: PanelItemType.WIDGET
         val initialAppAction = ActionDispatcher.selectedAppAction(
@@ -338,6 +340,8 @@ class WidgetPickerActivity : Activity() {
                         chooseNavAction(action.label)
                     } else if (action.id == ActionDispatcher.HIDE_FLOAT_BALL) {
                         chooseHideDuration()
+                    } else if (action.id == ActionDispatcher.ADVANCED_SHORTCUTS) {
+                        chooseAdvancedShortcut()
                     } else if (action.id == ActionDispatcher.ROTATION_360) {
                         chooseRotationMode()
                     } else {
@@ -373,6 +377,13 @@ class WidgetPickerActivity : Activity() {
                 ActionDispatcher.hideBallId(minutes),
                 ActionDispatcher.hideBallLabel(this, minutes)
             )
+        }
+    }
+
+    /** The advanced row opens its own list; the chosen concrete shortcut is saved. */
+    private fun chooseAdvancedShortcut() {
+        ActionDispatcher.pickAdvancedShortcut(this, null) { choice ->
+            saveAction(choice.id, choice.label)
         }
     }
 
@@ -1143,6 +1154,11 @@ class WidgetPickerActivity : Activity() {
             AppPrefs.setQuickTileSecondaryAction(this, action)
             return true
         }
+        if (target == ACTION_PICKER_EDGE_SIDEBAR) {
+            EdgeSidebarPrefs.setAction(this, action)
+            EdgeSidebarHost.sync(this)
+            return true
+        }
         if (target.startsWith(ACTION_PICKER_TAP_PREFIX)) {
             val count = target.removePrefix(ACTION_PICKER_TAP_PREFIX).toIntOrNull()
             if (count != null) {
@@ -1151,15 +1167,15 @@ class WidgetPickerActivity : Activity() {
             }
         }
         if (target == GestureSettingsActivity.ACTION_PICKER_RADIAL) {
-            val items = AppPrefs.radialMenuItems(this)
-            if (items.size >= AppPrefs.RADIAL_MENU_MAX_ITEMS) {
+            val item = RadialMenuItem(type, value, label, pauseAccessibility)
+            if (radialSlot in 0 until AppPrefs.RADIAL_MENU_SLOT_COUNT) {
+                AppPrefs.setRadialMenuSlot(this, radialSlot, item)
+                return true
+            }
+            if (!AppPrefs.addRadialMenuItem(this, item)) {
                 Toast.makeText(this, R.string.radial_menu_max_items, Toast.LENGTH_SHORT).show()
                 return false
             }
-            AppPrefs.setRadialMenuItems(
-                this,
-                items + RadialMenuItem(type, value, label, pauseAccessibility)
-            )
             return true
         }
         val gesture = Gesture.values().firstOrNull { it.preferenceKey == target }
@@ -1367,11 +1383,14 @@ class WidgetPickerActivity : Activity() {
         const val EXTRA_PANEL_ID = "com.manh.panelsassistive.extra.PANEL_ID"
         const val EXTRA_POSITION = "com.manh.panelsassistive.extra.POSITION"
         const val EXTRA_EXPANSION_SLOT = "com.manh.panelsassistive.extra.EXPANSION_SLOT"
+        const val EXTRA_RADIAL_SLOT = "com.manh.panelsassistive.extra.RADIAL_SLOT"
         const val EXTRA_ACTION_PICKER_TARGET = "com.manh.panelsassistive.extra.ACTION_PICKER_TARGET"
         const val EXTRA_INITIAL_ACTION = "com.manh.panelsassistive.extra.INITIAL_ACTION"
         const val ACTION_PICKER_ASSISTANT = "assistant"
         const val ACTION_PICKER_QUICK_TILE_PRIMARY = "quick_tile_primary"
         const val ACTION_PICKER_QUICK_TILE_SECONDARY = "quick_tile_secondary"
+        /** Edge handle action, shared with the gesture action list. */
+        const val ACTION_PICKER_EDGE_SIDEBAR = "edge_sidebar"
         /** Followed by the tap count, e.g. "tap_5" for the custom tap gesture. */
         const val ACTION_PICKER_TAP_PREFIX = "tap_"
         const val EXTRA_ITEM_TYPE = "com.manh.panelsassistive.extra.PANEL_ITEM_TYPE"
