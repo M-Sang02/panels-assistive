@@ -99,7 +99,7 @@ object EdgeSidebarPrefs {
 
     /** Thickness of the visible bar in dp; it grows left and right. */
     fun barThicknessDp(context: Context) =
-        store(context).getInt(KEY_HANDLE_THICKNESS, 4).coerceIn(2, 16)
+        store(context).getInt(KEY_HANDLE_THICKNESS, 6).coerceIn(2, 16)
 
     fun setBarThicknessDp(context: Context, value: Int) {
         store(context).edit().putInt(KEY_HANDLE_THICKNESS, value.coerceIn(2, 16)).apply()
@@ -154,7 +154,8 @@ object EdgeSidebarPrefs {
     }
 
     // Landscape mode: its own length and touch width, bar centred on the edge.
-    fun landscapeEnabled(context: Context) = store(context).getBoolean(KEY_LANDSCAPE, false)
+    // It is on by default, so the handle always sits in the middle in landscape.
+    fun landscapeEnabled(context: Context) = store(context).getBoolean(KEY_LANDSCAPE, true)
 
     fun setLandscapeEnabled(context: Context, enabled: Boolean) {
         store(context).edit().putBoolean(KEY_LANDSCAPE, enabled).apply()
@@ -201,7 +202,7 @@ object EdgeSidebarPrefs {
     /** Snapshot used by the overlay component; it follows the screen rotation. */
     fun config(context: Context): EdgeSidebarConfig {
         val prefs = store(context)
-        val rotated = isLandscape(context) && prefs.getBoolean(KEY_LANDSCAPE, false)
+        val rotated = isLandscape(context) && prefs.getBoolean(KEY_LANDSCAPE, true)
         return EdgeSidebarConfig(
             edge = prefs.getInt(KEY_EDGE, EDGE_RIGHT).coerceIn(0, 1),
             landscape = rotated,
@@ -215,7 +216,7 @@ object EdgeSidebarPrefs {
             } else {
                 prefs.getInt(KEY_HANDLE_LENGTH, 72).coerceIn(24, 240)
             },
-            barThicknessDp = prefs.getInt(KEY_HANDLE_THICKNESS, 4).coerceIn(2, 16),
+            barThicknessDp = prefs.getInt(KEY_HANDLE_THICKNESS, 6).coerceIn(2, 16),
             positionPercent = if (rotated) 50 else prefs.getInt(KEY_POSITION, 50).coerceIn(0, 100),
             color = prefs.getInt(KEY_COLOR, Color.rgb(24, 41, 61)),
             colorOpacity = prefs.getInt(KEY_COLOR_OPACITY, 80).coerceIn(0, 100),
@@ -335,8 +336,9 @@ class EdgeSidebar(context: Context) {
         if (stripAttached || covered) return
         val stripWidth = dp(config.stripWidthDp)
         val barLength = dp(config.barLengthDp)
-        // The touch area follows the bar plus a small margin at both ends.
-        val stripHeight = barLength + dp(20)
+        // The touch area is exactly the bar, so a swipe works only where the
+        // bar is drawn and it grows when the bar grows.
+        val stripHeight = barLength
         val handle = FrameLayout(appContext).apply {
             background = null
             contentDescription = "Kéo để chạy hành động thanh bên"
@@ -348,7 +350,7 @@ class EdgeSidebar(context: Context) {
             FrameLayout.LayoutParams(
                 dp(config.barThicknessDp),
                 barLength,
-                Gravity.CENTER
+                Gravity.CENTER_VERTICAL or if (isLeftEdge) Gravity.START else Gravity.END
             )
         )
         stripHandle = bar
@@ -427,7 +429,7 @@ class EdgeSidebar(context: Context) {
                 // Small inward pull so the drag reads as a real gesture.
                 stripParams?.let { params ->
                     params.x = dp(EdgeSidebarPrefs.STRIP_GAP_DP) + inward.toInt()
-                        .coerceIn(0, dp(6))
+                        .coerceIn(0, dp(TRIGGER_DP))
                     stripView?.let { runCatching { windowManager.updateViewLayout(it, params) } }
                 }
                 return true
@@ -468,7 +470,8 @@ class EdgeSidebar(context: Context) {
     private fun paintHandle(rested: Boolean = false) {
         val handle = stripHandle ?: return
         handle.background = GradientDrawable().apply {
-            cornerRadius = dp(2).toFloat()
+            // Rounded ends, like the bar in the reference picture.
+            cornerRadius = dp(config.barThicknessDp) / 2f
             setColor(withAlpha(config.color, config.colorOpacity))
             if (config.borderEnabled) {
                 setStroke(dp(1).coerceAtLeast(1), withAlpha(config.borderColor, config.borderOpacity))

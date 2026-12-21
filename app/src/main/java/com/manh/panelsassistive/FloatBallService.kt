@@ -338,6 +338,12 @@ class FloatBallService : Service() {
                 AppPrefs.setFloatBallEnabled(this, false)
                 AppPrefs.setFloatBallHiddenUntil(this, 0L)
                 cancelBallNotifications()
+                if (EdgeSidebarPrefs.enabled(this) && AppPrefs.hasOverlayPermission(this)) {
+                    // Only the ball goes away. The edge handle keeps this service.
+                    removePopup()
+                    keepFloatBallAvailable()
+                    return START_STICKY
+                }
                 stopSelf()
                 return START_NOT_STICKY
             }
@@ -388,7 +394,7 @@ class FloatBallService : Service() {
             ACTION_RECORDING_STOPPED -> {
                 if (AppPrefs.floatBallEnabled(this)) {
                     showFloatBall()
-                } else if (popup == null) {
+                } else if (popup == null && !EdgeSidebarPrefs.enabled(this)) {
                     stopSelf(startId)
                     return START_NOT_STICKY
                 }
@@ -1995,7 +2001,9 @@ class FloatBallService : Service() {
                     }, SCREEN_SEARCH_RESTORE_DELAY_MS)
                 } else {
                     screenSearchActive = false
-                    if (!BackgroundRecordingService.isActive) stopSelf()
+                    if (!BackgroundRecordingService.isActive && !EdgeSidebarPrefs.enabled(this)) {
+                        stopSelf()
+                    }
                 }
             }
         }, SCREEN_SEARCH_HIDE_DELAY_MS)
@@ -5266,10 +5274,9 @@ class FloatBallService : Service() {
 
     /** Keeps the ball's close glyph in sync with the open overlay surface. */
     private fun refreshFloatBallCloseState() {
+        // The ball only changes its own glyph. The edge handle is independent,
+        // so opening a panel never hides it.
         floatBall?.setCloseState(overlaySurface != OverlaySurface.NONE)
-        // The edge handle hides while a panel needs the space, so two controls
-        // never sit on the same screen.
-        EdgeSidebarHost.setCovered(this, overlaySurface != OverlaySurface.NONE)
     }
 
 
@@ -6509,6 +6516,11 @@ class FloatBallService : Service() {
 
         fun stop(context: Context) {
             AppPrefs.setFloatBallEnabled(context, false)
+            // The edge handle runs in this service too. Keep it while it is on.
+            if (running && EdgeSidebarPrefs.enabled(context)) {
+                runCatching { start(context, ACTION_STOP) }
+                return
+            }
             context.stopService(Intent(context, FloatBallService::class.java))
         }
 

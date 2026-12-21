@@ -1,5 +1,13 @@
 # Panels Assistive v0.3.0
 
+## 2026-12-20 (6) — Thanh bên tách hẳn bóng nổi, vùng chạm theo nút, kiểu thanh giống ảnh
+
+- Màn hình ngang: nút luôn căn giữa mép (`positionPercent = 50` khi `landscape`), không dùng vị trí dọc của màn dọc. Chế độ ngang mặc định bật (`KEY_LANDSCAPE` mặc định `true`).
+- Bóng nổi và thanh bên không còn liên quan: bỏ `EdgeSidebarHost.setCovered(...)` trong `refreshFloatBallCloseState()`, nên mở bảng/menu vòng không ẩn thanh bên.
+- Tắt bóng nổi không còn dừng service: `FloatBallService.stop()` chỉ gửi `ACTION_STOP` khi thanh bên đang bật; nhánh `ACTION_STOP` gọi `keepFloatBallAvailable()` thay vì `stopSelf()`. Các chỗ `stopSelf()` sau khi tắt bóng (dừng ghi màn hình, kết thúc tìm kiếm màn hình) cũng kiểm thêm `EdgeSidebarPrefs.enabled`.
+- Vùng chạm = đúng chiều dài nút (bỏ phần cộng thêm 20dp), nên vuốt chỉ ăn trong khoảng nút hiển thị và dài ra khi tăng "Chiều dài nút".
+- Nút vẽ sát mép trong vùng chạm (trái/phải theo mép), bo tròn hai đầu bằng nửa độ dày, độ dày mặc định 6dp. Kéo vào thì nút chạy theo ngón tay tới 24dp (bằng ngưỡng chạy hành động) rồi bật lại.
+
 ## 2026-12-20 (5) — Thanh bên: kích thước nút, vị trí, viền, chế độ ngang
 
 - Bỏ dòng "Tự động đổi bên" trong cài đặt bóng nổi (mục "gim vào cạnh bên" đã bỏ trước đó). `AppPrefs.floatBallAutoMirror` vẫn còn trong mã nhưng không còn màn hình.
