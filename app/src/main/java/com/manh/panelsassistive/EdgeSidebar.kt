@@ -8,6 +8,7 @@ import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.PixelFormat
+import android.graphics.Rect
 import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
@@ -273,6 +274,13 @@ class EdgeSidebar(context: Context) {
     private var lockedHorizontal = false
     private var maxInward = 0f
 
+    // System bar insets, read from the handle window. They keep the bar out of
+    // the status bar and the navigation bar, so a swipe is never blocked there.
+    private var insetTop = 0
+    private var insetBottom = 0
+    private var insetLeft = 0
+    private var insetRight = 0
+
     private val restRunnable = Runnable { paintHandle(rested = true) }
 
     /** Rebuilds the handle when the screen rotates, for the landscape mode. */
@@ -355,30 +363,83 @@ class EdgeSidebar(context: Context) {
         )
         stripHandle = bar
         paintHandle()
-        val gap = dp(EdgeSidebarPrefs.STRIP_GAP_DP)
         val params = WindowManager.LayoutParams(
             stripWidth,
             stripHeight,
             overlayType(),
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or if (isLeftEdge) Gravity.START else Gravity.END
-            x = gap
+            x = stripGap() + edgeInset()
             y = barTop(stripHeight)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                layoutInDisplayCutoutMode =
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
         }
         runCatching { windowManager.addView(handle, params) }.onFailure { return }
         stripView = handle
         stripParams = params
         stripAttached = true
+        // Keep the whole bar out of the system back gesture area.
+        handle.addOnLayoutChangeListener(object : View.OnLayoutChangeListener {
+            override fun onLayoutChange(
+                view: View,
+                left: Int, top: Int, right: Int, bottom: Int,
+                oldLeft: Int, oldTop: Int, oldRight: Int, oldBottom: Int
+            ) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && view.width > 0) {
+                    view.systemGestureExclusionRects =
+                        listOf(Rect(0, 0, view.width, view.height))
+                }
+            }
+        })
+        handle.post { syncInsets(handle) }
     }
 
+    /** Reads the system bars and re-lays the bar inside the safe area. */
+    private fun syncInsets(view: View) {
+        if (stripView !== view) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            view.rootWindowInsets?.let { insets ->
+                @Suppress("DEPRECATION")
+                val bars = insets.systemWindowInsets
+                insetTop = bars.top
+                @Suppress("DEPRECATION")
+                insetBottom = bars.bottom
+                @Suppress("DEPRECATION")
+                insetLeft = bars.left
+                @Suppress("DEPRECATION")
+                insetRight = bars.right
+            }
+        }
+        val params = stripParams ?: return
+        params.x = stripGap() + edgeInset()
+        params.y = barTop(params.height)
+        runCatching { windowManager.updateViewLayout(view, params) }
+    }
+
+    private fun stripGap(): Int = dp(EdgeSidebarPrefs.STRIP_GAP_DP)
+
+    /** Room taken by a side navigation bar in landscape, on the bar's edge. */
+    private fun edgeInset(): Int = if (isLeftEdge) insetLeft else insetRight
+
+    /**
+     * Top of the bar inside the safe area. The percent is the bar centre, so 50%
+     * is the middle of the screen; the bar never sits under a system bar.
+     */
     private fun barTop(stripHeight: Int): Int {
-        val centre = screenHeight * config.positionPercent / 100f
-        val top = (centre - stripHeight / 2f).toInt()
-        return top.coerceIn(0, max(0, screenHeight - stripHeight))
+        val margin = dp(EDGE_MARGIN_DP)
+        val top = insetTop + margin
+        val bottom = (screenHeight - insetBottom - margin).coerceAtLeast(top + stripHeight)
+        val centre = top + (bottom - top) * config.positionPercent / 100f
+        val highest = top
+        val lowest = (bottom - stripHeight).coerceAtLeast(highest)
+        return (centre - stripHeight / 2f).toInt().coerceIn(highest, lowest)
     }
 
     private fun removeStrip() {
@@ -387,6 +448,11 @@ class EdgeSidebar(context: Context) {
         stripView = null
         stripParams = null
         stripAttached = false
+        // The insets belong to the removed window; read them again on attach.
+        insetTop = 0
+        insetBottom = 0
+        insetLeft = 0
+        insetRight = 0
     }
 
     private fun overlayType(): Int =
@@ -428,7 +494,7 @@ class EdgeSidebar(context: Context) {
                 if (inward <= 0f) return true
                 // Small inward pull so the drag reads as a real gesture.
                 stripParams?.let { params ->
-                    params.x = dp(EdgeSidebarPrefs.STRIP_GAP_DP) + inward.toInt()
+                    params.x = stripGap() + edgeInset() + inward.toInt()
                         .coerceIn(0, dp(TRIGGER_DP))
                     stripView?.let { runCatching { windowManager.updateViewLayout(it, params) } }
                 }
@@ -454,7 +520,7 @@ class EdgeSidebar(context: Context) {
 
     private fun resetStripPosition() {
         val params = stripParams ?: return
-        params.x = dp(EdgeSidebarPrefs.STRIP_GAP_DP)
+        params.x = stripGap() + edgeInset()
         stripView?.let { runCatching { windowManager.updateViewLayout(it, params) } }
     }
 
@@ -462,6 +528,7 @@ class EdgeSidebar(context: Context) {
     private fun runAction() {
         val action = EdgeSidebarPrefs.action(appContext)
         if (action == ActionDispatcher.NONE || action.isBlank()) return
+        stripView?.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
         runCatching { ActionDispatcher.dispatch(appContext, action) }
     }
 
@@ -496,7 +563,10 @@ class EdgeSidebar(context: Context) {
 
     private companion object {
         /** Inward drag, in dp, that runs the assigned action. */
-        const val TRIGGER_DP = 24
+        const val TRIGGER_DP = 20
+
+        /** Free space kept between the bar and a system bar, in dp. */
+        const val EDGE_MARGIN_DP = 6
     }
 }
 
@@ -598,7 +668,7 @@ class EdgeSidebarSettingsActivity : Activity() {
                 render()
             })
             addView(label(
-                "Dải nằm sát mép, cách mép ${EdgeSidebarPrefs.STRIP_GAP_DP}dp để không kéo trượt.",
+                "Dải nằm sát mép và tự tránh thanh trạng thái, nút điều hướng.",
                 12,
                 GlassUi.TEXT_MUTED
             ).apply { setPadding(0, dp(6), 0, 0) })
@@ -670,7 +740,7 @@ class EdgeSidebarSettingsActivity : Activity() {
                 render()
             })
             addView(label(
-                "Khi máy nằm ngang, nút dùng kích thước riêng và nằm giữa mép.",
+                "Khi máy nằm ngang, nút dùng kích thước riêng, nằm giữa mép và né thanh điều hướng bên.",
                 12,
                 GlassUi.TEXT_MUTED
             ).apply { setPadding(0, dp(6), 0, 0) })
