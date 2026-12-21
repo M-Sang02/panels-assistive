@@ -995,7 +995,7 @@ class EdgeSidebarSettingsActivity : Activity() {
     private fun panelCard(): LinearLayout = GlassUi.glassCard(this).apply {
         addView(GlassUi.cardTitle(this@EdgeSidebarSettingsActivity, "Bảng thanh bên"))
         addView(label(
-            "Gán hành động “Bảng thanh bên” để kéo mở bảng đã chọn.",
+            "Gán hành động “Bảng thanh bên” để kéo mở bảng đã chọn. Bảng thanh bên là bản sao riêng của bảng tiện ích, mặc định bám vào một bên màn hình.",
             12,
             GlassUi.TEXT_MUTED
         ).apply { setPadding(0, dp(4), 0, dp(8)) })
@@ -1023,6 +1023,10 @@ class EdgeSidebarSettingsActivity : Activity() {
                 LinearLayout.LayoutParams(dp(18), dp(18))
             )
         })
+        addView(label("Bám vào", 14, GlassUi.TEXT_PRIMARY, true).apply {
+            setPadding(0, dp(10), 0, 0)
+        })
+        addView(sideEdgeTabs())
         addView(GlassUi.actionButton(
             this@EdgeSidebarSettingsActivity,
             "Mở cài đặt bảng"
@@ -1032,17 +1036,43 @@ class EdgeSidebarSettingsActivity : Activity() {
         ).apply { topMargin = dp(8) })
     }
 
+    /** Chooses the screen edge the side panel docks to. */
+    private fun sideEdgeTabs(): LinearLayout = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        setPadding(0, dp(8), 0, dp(4))
+        listOf("Bên trái", "Bên phải").forEachIndexed { index, text ->
+            addView(TextView(this@EdgeSidebarSettingsActivity).apply {
+                this.text = text
+                textSize = 13f
+                gravity = Gravity.CENTER
+                val selected = AppPrefs.sidePanelEdge(this@EdgeSidebarSettingsActivity) == index
+                setTextColor(if (selected) GlassUi.ACCENT else GlassUi.TEXT_SECONDARY)
+                setTypeface(typeface, Typeface.BOLD)
+                background = GlassUi.tabSurface(this@EdgeSidebarSettingsActivity, selected)
+                isClickable = true
+                isFocusable = true
+                minimumHeight = dp(42)
+                setOnClickListener {
+                    AppPrefs.setSidePanelEdge(this@EdgeSidebarSettingsActivity, index)
+                    render()
+                }
+            }, LinearLayout.LayoutParams(0, dp(42), 1f).apply {
+                if (index > 0) marginStart = dp(6)
+            })
+        }
+    }
+
     private fun panelSummary(): String {
-        val pages = AppPrefs.panelPages(this, false)
+        val pages = AppPrefs.panelPages(this, false, true)
         val chosen = EdgeSidebarPrefs.panelId(this)
         val page = pages.firstOrNull { it.id == chosen } ?: pages.firstOrNull()
         return page?.let { "${it.name} · ${it.areaColumns}×${it.areaRows}" } ?: "Chưa có bảng"
     }
 
     private fun showPanelPicker() {
-        val pages = AppPrefs.panelPages(this, false)
+        val pages = AppPrefs.panelPages(this, false, true)
         val chosen = EdgeSidebarPrefs.panelId(this)
-        val current = chosen.ifBlank { AppPrefs.currentPanelId(this, false) }
+        val current = chosen.ifBlank { AppPrefs.currentPanelId(this, false, true) }
         GlassDialogs.show(
             this,
             "Chọn bảng",
@@ -1057,16 +1087,18 @@ class EdgeSidebarSettingsActivity : Activity() {
             "Bảng sẽ mở khi kéo thanh bên"
         ) { picked ->
             EdgeSidebarPrefs.setPanelId(this, picked.id)
+            AppPrefs.setCurrentPanel(this, false, picked.id, true)
             render()
         }
     }
 
     private fun openPanelSettings() {
         val chosen = EdgeSidebarPrefs.panelId(this)
-        if (chosen.isNotBlank()) AppPrefs.setCurrentPanel(this, false, chosen)
+        if (chosen.isNotBlank()) AppPrefs.setCurrentPanel(this, false, chosen, true)
         startActivity(
             Intent(this, WidgetPanelSettingsActivity::class.java)
                 .putExtra(WidgetPanelSettingsActivity.EXTRA_LANDSCAPE_LAYOUT, false)
+                .putExtra(WidgetPanelSettingsActivity.EXTRA_SIDE_PANEL, true)
         )
     }
 

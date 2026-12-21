@@ -122,6 +122,8 @@ class FloatBallService : Service() {
     private var popupEditToolbarAddGlyph: LucideGlyphView? = null
     private var popupScroller: android.widget.HorizontalScrollView? = null
     private var popupViewport: ScrollView? = null
+    /** True while the popup shows the side panel set and docks to one edge. */
+    private var sidePanelOpen = false
     /** Full-screen still for the screen blur scope in the Trợ năng mode. */
     private var screenBlurBackdrop: ScreenBlurBackdrop? = null
     /** Panel dialog the backdrop belongs to, so a late dismissal cannot remove a newer one. */
@@ -348,8 +350,9 @@ class FloatBallService : Service() {
                 return START_NOT_STICKY
             }
             ACTION_SHOW_POPUP -> {
+                sidePanelOpen = intent.getBooleanExtra(EXTRA_PANEL_SIDE, false)
                 intent.getStringExtra(EXTRA_PANEL_ID)?.let {
-                    AppPrefs.setCurrentPanel(this, usesLandscapeLayout(), it)
+                    AppPrefs.setCurrentPanel(this, usesLandscapeLayout(), it, sidePanelOpen)
                 }
                 showBallForOverlay()
                 showPopup()
@@ -1208,11 +1211,13 @@ class FloatBallService : Service() {
 
     private fun switchToNextPanel() {
         val landscape = usesLandscapeLayout()
-        val pages = AppPrefs.panelPages(this, landscape)
+        val pages = AppPrefs.panelPages(this, landscape, sidePanelOpen)
         if (pages.size < 2) return
-        val currentIndex = pages.indexOfFirst { it.id == AppPrefs.currentPanelId(this, landscape) }
+        val currentIndex = pages.indexOfFirst {
+            it.id == AppPrefs.currentPanelId(this, landscape, sidePanelOpen)
+        }
         val nextPage = pages[(currentIndex.coerceAtLeast(0) + 1) % pages.size]
-        AppPrefs.setCurrentPanel(this, landscape, nextPage.id)
+        AppPrefs.setCurrentPanel(this, landscape, nextPage.id, sidePanelOpen)
         removePopup()
         showPopup()
     }
@@ -1224,6 +1229,7 @@ class FloatBallService : Service() {
         removePopup()
         startActivity(Intent(this, WidgetPanelSettingsActivity::class.java).apply {
             putExtra(WidgetPanelSettingsActivity.EXTRA_LANDSCAPE_LAYOUT, landscape)
+            putExtra(WidgetPanelSettingsActivity.EXTRA_SIDE_PANEL, sidePanelOpen)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         })
     }
@@ -1294,9 +1300,20 @@ class FloatBallService : Service() {
         popupEditMode = false
         startWidgetUpdates()
         val landscape = usesLandscapeLayout()
-        val pages = AppPrefs.panelPages(this, landscape)
-        val page = pages.firstOrNull { it.id == AppPrefs.currentPanelId(this, landscape) } ?: pages.first()
+        val pages = AppPrefs.panelPages(this, landscape, sidePanelOpen)
+        val page = pages.firstOrNull {
+            it.id == AppPrefs.currentPanelId(this, landscape, sidePanelOpen)
+        } ?: pages.first()
         val popupBackground = popupPanelBackground(page)
+        // "Bảng thanh bên" hugs the chosen edge and uses only half the screen.
+        val dockGravity = when {
+            !sidePanelOpen -> Gravity.CENTER
+            AppPrefs.sidePanelEdge(this) == EDGE_SIDE_LEFT -> Gravity.CENTER_VERTICAL or Gravity.START
+            else -> Gravity.CENTER_VERTICAL or Gravity.END
+        }
+        val dockOffset = if (sidePanelOpen) {
+            if (AppPrefs.sidePanelEdge(this) == EDGE_SIDE_LEFT) dp(6) else -dp(6)
+        } else 0
         val root = FrameLayout(this).apply {
             elevation = dp(18).toFloat()
         }
@@ -1356,13 +1373,21 @@ class FloatBallService : Service() {
         root.setOnTouchListener(panelSwipeListener)
         popupViewport = vertical
         popupScroller = horizontal
+        val naturalWidth = dp(PanelViewportMetrics.panelWidthDp(page))
+        val panelWidth = if (sidePanelOpen) {
+            minOf(naturalWidth, resources.displayMetrics.widthPixels / 2)
+        } else {
+            naturalWidth
+        }
         showOverlayPanel(
             root,
-            dp(PanelViewportMetrics.panelWidthDp(page)),
+            panelWidth,
             dp(PanelViewportMetrics.panelHeightDp(page)),
             windowBackground = popupBackground,
             surface = OverlaySurface.WIDGETS,
-            cornerDp = page.cornerDp
+            cornerDp = page.cornerDp,
+            windowGravity = dockGravity,
+            windowX = dockOffset
         )
         // Widget views are inflated only after the panel window is up, during the
         // open fade, so RemoteViews loading does not stall the first frame.
@@ -1383,9 +1408,10 @@ class FloatBallService : Service() {
             popupAddButton = null
         }
         grid.removeAllViews()
-        val pages = AppPrefs.panelPages(this, usesLandscapeLayout())
-        val page = pages.firstOrNull { it.id == AppPrefs.currentPanelId(this, usesLandscapeLayout()) }
-            ?: pages.first()
+        val pages = AppPrefs.panelPages(this, usesLandscapeLayout(), sidePanelOpen)
+        val page = pages.firstOrNull {
+            it.id == AppPrefs.currentPanelId(this, usesLandscapeLayout(), sidePanelOpen)
+        } ?: pages.first()
         grid.background = if (popupEditMode) {
             PanelEditDialogs.guideBackground(
                 this,
@@ -3096,8 +3122,8 @@ class FloatBallService : Service() {
 
     private fun selectedPanelPage(): WidgetPanelPage? {
         val landscape = usesLandscapeLayout()
-        return AppPrefs.panelPages(this, landscape)
-            .firstOrNull { it.id == AppPrefs.currentPanelId(this, landscape) }
+        return AppPrefs.panelPages(this, landscape, sidePanelOpen)
+            .firstOrNull { it.id == AppPrefs.currentPanelId(this, landscape, sidePanelOpen) }
     }
 
     private fun panelBackground(
@@ -3808,14 +3834,14 @@ class FloatBallService : Service() {
     private fun removePopupItem(item: PanelItem) {
         val landscape = usesLandscapeLayout()
         val page = selectedPopupPage()
-        AppPrefs.removePanelItem(this, landscape, page.id, item.id)
+        AppPrefs.removePanelItem(this, landscape, page.id, item.id, sidePanelOpen)
         populateWidgetList()
         val root = popup as? FrameLayout ?: return
         PanelEditDialogs.showUndoNotice(
             root,
             getString(R.string.panel_item_removed),
             onUndo = {
-                val restored = AppPrefs.restorePanelItem(this, landscape, page.id, item)
+                val restored = AppPrefs.restorePanelItem(this, landscape, page.id, item, sidePanelOpen)
                 if (restored) populateWidgetList()
                 restored
             },
@@ -3867,7 +3893,12 @@ class FloatBallService : Service() {
             val items = page.items.map {
                 if (it.id == current.id) it.copy(spanX = spanX, spanY = spanY) else it
             }
-            AppPrefs.updatePanel(this, usesLandscapeLayout(), page.copy(items = items))
+            AppPrefs.updatePanel(
+                this,
+                usesLandscapeLayout(),
+                page.copy(items = items),
+                sidePanelOpen
+            )
             populateWidgetList()
             true
         }
@@ -3880,7 +3911,8 @@ class FloatBallService : Service() {
             selectedPopupPage().id,
             item.id,
             dx,
-            dy
+            dy,
+            sidePanelOpen
         )) {
             PanelMoveResult.MOVED -> populateWidgetList()
             PanelMoveResult.BLOCKED ->
@@ -3891,8 +3923,10 @@ class FloatBallService : Service() {
 
     private fun selectedPopupPage(): WidgetPanelPage {
         val landscape = usesLandscapeLayout()
-        val pages = AppPrefs.panelPages(this, landscape)
-        return pages.firstOrNull { it.id == AppPrefs.currentPanelId(this, landscape) } ?: pages.first()
+        val pages = AppPrefs.panelPages(this, landscape, sidePanelOpen)
+        return pages.firstOrNull {
+            it.id == AppPrefs.currentPanelId(this, landscape, sidePanelOpen)
+        } ?: pages.first()
     }
 
     /** First free grid cell, preferring one with room for a second column. */
@@ -4272,11 +4306,13 @@ class FloatBallService : Service() {
 
     private fun changePanel(direction: Int) {
         val landscape = usesLandscapeLayout()
-        val pages = AppPrefs.panelPages(this, landscape)
+        val pages = AppPrefs.panelPages(this, landscape, sidePanelOpen)
         if (pages.size < 2) return
-        val current = pages.indexOfFirst { it.id == AppPrefs.currentPanelId(this, landscape) }.coerceAtLeast(0)
+        val current = pages.indexOfFirst {
+            it.id == AppPrefs.currentPanelId(this, landscape, sidePanelOpen)
+        }.coerceAtLeast(0)
         val next = (current + direction + pages.size) % pages.size
-        AppPrefs.setCurrentPanel(this, landscape, pages[next].id)
+        AppPrefs.setCurrentPanel(this, landscape, pages[next].id, sidePanelOpen)
         populateWidgetList()
         applyPanelSurface(pages[next])
         animatePanelChange(direction)
@@ -4409,13 +4445,17 @@ class FloatBallService : Service() {
 
 
     private fun selectedCellWidth(): Int =
-        AppPrefs.panelPages(this, usesLandscapeLayout())
-            .firstOrNull { it.id == AppPrefs.currentPanelId(this, usesLandscapeLayout()) }
+        AppPrefs.panelPages(this, usesLandscapeLayout(), sidePanelOpen)
+            .firstOrNull {
+                it.id == AppPrefs.currentPanelId(this, usesLandscapeLayout(), sidePanelOpen)
+            }
             ?.cellWidthDp ?: 64
 
     private fun selectedRowHeight(): Int =
-        AppPrefs.panelPages(this, usesLandscapeLayout())
-            .firstOrNull { it.id == AppPrefs.currentPanelId(this, usesLandscapeLayout()) }
+        AppPrefs.panelPages(this, usesLandscapeLayout(), sidePanelOpen)
+            .firstOrNull {
+                it.id == AppPrefs.currentPanelId(this, usesLandscapeLayout(), sidePanelOpen)
+            }
             ?.rowHeightDp ?: 64
 
 
@@ -5495,8 +5535,9 @@ class FloatBallService : Service() {
         val targetX = (if (leftSide) offsetPx else max - offsetPx).roundToInt()
         idlePresentation = IdlePresentation.PEEK
         setPeekWindowLimits(params, allowOutside = targetX < 0 || targetX > max)
+        // Peeking shares the idle opacity, so one slider controls both states.
         val targetAlpha = AppPrefs.floatBallOpacity(this) / 100f *
-            AppPrefs.idlePeekOpacity(this) / 100f
+            AppPrefs.idleOpacity(this) / 100f
         Log.d(
             TAG,
             "Idle peek target: edge=${if (leftSide) "left" else "right"} margin=${marginPercent}% " +
@@ -6435,10 +6476,18 @@ class FloatBallService : Service() {
         const val ACTION_REFRESH_FLOAT_BALL_ICON = "com.manh.panelsassistive.action.REFRESH_FLOAT_BALL_ICON"
         const val ACTION_SCREEN_SEARCH = "com.manh.panelsassistive.action.SCREEN_SEARCH"
         const val EXTRA_PANEL_ID = "com.manh.panelsassistive.extra.PANEL_ID"
+        const val EXTRA_PANEL_SIDE = "com.manh.panelsassistive.extra.PANEL_SIDE"
+        /** Side panel edge values; match [AppPrefs.sidePanelEdge]. */
+        const val EDGE_SIDE_LEFT = 0
         const val EXTRA_HIDE_MINUTES = "com.manh.panelsassistive.extra.HIDE_MINUTES"
         private const val ACTION_HIDE_BALL = "com.manh.panelsassistive.action.HIDE_BALL"
 
-        fun start(context: Context, action: String? = null, panelId: String? = null) {
+        fun start(
+            context: Context,
+            action: String? = null,
+            panelId: String? = null,
+            side: Boolean = false
+        ) {
             if (!AppPrefs.hasOverlayPermission(context)) {
                 context.startActivity(
                     Intent(
@@ -6453,6 +6502,7 @@ class FloatBallService : Service() {
             val intent = Intent(context, FloatBallService::class.java).apply {
                 this.action = action
                 if (panelId != null) putExtra(EXTRA_PANEL_ID, panelId)
+                if (side) putExtra(EXTRA_PANEL_SIDE, true)
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 context.startForegroundService(intent)

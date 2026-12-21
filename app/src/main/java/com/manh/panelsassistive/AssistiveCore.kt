@@ -268,6 +268,14 @@ object AppPrefs {
     private const val KEY_LANDSCAPE_PANELS = "landscape_panels"
     private const val KEY_CURRENT_PORTRAIT_PANEL = "current_portrait_panel"
     private const val KEY_CURRENT_LANDSCAPE_PANEL = "current_landscape_panel"
+    // Side panels ("Bảng thanh bên") are a separate copy of the widget panels:
+    // same design and settings, but the window docks to the left or right edge.
+    private const val KEY_PORTRAIT_SIDE_PANELS = "portrait_side_panels"
+    private const val KEY_LANDSCAPE_SIDE_PANELS = "landscape_side_panels"
+    private const val KEY_CURRENT_PORTRAIT_SIDE_PANEL = "current_portrait_side_panel"
+    private const val KEY_CURRENT_LANDSCAPE_SIDE_PANEL = "current_landscape_side_panel"
+    private const val KEY_SIDE_PANELS_SEEDED = "side_panels_seeded"
+    private const val KEY_SIDE_PANEL_EDGE = "side_panel_edge"
     private const val KEY_PANEL_EDGE_PADDING_MIGRATED = "panel_edge_padding_migrated"
     private const val KEY_PANEL_BACKGROUNDS_MIGRATED = "panel_backgrounds_migrated"
     private const val KEY_LANDSCAPE_LAYOUT_ENABLED = "landscape_layout_enabled"
@@ -1409,7 +1417,8 @@ object AppPrefs {
             val boardWidgets = JSONArray()
             val widgetManager = AppWidgetManager.getInstance(context)
             listOf(false, true).forEach { landscape ->
-                panelPages(context, landscape).forEach pageLoop@ { page ->
+                (panelPages(context, landscape) + panelPages(context, landscape, true))
+                    .forEach pageLoop@ { page ->
                     page.items.filter { it.type == PanelItemType.WIDGET }.forEach itemLoop@ { item ->
                         val widgetId = item.value.toIntOrNull() ?: return@itemLoop
                         val info = widgetManager.getAppWidgetInfo(widgetId) ?: return@itemLoop
@@ -1432,7 +1441,8 @@ object AppPrefs {
         // the JSON backup. Cards pinned on the launcher are not backed up.
         runCatching {
             val boardWidgetIds = listOf(false, true).flatMap { landscape ->
-                panelPages(context, landscape).flatMap { page ->
+                (panelPages(context, landscape) + panelPages(context, landscape, true))
+                    .flatMap { page ->
                     page.items.filter { it.type == PanelItemType.WIDGET }
                         .mapNotNull { it.value.toIntOrNull() }
                 }
@@ -1865,11 +1875,47 @@ object AppPrefs {
 
     fun maxGridRows(landscape: Boolean): Int = if (landscape) 10 else 20
 
-    fun panelPages(context: Context, landscape: Boolean = false): List<WidgetPanelPage> {
+    private fun panelPagesKey(landscape: Boolean, side: Boolean) = when {
+        side && landscape -> KEY_LANDSCAPE_SIDE_PANELS
+        side -> KEY_PORTRAIT_SIDE_PANELS
+        landscape -> KEY_LANDSCAPE_PANELS
+        else -> KEY_PORTRAIT_PANELS
+    }
+
+    private fun currentPanelKey(landscape: Boolean, side: Boolean) = when {
+        side && landscape -> KEY_CURRENT_LANDSCAPE_SIDE_PANEL
+        side -> KEY_CURRENT_PORTRAIT_SIDE_PANEL
+        landscape -> KEY_CURRENT_LANDSCAPE_PANEL
+        else -> KEY_CURRENT_PORTRAIT_PANEL
+    }
+
+    /** The first side panel list starts as a copy of the widget panels. */
+    private fun seedSidePanels(context: Context, landscape: Boolean) {
+        val prefs = store(context)
+        if (prefs.getBoolean(KEY_SIDE_PANELS_SEEDED, false)) return
+        val copies = panelPages(context, landscape).map { it.copy(id = UUID.randomUUID().toString()) }
+        savePanelPages(context, landscape, copies, copies.first().id, side = true)
+        prefs.edit().putBoolean(KEY_SIDE_PANELS_SEEDED, true).apply()
+    }
+
+    /** Which screen edge the side panel docks to: 0 = left, 1 = right. */
+    fun sidePanelEdge(context: Context) = store(context).getInt(KEY_SIDE_PANEL_EDGE, 1).coerceIn(0, 1)
+
+    fun setSidePanelEdge(context: Context, edge: Int) {
+        store(context).edit().putInt(KEY_SIDE_PANEL_EDGE, edge.coerceIn(0, 1)).apply()
+    }
+
+    fun panelPages(
+        context: Context,
+        landscape: Boolean = false,
+        side: Boolean = false
+    ): List<WidgetPanelPage> {
         migratePanelEdgePadding(context)
         migratePanelBackgrounds(context)
-        val key = if (landscape) KEY_LANDSCAPE_PANELS else KEY_PORTRAIT_PANELS
-        val serialized = store(context).getString(key, null) ?: return defaultPanel(context, landscape)
+        if (side) seedSidePanels(context, landscape)
+        val key = panelPagesKey(landscape, side)
+        val serialized = store(context).getString(key, null)
+            ?: return defaultPanel(context, landscape, side)
         return try {
             val array = JSONArray(serialized)
             val pages = buildList {
@@ -1944,10 +1990,10 @@ object AppPrefs {
                     )
                 }
             }
-            pages.ifEmpty { defaultPanel(context, landscape) }
+            pages.ifEmpty { defaultPanel(context, landscape, side) }
         } catch (error: JSONException) {
             Log.e(TAG, "Saved widget panel data is invalid", error)
-            defaultPanel(context, landscape)
+            defaultPanel(context, landscape, side)
         }
     }
 
@@ -1955,9 +2001,10 @@ object AppPrefs {
         context: Context,
         landscape: Boolean,
         pages: List<WidgetPanelPage>,
-        selectedId: String? = null
+        selectedId: String? = null,
+        side: Boolean = false
     ) {
-        val safePages = pages.ifEmpty { defaultPanel(context, landscape) }
+        val safePages = pages.ifEmpty { defaultPanel(context, landscape, side) }
         val json = JSONArray()
         safePages.forEach { page ->
             val items = JSONArray()
@@ -2006,28 +2053,36 @@ object AppPrefs {
                     .put("items", items)
             )
         }
-        val currentKey = if (landscape) KEY_CURRENT_LANDSCAPE_PANEL else KEY_CURRENT_PORTRAIT_PANEL
+        val currentKey = currentPanelKey(landscape, side)
         val prefs = store(context)
         val currentId = selectedId
             ?: prefs.getString(currentKey, null)?.takeIf { id -> safePages.any { it.id == id } }
             ?: safePages.first().id
         prefs.edit()
-            .putString(if (landscape) KEY_LANDSCAPE_PANELS else KEY_PORTRAIT_PANELS, json.toString())
+            .putString(panelPagesKey(landscape, side), json.toString())
             .putString(currentKey, currentId)
             .apply()
     }
 
-    fun currentPanelId(context: Context, landscape: Boolean = false): String {
-        val key = if (landscape) KEY_CURRENT_LANDSCAPE_PANEL else KEY_CURRENT_PORTRAIT_PANEL
-        val pages = panelPages(context, landscape)
+    fun currentPanelId(
+        context: Context,
+        landscape: Boolean = false,
+        side: Boolean = false
+    ): String {
+        val key = currentPanelKey(landscape, side)
+        val pages = panelPages(context, landscape, side)
         return store(context).getString(key, null)?.takeIf { id -> pages.any { it.id == id } }
             ?: pages.first().id
     }
 
-    fun setCurrentPanel(context: Context, landscape: Boolean, id: String) {
-        if (panelPages(context, landscape).any { it.id == id }) {
-            val key = if (landscape) KEY_CURRENT_LANDSCAPE_PANEL else KEY_CURRENT_PORTRAIT_PANEL
-            store(context).edit().putString(key, id).apply()
+    fun setCurrentPanel(
+        context: Context,
+        landscape: Boolean,
+        id: String,
+        side: Boolean = false
+    ) {
+        if (panelPages(context, landscape, side).any { it.id == id }) {
+            store(context).edit().putString(currentPanelKey(landscape, side), id).apply()
         }
     }
 
@@ -2035,9 +2090,10 @@ object AppPrefs {
         context: Context,
         landscape: Boolean,
         name: String,
-        kind: String = PanelKind.WIDGET
+        kind: String = PanelKind.WIDGET,
+        side: Boolean = false
     ): WidgetPanelPage {
-        val pages = panelPages(context, landscape)
+        val pages = panelPages(context, landscape, side)
         // Every new panel starts with its own background: walk the palette so a
         // fresh panel never looks identical to the one created before it.
         val background = panelPalette[pages.size % panelPalette.size]
@@ -2091,18 +2147,28 @@ object AppPrefs {
                 blurScope = blurScope
             )
         }
-        savePanelPages(context, landscape, pages + page, page.id)
+        savePanelPages(context, landscape, pages + page, page.id, side)
         return page
     }
 
-    fun updatePanel(context: Context, landscape: Boolean, page: WidgetPanelPage) {
-        val pages = panelPages(context, landscape).map { if (it.id == page.id) page else it }
-        savePanelPages(context, landscape, pages)
+    fun updatePanel(
+        context: Context,
+        landscape: Boolean,
+        page: WidgetPanelPage,
+        side: Boolean = false
+    ) {
+        val pages = panelPages(context, landscape, side).map { if (it.id == page.id) page else it }
+        savePanelPages(context, landscape, pages, side = side)
     }
 
-    fun removePanel(context: Context, landscape: Boolean, id: String) {
-        val pages = panelPages(context, landscape).filterNot { it.id == id }
-        savePanelPages(context, landscape, pages)
+    fun removePanel(
+        context: Context,
+        landscape: Boolean,
+        id: String,
+        side: Boolean = false
+    ) {
+        val pages = panelPages(context, landscape, side).filterNot { it.id == id }
+        savePanelPages(context, landscape, pages, side = side)
     }
 
     /** Copies a panel (layout, style and items) right after the source page. */
@@ -2110,9 +2176,10 @@ object AppPrefs {
         context: Context,
         landscape: Boolean,
         id: String,
-        name: String
+        name: String,
+        side: Boolean = false
     ): WidgetPanelPage? {
-        val pages = panelPages(context, landscape).toMutableList()
+        val pages = panelPages(context, landscape, side).toMutableList()
         val index = pages.indexOfFirst { it.id == id }
         if (index < 0) return null
         val source = pages[index]
@@ -2124,16 +2191,22 @@ object AppPrefs {
             items = source.items.filter { it.type != PanelItemType.WIDGET }
         )
         pages.add(index + 1, copy)
-        savePanelPages(context, landscape, pages)
+        savePanelPages(context, landscape, pages, side = side)
         return copy
     }
 
-    fun movePanel(context: Context, landscape: Boolean, fromIndex: Int, toIndex: Int) {
-        val pages = panelPages(context, landscape).toMutableList()
+    fun movePanel(
+        context: Context,
+        landscape: Boolean,
+        fromIndex: Int,
+        toIndex: Int,
+        side: Boolean = false
+    ) {
+        val pages = panelPages(context, landscape, side).toMutableList()
         if (fromIndex !in pages.indices || toIndex !in pages.indices || fromIndex == toIndex) return
         val page = pages.removeAt(fromIndex)
         pages.add(toIndex, page)
-        savePanelPages(context, landscape, pages)
+        savePanelPages(context, landscape, pages, side = side)
     }
 
     fun addPanelItem(
@@ -2141,9 +2214,10 @@ object AppPrefs {
         landscape: Boolean,
         panelId: String,
         item: PanelItem,
-        allowOverlap: Boolean = false
+        allowOverlap: Boolean = false,
+        side: Boolean = false
     ) {
-        val pages = panelPages(context, landscape)
+        val pages = panelPages(context, landscape, side)
         val targetId = pages.firstOrNull { it.id == panelId }?.id ?: pages.first().id
         val target = pages.first { it.id == targetId }
         val columns = target.columns.coerceIn(1, maxGridColumns(landscape))
@@ -2190,7 +2264,8 @@ object AppPrefs {
                     ))
                 } else page
             },
-            targetId
+            targetId,
+            side
         )
     }
 
@@ -2203,9 +2278,10 @@ object AppPrefs {
         context: Context,
         landscape: Boolean,
         panelId: String,
-        item: PanelItem
+        item: PanelItem,
+        side: Boolean = false
     ): Boolean {
-        val page = panelPages(context, landscape).firstOrNull { it.id == panelId } ?: return false
+        val page = panelPages(context, landscape, side).firstOrNull { it.id == panelId } ?: return false
         val columns = page.columns.coerceIn(1, maxGridColumns(landscape))
         val maxRows = page.rows.coerceIn(1, 30)
         val freeMode = panelFreeMode(context)
@@ -2265,30 +2341,38 @@ object AppPrefs {
             }
             placed
         } ?: return false
-        updatePanel(context, landscape, page.copy(items = page.items + restored))
+        updatePanel(context, landscape, page.copy(items = page.items + restored), side)
         return true
     }
 
-    fun removePanelItem(context: Context, landscape: Boolean, panelId: String, itemId: String) {
-        val pages = panelPages(context, landscape).map { page ->
+    fun removePanelItem(
+        context: Context,
+        landscape: Boolean,
+        panelId: String,
+        itemId: String,
+        side: Boolean = false
+    ) {
+        val pages = panelPages(context, landscape, side).map { page ->
             if (page.id == panelId) page.copy(items = page.items.filterNot { it.id == itemId }) else page
         }
-        savePanelPages(context, landscape, pages)
+        savePanelPages(context, landscape, pages, side = side)
     }
 
     fun widgetIds(context: Context, landscape: Boolean = false): Set<String> =
-        panelPages(context, landscape).flatMap { page ->
+        (panelPages(context, landscape) + panelPages(context, landscape, true)).flatMap { page ->
             page.items.filter { it.type == PanelItemType.WIDGET }.map { it.value }
         }.toSet()
 
     fun removeWidget(context: Context, appWidgetId: Int) {
         listOf(false, true).forEach { landscape ->
-            val pages = panelPages(context, landscape).map { page ->
-                page.copy(items = page.items.filterNot {
-                    it.type == PanelItemType.WIDGET && it.value == appWidgetId.toString()
-                })
+            listOf(false, true).forEach { side ->
+                val pages = panelPages(context, landscape, side).map { page ->
+                    page.copy(items = page.items.filterNot {
+                        it.type == PanelItemType.WIDGET && it.value == appWidgetId.toString()
+                    })
+                }
+                savePanelPages(context, landscape, pages, side = side)
             }
-            savePanelPages(context, landscape, pages)
         }
     }
 
@@ -2604,9 +2688,10 @@ object AppPrefs {
         panelId: String,
         itemId: String,
         dx: Float,
-        dy: Float
+        dy: Float,
+        side: Boolean = false
     ): PanelMoveResult {
-        val pages = panelPages(context, landscape)
+        val pages = panelPages(context, landscape, side)
         val page = pages.firstOrNull { it.id == panelId } ?: return PanelMoveResult.UNCHANGED
         val current = page.items.firstOrNull { it.id == itemId } ?: return PanelMoveResult.UNCHANGED
         val columns = page.columns.coerceIn(1, maxGridColumns(landscape))
@@ -2659,7 +2744,7 @@ object AppPrefs {
                 it
             }
         })
-        updatePanel(context, landscape, updated)
+        updatePanel(context, landscape, updated, side)
         return PanelMoveResult.MOVED
     }
 
@@ -3211,14 +3296,16 @@ object AppPrefs {
         instanceId: String,
         newWidgetId: Int
     ) {
-        val pages = panelPages(context, landscape).map { page ->
+        // Widgets live in the widget panels and in the side panel copy.
+        val side = panelPages(context, landscape).none { it.id == pageId }
+        val pages = panelPages(context, landscape, side).map { page ->
             if (page.id != pageId) page else page.copy(
                 items = page.items.map { item ->
                     if (item.id == instanceId) item.copy(value = newWidgetId.toString()) else item
                 }
             )
         }
-        savePanelPages(context, landscape, pages)
+        savePanelPages(context, landscape, pages, side = side)
     }
 
     fun copyImageWidgetData(context: Context, fromId: Int, toId: Int) {
@@ -3873,9 +3960,18 @@ object AppPrefs {
         return pending
     }
 
-    private fun defaultPanel(context: Context, landscape: Boolean) = listOf(
+    private fun defaultPanel(
+        context: Context,
+        landscape: Boolean,
+        side: Boolean = false
+    ) = listOf(
         WidgetPanelPage(
-            id = if (landscape) "landscape-default" else "portrait-default",
+            id = when {
+                side && landscape -> "landscape-side-default"
+                side -> "portrait-side-default"
+                landscape -> "landscape-default"
+                else -> "portrait-default"
+            },
             name = context.getString(R.string.default_panel_name),
             backgroundOpacity = popupPanelOpacity(context),
             backgroundColor = popupPanelColor(context),
@@ -4606,7 +4702,8 @@ object ActionDispatcher {
             EDGE_PANEL -> FloatBallService.start(
                 context,
                 FloatBallService.ACTION_SHOW_POPUP,
-                EdgeSidebarPrefs.panelId(context).takeIf { it.isNotBlank() }
+                EdgeSidebarPrefs.panelId(context).takeIf { it.isNotBlank() },
+                side = true
             )
             EXPANSION_PANEL ->
                 FloatBallService.start(context, FloatBallService.ACTION_SHOW_EXPANSION_PANEL)

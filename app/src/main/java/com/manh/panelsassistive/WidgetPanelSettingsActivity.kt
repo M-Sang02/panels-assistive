@@ -37,6 +37,8 @@ class WidgetPanelSettingsActivity : Activity() {
     private val secondary = GlassUi.TEXT_SECONDARY
     private val pageColor = GlassUi.PAGE_COLOR
     private var landscape = false
+    /** True when this editor edits the side panel set ("Bảng thanh bên"). */
+    private var side = false
     private lateinit var host: AppWidgetHost
     private lateinit var panelSelectorName: TextView
     private lateinit var panelSelectorCaption: TextView
@@ -58,6 +60,7 @@ class WidgetPanelSettingsActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         landscape = intent.getBooleanExtra(EXTRA_LANDSCAPE_LAYOUT, false)
+        side = intent.getBooleanExtra(EXTRA_SIDE_PANEL, false)
         window.statusBarColor = pageColor
         window.navigationBarColor = pageColor
         host = AppWidgetHost(applicationContext, FloatBallService.WIDGET_HOST_ID)
@@ -71,7 +74,10 @@ class WidgetPanelSettingsActivity : Activity() {
             newConfig.orientation == android.content.res.Configuration.ORIENTATION_PORTRAIT
         ) {
             finish()
-            startActivity(Intent(this, WidgetPanelSettingsActivity::class.java))
+            startActivity(
+                Intent(this, WidgetPanelSettingsActivity::class.java)
+                    .putExtra(EXTRA_SIDE_PANEL, side)
+            )
             return
         }
         if (!landscape &&
@@ -142,16 +148,30 @@ class WidgetPanelSettingsActivity : Activity() {
             LinearLayout.LayoutParams.WRAP_CONTENT
         ))
         content.addView(text(
-            getString(if (landscape) R.string.landscape_panel_editor else R.string.widget_panel_editor),
+            when {
+                side -> "Bảng thanh bên"
+                landscape -> getString(R.string.landscape_panel_editor)
+                else -> getString(R.string.widget_panel_editor)
+            },
             24,
             foreground,
             true
         ).apply { setPadding(0, dp(6), 0, dp(12)) })
+        if (side) {
+            content.addView(text(
+                "Bản sao riêng của bảng tiện ích. Bảng mở bám vào bên trái hoặc phải màn hình.",
+                13,
+                secondary
+            ).apply { setPadding(0, 0, 0, dp(12)) })
+        }
         if (waitingForRotation) {
             content.addView(text(getString(R.string.rotate_to_edit_landscape), 15, secondary))
             content.addView(button(R.string.back_to_portrait_panels) {
                 finish()
-                startActivity(Intent(this, WidgetPanelSettingsActivity::class.java))
+                startActivity(
+                    Intent(this, WidgetPanelSettingsActivity::class.java)
+                        .putExtra(EXTRA_SIDE_PANEL, side)
+                )
             })
             GlassUi.setPageContent(this, glassPage(content))
             return
@@ -830,7 +850,7 @@ class WidgetPanelSettingsActivity : Activity() {
     }
 
     private fun updatePage(transform: (WidgetPanelPage) -> WidgetPanelPage) {
-        AppPrefs.updatePanel(this, landscape, transform(selectedPage()))
+        AppPrefs.updatePanel(this, landscape, transform(selectedPage()), side)
         if (::previewGrid.isInitialized) renderPreview()
         schedulePanelRefresh()
     }
@@ -928,7 +948,7 @@ class WidgetPanelSettingsActivity : Activity() {
     }
 
     private fun renderPanelPicker() {
-        val pages = AppPrefs.panelPages(this, landscape)
+        val pages = AppPrefs.panelPages(this, landscape, side)
         val page = selectedPage()
         panelSelectorName.text = page.name
         panelSelectorCaption.text = if (pages.size <= 1) {
@@ -948,7 +968,7 @@ class WidgetPanelSettingsActivity : Activity() {
         val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         fun renderRows() {
             list.removeAllViews()
-            AppPrefs.panelPages(this, landscape).forEachIndexed { index, page ->
+            AppPrefs.panelPages(this, landscape, side).forEachIndexed { index, page ->
                 list.addView(panelPickerRow(page, index, sheet) {
                     renderRows()
                     renderPanelPicker()
@@ -985,7 +1005,7 @@ class WidgetPanelSettingsActivity : Activity() {
         sheet: GlassDialogs.Sheet,
         onReordered: () -> Unit
     ): LinearLayout {
-        val isCurrent = page.id == AppPrefs.currentPanelId(this, landscape)
+        val isCurrent = page.id == AppPrefs.currentPanelId(this, landscape, side)
         val items = page.items.size
         return LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -995,7 +1015,7 @@ class WidgetPanelSettingsActivity : Activity() {
             isFocusable = true
             tag = index
             setOnClickListener {
-                AppPrefs.setCurrentPanel(this@WidgetPanelSettingsActivity, landscape, page.id)
+                AppPrefs.setCurrentPanel(this@WidgetPanelSettingsActivity, landscape, page.id, side)
                 sheet.dismiss()
                 render()
             }
@@ -1022,7 +1042,8 @@ class WidgetPanelSettingsActivity : Activity() {
                                 this@WidgetPanelSettingsActivity,
                                 landscape,
                                 from,
-                                to
+                                to,
+                                side
                             )
                             onReordered()
                         }
@@ -1456,14 +1477,14 @@ class WidgetPanelSettingsActivity : Activity() {
             val items = page.items.map {
                 if (it.id == current.id) it.copy(spanX = spanX, spanY = spanY) else it
             }
-            AppPrefs.updatePanel(this, landscape, page.copy(items = items))
+            AppPrefs.updatePanel(this, landscape, page.copy(items = items), side)
             renderPreview()
             true
         }
     }
 
     private fun movePreviewItemBy(item: PanelItem, dx: Float, dy: Float) {
-        when (AppPrefs.movePanelItem(this, landscape, selectedPage().id, item.id, dx, dy)) {
+        when (AppPrefs.movePanelItem(this, landscape, selectedPage().id, item.id, dx, dy, side)) {
             PanelMoveResult.MOVED -> renderPreview()
             PanelMoveResult.BLOCKED ->
                 Toast.makeText(this, R.string.panel_move_blocked, Toast.LENGTH_SHORT).show()
@@ -1473,13 +1494,13 @@ class WidgetPanelSettingsActivity : Activity() {
 
     private fun removeItem(item: PanelItem) {
         val page = selectedPage()
-        AppPrefs.removePanelItem(this, landscape, page.id, item.id)
+        AppPrefs.removePanelItem(this, landscape, page.id, item.id, side)
         renderPreview()
         PanelEditDialogs.showUndoNotice(
             previewGrid,
             getString(R.string.panel_item_removed),
             onUndo = {
-                val restored = AppPrefs.restorePanelItem(this, landscape, page.id, item)
+                                    val restored = AppPrefs.restorePanelItem(this, landscape, page.id, item, side)
                 if (restored) renderPreview()
                 restored
             },
@@ -1542,6 +1563,7 @@ class WidgetPanelSettingsActivity : Activity() {
                 Intent(this, WidgetPickerActivity::class.java)
                     .putExtra(WidgetPickerActivity.EXTRA_LANDSCAPE_LAYOUT, landscape)
                     .putExtra(WidgetPickerActivity.EXTRA_PANEL_ID, selectedPage().id)
+                    .putExtra(WidgetPickerActivity.EXTRA_SIDE_PANEL, side)
                     .putExtra(WidgetPickerActivity.EXTRA_ITEM_TYPE, item.id)
                     .putExtra(WidgetPickerActivity.EXTRA_POSITION, position)
             )
@@ -1549,21 +1571,26 @@ class WidgetPanelSettingsActivity : Activity() {
     }
 
     private fun previewPopup() {
-        FloatBallService.start(this, FloatBallService.ACTION_SHOW_POPUP, selectedPage().id)
+        FloatBallService.start(
+            this,
+            FloatBallService.ACTION_SHOW_POPUP,
+            selectedPage().id,
+            side = side
+        )
     }
 
     private fun renamePanel(id: String = selectedPage().id) {
-        val page = AppPrefs.panelPages(this, landscape).firstOrNull { it.id == id } ?: return
+        val page = AppPrefs.panelPages(this, landscape, side).firstOrNull { it.id == id } ?: return
         editPanelName(page.name) { name ->
-            AppPrefs.updatePanel(this, landscape, page.copy(name = name))
+            AppPrefs.updatePanel(this, landscape, page.copy(name = name), side)
             render()
         }
     }
 
     private fun duplicatePanel(id: String = selectedPage().id) {
-        val page = AppPrefs.panelPages(this, landscape).firstOrNull { it.id == id } ?: return
-        val copy = AppPrefs.duplicatePanel(this, landscape, page.id, copyName(page.name)) ?: return
-        AppPrefs.setCurrentPanel(this, landscape, copy.id)
+        val page = AppPrefs.panelPages(this, landscape, side).firstOrNull { it.id == id } ?: return
+        val copy = AppPrefs.duplicatePanel(this, landscape, page.id, copyName(page.name), side) ?: return
+        AppPrefs.setCurrentPanel(this, landscape, copy.id, side)
         render()
         Toast.makeText(
             this,
@@ -1573,7 +1600,7 @@ class WidgetPanelSettingsActivity : Activity() {
     }
 
     private fun copyName(name: String): String {
-        val existing = AppPrefs.panelPages(this, landscape).map { it.name }.toSet()
+        val existing = AppPrefs.panelPages(this, landscape, side).map { it.name }.toSet()
         var candidate = "$name (bản sao)"
         var index = 2
         while (candidate in existing) {
@@ -1584,8 +1611,8 @@ class WidgetPanelSettingsActivity : Activity() {
     }
 
     private fun deletePanel(id: String = selectedPage().id) {
-        val page = AppPrefs.panelPages(this, landscape).firstOrNull { it.id == id } ?: return
-        if (AppPrefs.panelPages(this, landscape).size <= 1) {
+        val page = AppPrefs.panelPages(this, landscape, side).firstOrNull { it.id == id } ?: return
+        if (AppPrefs.panelPages(this, landscape, side).size <= 1) {
             Toast.makeText(this, R.string.keep_one_panel, Toast.LENGTH_SHORT).show()
             return
         }
@@ -1597,7 +1624,7 @@ class WidgetPanelSettingsActivity : Activity() {
             page.items.filter { it.type == PanelItemType.WIDGET }.forEach { item ->
                 item.value.toIntOrNull()?.let { host.deleteAppWidgetId(it) }
             }
-            AppPrefs.removePanel(this, landscape, page.id)
+            AppPrefs.removePanel(this, landscape, page.id, side)
             render()
         }
     }
@@ -1687,7 +1714,7 @@ class WidgetPanelSettingsActivity : Activity() {
                 input.error = getString(R.string.panel_name_required)
                 return@actionButton
             }
-            AppPrefs.addPanel(this, landscape, name, selectedKind)
+            AppPrefs.addPanel(this, landscape, name, selectedKind, side)
             sheet.dismiss()
             render()
         })
@@ -1728,8 +1755,8 @@ class WidgetPanelSettingsActivity : Activity() {
     }
 
     private fun selectedPage(): WidgetPanelPage {
-        val pages = AppPrefs.panelPages(this, landscape)
-        val id = AppPrefs.currentPanelId(this, landscape)
+        val pages = AppPrefs.panelPages(this, landscape, side)
+        val id = AppPrefs.currentPanelId(this, landscape, side)
         return pages.firstOrNull { it.id == id } ?: pages.first()
     }
 
@@ -1775,6 +1802,7 @@ class WidgetPanelSettingsActivity : Activity() {
 
     companion object {
         const val EXTRA_LANDSCAPE_LAYOUT = "com.manh.panelsassistive.extra.EDITOR_LANDSCAPE"
+        const val EXTRA_SIDE_PANEL = "com.manh.panelsassistive.extra.EDITOR_SIDE_PANEL"
         private const val TAG = "WidgetPanelEditor"
     }
 }

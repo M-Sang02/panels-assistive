@@ -816,17 +816,6 @@ class FloatBallSettingsActivity : Activity() {
             AppPrefs.setIdlePeekDistance(this, distance)
             updateIdleMode()
         }
-        addIdleSlider(
-            parent,
-            getString(R.string.idle_opacity),
-            { getString(R.string.idle_opacity_value, it) },
-            5,
-            100,
-            AppPrefs.idlePeekOpacity(this)
-        ) { opacity ->
-            AppPrefs.setIdlePeekOpacity(this, opacity)
-            updateIdleMode()
-        }
     }
 
     private fun addEdgeBarControls(parent: LinearLayout) {
@@ -1049,6 +1038,11 @@ class FloatBallSettingsActivity : Activity() {
                 EdgeSidebarPrefs.restOpacity(context)
             ) { opacity ->
                 EdgeSidebarPrefs.setRestOpacity(context, opacity)
+                // The ball uses the same opacity when it peeks out at rest.
+                if (peekOn || AppPrefs.idleMode(context) == AppPrefs.IDLE_MODE_PEEK) {
+                    AppPrefs.setIdleOpacity(context, opacity)
+                    updateIdleMode()
+                }
                 EdgeSidebarHost.sync(context)
             }
             // Peek: the ball also slides into the edge when rest starts, and
@@ -1067,6 +1061,7 @@ class FloatBallSettingsActivity : Activity() {
                             context,
                             EdgeSidebarPrefs.restDelaySeconds(context)
                         )
+                        AppPrefs.setIdleOpacity(context, EdgeSidebarPrefs.restOpacity(context))
                     } else {
                         AppPrefs.setIdleModeEnabled(context, false)
                     }
@@ -1087,17 +1082,7 @@ class FloatBallSettingsActivity : Activity() {
                     AppPrefs.setIdlePeekDistance(context, distance)
                     updateIdleMode()
                 }
-                addIdleSlider(
-                    this,
-                    "Độ mờ khi ló",
-                    { "$it%" },
-                    5,
-                    100,
-                    AppPrefs.idlePeekOpacity(context)
-                ) { value ->
-                    AppPrefs.setIdlePeekOpacity(context, value)
-                    updateIdleMode()
-                }
+                addView(hint("Độ mờ khi ló dùng chung độ mờ khi nghỉ ở trên."))
             }
         }
     }

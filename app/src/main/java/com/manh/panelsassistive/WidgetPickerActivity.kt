@@ -45,6 +45,8 @@ class WidgetPickerActivity : Activity() {
     private var pendingWidgetId: Int = AppWidgetManager.INVALID_APPWIDGET_ID
     private var providers: List<AppWidgetProviderInfo> = emptyList()
     private var landscapeLayout: Boolean = false
+    /** True when the picker edits the side panel set instead of the widget panels. */
+    private var sidePanel: Boolean = false
     private var panelId: String = ""
     private var targetPosition: Int = -1
     private var expansionSlot: Int = -1
@@ -70,8 +72,9 @@ class WidgetPickerActivity : Activity() {
         host = AppWidgetHost(applicationContext, FloatBallService.WIDGET_HOST_ID)
         appWidgetManager = AppWidgetManager.getInstance(this)
         landscapeLayout = intent.getBooleanExtra(EXTRA_LANDSCAPE_LAYOUT, false)
+        sidePanel = intent.getBooleanExtra(EXTRA_SIDE_PANEL, false)
         panelId = intent.getStringExtra(EXTRA_PANEL_ID)
-            ?: AppPrefs.currentPanelId(this, landscapeLayout)
+            ?: AppPrefs.currentPanelId(this, landscapeLayout, sidePanel)
         targetPosition = intent.getIntExtra(EXTRA_POSITION, -1)
         expansionSlot = intent.getIntExtra(EXTRA_EXPANSION_SLOT, -1)
         radialSlot = intent.getIntExtra(EXTRA_RADIAL_SLOT, -1)
@@ -414,7 +417,7 @@ class WidgetPickerActivity : Activity() {
                 landscapeLayout,
                 panelId,
                 PanelItem(PanelItemType.ACTION, actionId, label, targetPosition),
-                allowOverlap = AppPrefs.panelFreeMode(this)
+                allowOverlap = AppPrefs.panelFreeMode(this), side = sidePanel
             )
         }
         finishPicking()
@@ -738,7 +741,7 @@ class WidgetPickerActivity : Activity() {
                         panelId,
                         PanelItem(PanelItemType.APP, component.flattenToString(), label)
                             .copy(position = targetPosition),
-                        allowOverlap = AppPrefs.panelFreeMode(this)
+                        allowOverlap = AppPrefs.panelFreeMode(this), side = sidePanel
                     )
                 }
                 finishPicking()
@@ -1122,7 +1125,7 @@ class WidgetPickerActivity : Activity() {
                 landscapeLayout,
                 panelId,
                 PanelItem(PanelItemType.SHORTCUT, value, label, targetPosition),
-                allowOverlap = AppPrefs.panelFreeMode(this)
+                allowOverlap = AppPrefs.panelFreeMode(this), side = sidePanel
             )
         }
         return true
@@ -1228,7 +1231,8 @@ class WidgetPickerActivity : Activity() {
     private fun savePendingWidget() {
         if (pendingWidgetId == AppWidgetManager.INVALID_APPWIDGET_ID) return
         val info = appWidgetManager.getAppWidgetInfo(pendingWidgetId)
-        val page = AppPrefs.panelPages(this, landscapeLayout).firstOrNull { it.id == panelId }
+        val page = AppPrefs.panelPages(this, landscapeLayout, sidePanel)
+            .firstOrNull { it.id == panelId }
         if (info == null || page == null) {
             addPendingWidget(info, 1, 1)
             return
@@ -1272,7 +1276,7 @@ class WidgetPickerActivity : Activity() {
                 spanX = spanX.toFloat(),
                 spanY = spanY.toFloat()
             ),
-            allowOverlap = AppPrefs.panelFreeMode(this)
+            allowOverlap = AppPrefs.panelFreeMode(this), side = sidePanel
         )
         finishPicking()
     }
@@ -1380,6 +1384,7 @@ class WidgetPickerActivity : Activity() {
 
     companion object {
         const val EXTRA_LANDSCAPE_LAYOUT = "com.manh.panelsassistive.extra.LANDSCAPE_LAYOUT"
+        const val EXTRA_SIDE_PANEL = "com.manh.panelsassistive.extra.SIDE_PANEL"
         const val EXTRA_PANEL_ID = "com.manh.panelsassistive.extra.PANEL_ID"
         const val EXTRA_POSITION = "com.manh.panelsassistive.extra.POSITION"
         const val EXTRA_EXPANSION_SLOT = "com.manh.panelsassistive.extra.EXPANSION_SLOT"
