@@ -176,8 +176,8 @@ class SettingsScreen(private val activity: Activity) {
 
         addRow(
             icon = "audio-lines",
-            title = "Ghi âm nhanh",
-            subtitle = "Nguồn micro, nhãn điều khiển, quyền ghi âm"
+            title = "Ghi âm nền nhanh và quay màn hình",
+            subtitle = "Nguồn micro, kích thước video, nhãn điều khiển, quyền ghi âm"
         ) {
             activity.startActivity(Intent(activity, RecordingSettingsActivity::class.java))
         }

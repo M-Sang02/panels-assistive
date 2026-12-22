@@ -60,6 +60,9 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import androidx.dynamicanimation.animation.FloatPropertyCompat
+import androidx.dynamicanimation.animation.SpringAnimation
+import androidx.dynamicanimation.animation.SpringForce
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -142,7 +145,11 @@ class FloatBallService : Service() {
     /** True while the touch-down prepare builds the panel, not a real open. */
     private var sidePanelPreparing = false
     /** Eased slide of the side panel, cancelled when a new one starts. */
-    private var sideSlideAnimator: android.animation.ValueAnimator? = null
+    private var sideSlideSpring: SpringAnimation? = null
+    /** Content view that slides; the side panel window itself never moves. */
+    private var popupSlideView: View? = null
+    /** True while the panel slides, so its glass blur and dim wait for the dock. */
+    private var sidePanelBlurSuspended = false
     /** How far the side panel is slid in, 0 = fully hidden, 1 = open. */
     private var sideSlideProgress = 1f
     private var sideTouchDownX = 0f
@@ -1482,64 +1489,92 @@ class FloatBallService : Service() {
     }
 
     /**
-     * Places the side panel for a slide position: 0 hides it past the edge and
-     * 1 shows it fully, dimming the screen only as far as it has come out.
+     * Places the side panel content for a slide position: 0 hides it past the
+     * edge and 1 docks it. Only the content moves. The window stays at its
+     * docked place, so a finger move costs one render translation instead of a
+     * window relayout plus a fresh blur pass, which was the stutter.
      */
-    private fun applySideSlide(progress: Float, animated: Boolean = false) {
+    private fun applySideSlide(progress: Float) {
         sideSlideProgress = progress.coerceIn(0f, 1f)
-        val window = popupDialog?.window ?: return
-        val width = edgeSlideWidth()
-        val gap = sideDockGap()
-        val leftEdge = AppPrefs.sidePanelEdge(this) == EDGE_SIDE_LEFT
-        // Positive x moves inward for both gravities, so the open panel keeps
-        // the same gap on either edge and hides fully past that edge.
-        val shown = gap.toFloat()
-        val hidden = -width.toFloat()
-        val attributes = window.attributes
-        attributes.gravity = Gravity.CENTER_VERTICAL or
-            if (leftEdge) Gravity.START else Gravity.END
-        attributes.x = (hidden + (shown - hidden) * sideSlideProgress).toInt()
-        // The screen dims only as far as the panel has come out.
-        attributes.dimAmount = 0.18f * sideSlideProgress
-        // Fading towards the edge makes the retract read as a slide-out instead
-        // of a hard clip: at the edge the panel is already almost invisible.
-        attributes.alpha = (0.15f + 0.85f * sideSlideProgress).coerceIn(0f, 1f)
-        window.attributes = attributes
+        val content = popupSlideView ?: return
+        val hiddenPx = (1f - sideSlideProgress) * edgeSlideWidth()
+        // Positive travels away from a right edge and toward a left edge, so the
+        // panel hides past the edge the handle sits on.
+        content.translationX =
+            if (AppPrefs.sidePanelEdge(this) == EDGE_SIDE_LEFT) -hiddenPx else hiddenPx
     }
 
-    /** Eases the panel to [target] and then runs [onEnd]. */
-    private fun animateSideSlide(target: Float, onEnd: () -> Unit) {
-        sideSlideAnimator?.cancel()
-        sideSlideAnimator = null
-        val from = sideSlideProgress
+    /** Slide position the spring reads and writes, in 0..1 panel widths. */
+    private val slideProgressProperty = object : FloatPropertyCompat<FloatBallService>(
+        "sidePanelSlide"
+    ) {
+        override fun getValue(target: FloatBallService): Float = target.sideSlideProgress
+
+        override fun setValue(target: FloatBallService, value: Float) {
+            target.applySideSlide(value)
+        }
+    }
+
+    /**
+     * Eases the panel to [target] with spring physics, so a release carries the
+     * finger speed and settles softly. [velocity] is in panel widths per second.
+     */
+    private fun animateSideSlide(
+        target: Float,
+        velocity: Float = 0f,
+        onEnd: () -> Unit
+    ) {
+        sideSlideSpring?.cancel()
+        sideSlideSpring = null
         val goal = target.coerceIn(0f, 1f)
-        if (!android.animation.ValueAnimator.areAnimatorsEnabled() ||
-            abs(goal - from) < 0.001f
-        ) {
+        val animatorsOn = Build.VERSION.SDK_INT < Build.VERSION_CODES.O ||
+            android.animation.ValueAnimator.areAnimatorsEnabled()
+        if (popupSlideView == null || !animatorsOn) {
             applySideSlide(goal)
             onEnd()
             return
         }
-        val opening = goal > from
-        val animator = android.animation.ValueAnimator.ofFloat(from, goal)
-        // A little slower and softer than the old fixed 200ms, and short travel
-        // gets a shorter run, so the panel arrives gently instead of snapping.
-        val travel = abs(goal - from)
-        animator.duration = ((if (opening) 280L else 240L) * (0.55f + 0.45f * travel))
-            .toLong().coerceAtLeast(140L)
-        animator.interpolator =
-            android.view.animation.DecelerateInterpolator(if (opening) 1.5f else 1.1f)
-        animator.addUpdateListener { value ->
-            applySideSlide(value.animatedValue as Float)
+        if (goal < sideSlideProgress) suspendSidePanelBlur()
+        val spring = SpringAnimation(this, slideProgressProperty)
+        spring.spring = SpringForce(goal).apply {
+            // Opening moves a long way, so a soft spring keeps it calm; closing
+            // only travels back and wants a slightly firmer pull.
+            stiffness = if (goal >= sideSlideProgress) SpringForce.STIFFNESS_LOW
+            else SpringForce.STIFFNESS_MEDIUM
+            dampingRatio = SpringForce.DAMPING_RATIO_NO_BOUNCY
         }
-        animator.addListener(object : android.animation.AnimatorListenerAdapter() {
-            override fun onAnimationEnd(animation: android.animation.Animator) {
-                if (sideSlideAnimator === animation) sideSlideAnimator = null
-                onEnd()
-            }
-        })
-        sideSlideAnimator = animator
-        animator.start()
+        spring.setStartValue(sideSlideProgress)
+        spring.setStartVelocity(velocity.coerceIn(-16f, 16f))
+        spring.addEndListener { _, canceled, _, _ ->
+            if (sideSlideSpring === spring) sideSlideSpring = null
+            if (!canceled) onEnd()
+        }
+        sideSlideSpring = spring
+        spring.start()
+    }
+
+    /**
+     * The panel glass carries its own blur as a window background, and a window
+     * that moves re-blurs every frame. The panel is not moving its window any
+     * more, so the blur only needs to wait until the panel is docked.
+     */
+    private fun suspendSidePanelBlur() {
+        if (sidePanelBlurSuspended) return
+        sidePanelBlurSuspended = true
+        popupDialog?.window?.let { window -> applyPopupBlur(window) }
+    }
+
+    private fun resumeSidePanelBlur() {
+        if (!sidePanelBlurSuspended) return
+        sidePanelBlurSuspended = false
+        popupDialog?.window?.let { window -> applyPopupBlur(window) }
+    }
+
+    /** Runs once the panel has settled open: blur back on, ball away, strip up. */
+    private fun finishSidePanelOpen() {
+        resumeSidePanelBlur()
+        raiseSideStripAbovePanel()
+        hideFloatBallForSidePanel()
     }
 
     /** Opens the side panel off screen so an edge drag can slide it in. */
@@ -1599,17 +1634,19 @@ class FloatBallService : Service() {
         applySideSlide(inwardPx / edgeSlideWidth())
     }
 
-    private fun endEdgePanelDragInternal(inwardPx: Float) {
+    private fun endEdgePanelDragInternal(inwardPx: Float, velocityPx: Float = 0f) {
         edgePanelPrepared = false
         if (popupDialog == null) return
-        val progress = (inwardPx / edgeSlideWidth()).coerceIn(0f, 1f)
-        if (progress >= 0.28f) {
-            animateSideSlide(1f) {
-                raiseSideStripAbovePanel()
-                hideFloatBallForSidePanel()
-            }
+        val width = edgeSlideWidth().coerceAtLeast(1)
+        val progress = (inwardPx / width).coerceIn(0f, 1f)
+        // A flick wins over the distance, so a quick short swipe still opens
+        // and a quick push back still closes, like a normal spring sheet.
+        val speed = (velocityPx / width).coerceIn(-16f, 16f)
+        val open = if (abs(speed) > 1.8f) speed > 0f else progress >= 0.28f
+        if (open) {
+            animateSideSlide(1f, speed) { finishSidePanelOpen() }
         } else {
-            animateSideSlide(0f) { removePopup() }
+            animateSideSlide(0f, speed) { removePopup() }
         }
     }
 
@@ -1735,7 +1772,7 @@ class FloatBallService : Service() {
                 ) {
                     animateSideSlide(0f) { removePopup() }
                 } else {
-                    animateSideSlide(1f) {}
+                    animateSideSlide(1f) { finishSidePanelOpen() }
                 }
                 return true
             }
@@ -4794,6 +4831,8 @@ class FloatBallService : Service() {
         val closesBeforeLaunch = shortcut.type == PanelItemType.ACTION &&
             (shortcut.value == ActionDispatcher.CIRCLE_SEARCH ||
                 shortcut.value == ActionDispatcher.BACKGROUND_RECORDING ||
+                shortcut.value == ActionDispatcher.SCREENSHOT ||
+                shortcut.value == ActionDispatcher.SCREEN_RECORDING ||
                 shortcut.value == ActionDispatcher.TOGGLE_FLOAT_BALL ||
                 shortcut.value == ActionDispatcher.TOGGLE_SIDEBAR ||
                 shortcut.value == ActionDispatcher.WIDGET_POPUP ||
@@ -5143,6 +5182,14 @@ class FloatBallService : Service() {
             }
         }
         val freeformContainer = EdgeSlideContainer(this)
+        // The side panel slides by moving its content, never its window. The
+        // glass has to ride on the content then, or it would stay behind at the
+        // dock while the panel slides past it.
+        val slideContent = sidePanelOpen && surface == OverlaySurface.WIDGETS
+        if (slideContent) {
+            freeformContainer.background = windowBackground
+            popupSlideView = freeformContainer
+        }
         freeformContainer.addView(view, FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.MATCH_PARENT,
             FrameLayout.LayoutParams.MATCH_PARENT
@@ -5191,9 +5238,14 @@ class FloatBallService : Service() {
             }
             window.setType(overlayWindowType())
             window.setFormat(PixelFormat.TRANSLUCENT)
-            window.setBackgroundDrawable(windowBackground ?: GradientDrawable().apply {
-                setColor(Color.TRANSPARENT)
-            })
+            window.setBackgroundDrawable(
+                if (slideContent) {
+                    // The glass moved to the content, so the window itself is clear.
+                    GradientDrawable().apply { setColor(Color.TRANSPARENT) }
+                } else {
+                    windowBackground ?: GradientDrawable().apply { setColor(Color.TRANSPARENT) }
+                }
+            )
             // DecorView.drawableChanged() turns the window background's padding
             // into decor padding, which pushed the panel content down and made
             // the live top rim thicker than the in-settings preview.
@@ -5261,6 +5313,7 @@ class FloatBallService : Service() {
             // applied a second time on top of the backdrop (darker, muddier
             // than the default mode).
             backdropCaptureInFlight = screenshotBackdrop
+            if (slideFromEdge) sidePanelBlurSuspended = true
             applyPopupBlur(window, surface, blurRadiusOverride)
             if (screenshotBackdrop && !slideFromEdge) {
                 freeformContainer.alpha = 0f
@@ -5354,8 +5407,10 @@ class FloatBallService : Service() {
                     sidePanelOpen = false
                     edgePanelPrepared = false
                     sidePanelPreparing = false
-                    sideSlideAnimator?.cancel()
-                    sideSlideAnimator = null
+                    sideSlideSpring?.cancel()
+                    sideSlideSpring = null
+                    popupSlideView = null
+                    sidePanelBlurSuspended = false
                     sideSlideProgress = 1f
                     sideTouchSliding = false
                     popupEditMode = false
@@ -5388,7 +5443,8 @@ class FloatBallService : Service() {
                     gravity = windowGravity
                     x = windowX
                     y = windowY
-                    dimAmount = windowDimAmount
+                    // A panel still sliding in stays undimmed until it docks.
+                    dimAmount = if (sidePanelBlurSuspended) 0f else windowDimAmount
                 }
                 shown.decorView.setPadding(0, 0, 0, 0)
                 // Radius/layout only stick reliably once the window is attached.
@@ -5846,7 +5902,9 @@ class FloatBallService : Service() {
         // opaque-in-the-middle glass and the captured frames would be lost.
         val nativeBlur = AppPrefs.popupBlurMode(this) != AppPrefs.BLUR_MODE_ACCESSIBILITY
         val blurAvailable = nativeBlur && windowManager.isCrossWindowBlurEnabled
-        val blurEnabled = requestedRadius > 0 && blurAvailable
+        // Blur behind a window that slides is recomputed on every frame. The
+        // panel content slides instead, so the blur waits until it is docked.
+        val blurEnabled = requestedRadius > 0 && blurAvailable && !sidePanelBlurSuspended
         // Panel-scope blur still needs FLAG_BLUR_BEHIND; the flag alone opts the
         // window into the blur pipeline, the radii decide what actually blurs.
         val panelOnly = blurScopeOf(surface) == AppPrefs.BLUR_SCOPE_PANEL
@@ -5871,6 +5929,7 @@ class FloatBallService : Service() {
         attributes.dimAmount = when {
             surface == OverlaySurface.RADIAL -> 0f
             backdropCaptureInFlight -> 0f
+            sidePanelBlurSuspended -> 0f
             blurEnabled -> 0.14f
             else -> 0.18f
         }
@@ -5925,6 +5984,10 @@ class FloatBallService : Service() {
         }
         popup = null
         popupList = null
+        popupSlideView = null
+        sidePanelBlurSuspended = false
+        sideSlideSpring?.cancel()
+        sideSlideSpring = null
         sidePanelOpen = false
         sideSlideProgress = 1f
         sideTouchSliding = false
@@ -7171,8 +7234,8 @@ class FloatBallService : Service() {
         }
 
         /** Keeps the panel open past a third of its width, otherwise closes it. */
-        fun endEdgePanelDrag(inwardPx: Float) {
-            instance?.endEdgePanelDragInternal(inwardPx)
+        fun endEdgePanelDrag(inwardPx: Float, velocityPx: Float = 0f) {
+            instance?.endEdgePanelDragInternal(inwardPx, velocityPx)
         }
 
         fun cancelEdgePanelDrag() {

@@ -328,6 +328,8 @@ class EdgeSidebar(context: Context) {
     private var slidingPanel = false
     /** True while the side panel waits off screen, built on this touch down. */
     private var panelPrepared = false
+    /** Finger speed tracker for the strip drag, so a flick opens or closes. */
+    private var dragVelocity: android.view.VelocityTracker? = null
     /** True once a long press on the outer edge has switched the panel tools. */
     private var longPressFired = false
 
@@ -565,7 +567,8 @@ class EdgeSidebar(context: Context) {
     /**
      * The bar itself never moves. A drag away from the edge slides the side
      * panel out of that edge, following the finger; a release past the halfway
-     * point keeps it open, otherwise it slides back in.
+     * point keeps it open, otherwise it slides back in. The finger speed at the
+     * release is handed to the panel, so a quick flick opens or closes it.
      */
     private fun onStripTouch(event: MotionEvent): Boolean {
         when (event.actionMasked) {
@@ -577,6 +580,10 @@ class EdgeSidebar(context: Context) {
                 slidingPanel = false
                 panelPrepared = false
                 longPressFired = false
+                dragVelocity?.recycle()
+                dragVelocity = android.view.VelocityTracker.obtain().also {
+                    it.addMovement(event)
+                }
                 handler.removeCallbacks(restRunnable)
                 handler.removeCallbacks(longPressRunnable)
                 // Only the outer band of the handle opens the panel tools.
@@ -595,6 +602,7 @@ class EdgeSidebar(context: Context) {
             }
 
             MotionEvent.ACTION_MOVE -> {
+                dragVelocity?.addMovement(event)
                 if (longPressFired) return true
                 val inward = if (isLeftEdge) event.rawX - downRawX else downRawX - event.rawX
                 if (!lockedHorizontal) {
@@ -607,6 +615,8 @@ class EdgeSidebar(context: Context) {
                     val dy = abs(event.rawY - downRawY)
                     // A mostly vertical gesture belongs to the screen below.
                     if (dy > dx && dy > touchSlop) {
+                        dragVelocity?.recycle()
+                        dragVelocity = null
                         if (panelPrepared) {
                             FloatBallService.cancelEdgePanelDrag()
                             panelPrepared = false
@@ -635,8 +645,9 @@ class EdgeSidebar(context: Context) {
 
             MotionEvent.ACTION_UP -> {
                 handler.removeCallbacks(longPressRunnable)
+                val inwardVelocity = inwardVelocity(event)
                 if (slidingPanel) {
-                    FloatBallService.endEdgePanelDrag(lastInward)
+                    FloatBallService.endEdgePanelDrag(lastInward, inwardVelocity)
                     slidingPanel = false
                 } else if (panelPrepared) {
                     // The touch never became a drag: drop the prepared panel.
@@ -651,6 +662,8 @@ class EdgeSidebar(context: Context) {
 
             MotionEvent.ACTION_CANCEL -> {
                 handler.removeCallbacks(longPressRunnable)
+                dragVelocity?.recycle()
+                dragVelocity = null
                 if (slidingPanel) {
                     FloatBallService.cancelEdgePanelDrag()
                     slidingPanel = false
@@ -691,9 +704,20 @@ class EdgeSidebar(context: Context) {
         val limit = dp(NUDGE_MAX_DP).toFloat()
         val shift = (inwardPx * 0.3f).coerceIn(0f, limit)
         // A render translation keeps the bar glued to the finger: moving the
-        // window itself cost a full window relayout on every touch move.
-        view.animate().cancel()
+        // window itself cost a full window relayout on every touch move. No
+        // animator is started here either, so a move only writes one property.
         view.translationX = if (isLeftEdge) shift else -shift
+    }
+
+    /** Finger speed inward, in pixels per second, from the tracked gesture. */
+    private fun inwardVelocity(event: MotionEvent): Float {
+        val tracker = dragVelocity ?: return 0f
+        tracker.addMovement(event)
+        tracker.computeCurrentVelocity(1000)
+        val speed = if (isLeftEdge) tracker.xVelocity else -tracker.xVelocity
+        tracker.recycle()
+        dragVelocity = null
+        return speed
     }
 
     /** Eases the bar back to the edge after the drag ended. */

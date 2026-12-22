@@ -554,4 +554,18 @@
     <string name="widget_size_warning_cancel">Cancel</string>
     <string name="panel_free_mode">Free layout</string>
     <string name="panel_free_mode_description">Items can overlap each other (off by default).</string>
+    <string name="action_screenshot">Take screenshot</string>
+    <string name="action_screen_recording">Quick screen recording</string>
+    <string name="screenshot_saved">Screenshot saved</string>
+    <string name="screenshot_failed">Could not take the screenshot</string>
+    <string name="screenshot_needs_accessibility">Turn on the Panels Assistive Accessibility service to take screenshots.</string>
+    <string name="screenshot_needs_android_11">Screenshots need Android 11 or later.</string>
+    <string name="screen_record_dialog_hint">Choose the microphones, then tap ✓. You can turn on both.</string>
+    <string name="screen_record_cancel">Cancel and close</string>
+    <string name="screen_record_confirm">Start recording</string>
+    <string name="screen_record_cancelled">Screen recording cancelled.</string>
+    <string name="screen_record_unsupported">Screen recording needs Android 5.0 or later.</string>
+    <string name="screen_recording_started">Screen recording started</string>
+    <string name="screen_recording_notification_title">Recording the screen</string>
+    <string name="screen_recording_completed_title">Screen recording saved</string>
 </resources>

@@ -12,6 +12,10 @@ import android.widget.ScrollView
 import android.widget.TextView
 
 class RecordingSettingsActivity : Activity() {
+    private enum class Tab { AUDIO, SCREEN }
+
+    private var tab = Tab.AUDIO
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.statusBarColor = GlassUi.PAGE_COLOR
@@ -33,13 +37,50 @@ class RecordingSettingsActivity : Activity() {
         root.addView(GlassUi.backBar(this) { finish() })
         root.addView(GlassUi.pageHeader(
             this,
-            getString(R.string.quick_recording_section),
-            "Ghi âm nền bằng cử chỉ trên bóng nổi."
+            "Ghi âm nền nhanh và quay màn hình",
+            "Hai chế độ dùng chung thanh điều khiển, thông báo và nút lưu."
         ))
-        root.addView(sourcesCard())
-        root.addView(controlsCard())
-        root.addView(permissionCard())
+        root.addView(tabRow())
+        when (tab) {
+            Tab.AUDIO -> {
+                root.addView(sourcesCard())
+                root.addView(controlsCard())
+                root.addView(permissionCard())
+            }
+            Tab.SCREEN -> {
+                root.addView(screenMicCard())
+                root.addView(screenQualityCard())
+                root.addView(screenControlsCard())
+            }
+        }
         GlassUi.setPageContent(this, ScrollView(this).apply { addView(root) })
+    }
+
+    private fun tabRow(): LinearLayout = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        setPadding(0, dp(12), 0, dp(2))
+        addView(tabChip("Ghi âm nền nhanh", Tab.AUDIO),
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                .apply { rightMargin = dp(6) })
+        addView(tabChip("Quay màn hình", Tab.SCREEN),
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                .apply { leftMargin = dp(6) })
+    }
+
+    private fun tabChip(text: String, value: Tab): TextView = TextView(this).apply {
+        this.text = text
+        textSize = 13f
+        setTextColor(if (tab == value) GlassUi.TEXT_PRIMARY else GlassUi.TEXT_SECONDARY)
+        gravity = Gravity.CENTER
+        setPadding(dp(6), dp(11), dp(6), dp(11))
+        background = GlassUi.tabSurface(this@RecordingSettingsActivity, tab == value)
+        isClickable = true
+        isFocusable = true
+        setOnClickListener {
+            if (tab == value) return@setOnClickListener
+            tab = value
+            render()
+        }
     }
 
     private fun sourcesCard(): LinearLayout = GlassUi.glassCard(this).apply {
@@ -122,6 +163,113 @@ class RecordingSettingsActivity : Activity() {
         addView(hint(getString(R.string.recording_drag_controls)))
     }
 
+    private fun screenMicCard(): LinearLayout = GlassUi.glassCard(this).apply {
+        addView(cardHeader("mic", "Micro khi quay màn hình"))
+        addView(hint("Chọn micro mặc định cho hộp thoại quay màn hình. Có thể bật cả hai."))
+        val ctx = this@RecordingSettingsActivity
+        var phoneRow: Pair<LinearLayout, LucideGlyphView>? = null
+        var externalRow: Pair<LinearLayout, LucideGlyphView>? = null
+        fun refresh() {
+            val phone = AppPrefs.screenRecordingMicPhone(ctx)
+            val external = AppPrefs.screenRecordingMicExternal(ctx)
+            phoneRow?.let { (row, check) ->
+                row.background = GlassUi.tabSurface(ctx, phone)
+                check.visibility = if (phone) View.VISIBLE else View.GONE
+            }
+            externalRow?.let { (row, check) ->
+                row.background = GlassUi.tabSurface(ctx, external)
+                check.visibility = if (external) View.VISIBLE else View.GONE
+            }
+        }
+        phoneRow = sourceRow(
+            "smartphone",
+            getString(R.string.recording_phone_source),
+            "Bật sẵn trong hộp thoại quay màn hình."
+        ) {
+            AppPrefs.setScreenRecordingMicPhone(ctx, !AppPrefs.screenRecordingMicPhone(ctx))
+            refresh()
+        }
+        externalRow = sourceRow(
+            "headphones",
+            getString(R.string.recording_external_source),
+            "Tai nghe hoặc micro ngoài được kết nối."
+        ) {
+            AppPrefs.setScreenRecordingMicExternal(ctx, !AppPrefs.screenRecordingMicExternal(ctx))
+            refresh()
+        }
+        addView(phoneRow!!.first)
+        addView(externalRow!!.first)
+        refresh()
+    }
+
+    private fun screenQualityCard(): LinearLayout = GlassUi.glassCard(this).apply {
+        addView(cardHeader("monitor", "Kích thước video"))
+        addView(hint("Video luôn giữ đúng tỉ lệ màn hình. Bản nhỏ hơn có tệp nhẹ hơn."))
+        val options = listOf(
+            1920 to "Full HD (1920)",
+            1280 to "HD (1280)",
+            854 to "SD (854)",
+            0 to "Theo màn hình"
+        )
+        val rows = mutableListOf<Pair<LinearLayout, LucideGlyphView>>()
+        fun refresh() {
+            val selected = AppPrefs.screenRecordingLongSide(this@RecordingSettingsActivity)
+            options.forEachIndexed { index, (value, _) ->
+                val (row, check) = rows[index]
+                row.background = GlassUi.tabSurface(this@RecordingSettingsActivity, selected == value)
+                check.visibility = if (selected == value) View.VISIBLE else View.GONE
+            }
+        }
+        options.forEach { (value, title) ->
+            val pair = sourceRow("video", title, if (value == 0) "Dùng đúng độ phân giải của máy." else "") {
+                AppPrefs.setScreenRecordingLongSide(this@RecordingSettingsActivity, value)
+                refresh()
+            }
+            rows.add(pair)
+            addView(pair.first)
+        }
+        refresh()
+    }
+
+    private fun screenControlsCard(): LinearLayout = GlassUi.glassCard(this).apply {
+        addView(cardHeader("sliders-horizontal", "Thanh điều khiển và thông báo"))
+        addView(hint(
+            "Tạm dừng, lưu và mở bản ghi dùng chung thanh điều khiển với ghi âm nền nhanh."
+        ))
+        addView(styledSwitch(
+            "Hiện nhãn Pause/Stop",
+            AppPrefs.recordingControlLabels(this@RecordingSettingsActivity)
+        ) { checked ->
+            AppPrefs.setRecordingControlLabels(this@RecordingSettingsActivity, checked)
+            BackgroundRecordingService.refreshControls(this@RecordingSettingsActivity)
+        })
+        addView(GlassUi.actionButton(
+            this@RecordingSettingsActivity,
+            "Quay màn hình ngay"
+        ) { QuickScreenRecordActivity.launch(this@RecordingSettingsActivity) })
+        val microphone = LucideGlyphView(
+            this@RecordingSettingsActivity,
+            if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) ==
+                android.content.pm.PackageManager.PERMISSION_GRANTED
+            ) "check" else "mic-off",
+            GlassUi.TEXT_SECONDARY
+        )
+        addView(LinearLayout(this@RecordingSettingsActivity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(8), 0, 0)
+            addView(microphone, LinearLayout.LayoutParams(dp(16), dp(16)))
+            addView(label(
+                if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) ==
+                    android.content.pm.PackageManager.PERMISSION_GRANTED
+                ) "Đã cấp quyền micro." else "Chưa cấp quyền micro. Hộp thoại sẽ hỏi lại.",
+                12,
+                GlassUi.TEXT_MUTED
+            ).apply { setPadding(dp(8), 0, 0, 0) })
+        })
+        addView(hint("Video được lưu vào thư mục Movies/Panels Assistive."))
+    }
+
     private fun permissionCard(): LinearLayout = GlassUi.glassCard(this).apply {
         val granted = checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) ==
             android.content.pm.PackageManager.PERMISSION_GRANTED
@@ -184,9 +332,11 @@ class RecordingSettingsActivity : Activity() {
                 orientation = LinearLayout.VERTICAL
                 setPadding(dp(10), 0, dp(8), 0)
                 addView(label(title, 14, GlassUi.TEXT_PRIMARY, true))
-                addView(label(description, 12, GlassUi.TEXT_MUTED).apply {
-                    setPadding(0, dp(2), 0, 0)
-                })
+                if (description.isNotEmpty()) {
+                    addView(label(description, 12, GlassUi.TEXT_MUTED).apply {
+                        setPadding(0, dp(2), 0, 0)
+                    })
+                }
             }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
             addView(check, LinearLayout.LayoutParams(dp(18), dp(18)))
         }

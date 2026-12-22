@@ -409,6 +409,9 @@ object AppPrefs {
     private const val KEY_HAPTIC_STRENGTH = "haptic_strength"
     private const val KEY_RECORDING_CONTROL_LABELS = "recording_control_labels"
     private const val KEY_RECORDING_PHONE_SOURCE = "recording_phone_source"
+    private const val KEY_SCREEN_MIC_PHONE = "screen_recording_mic_phone"
+    private const val KEY_SCREEN_MIC_EXTERNAL = "screen_recording_mic_external"
+    private const val KEY_SCREEN_LONG_SIDE = "screen_recording_long_side"
     private const val KEY_RECORDING_EXTERNAL_SOURCE = "recording_external_source"
     private const val KEY_ASSISTANT_REPLACEMENT_ENABLED = "assistant_replacement_enabled"
     private const val KEY_ASSISTANT_REPLACEMENT_ACTION = "assistant_replacement_action"
@@ -4074,6 +4077,28 @@ object AppPrefs {
         store(context).edit().putBoolean(KEY_RECORDING_EXTERNAL_SOURCE, enabled).apply()
     }
 
+    fun screenRecordingMicPhone(context: Context) =
+        store(context).getBoolean(KEY_SCREEN_MIC_PHONE, true)
+
+    fun setScreenRecordingMicPhone(context: Context, enabled: Boolean) {
+        store(context).edit().putBoolean(KEY_SCREEN_MIC_PHONE, enabled).apply()
+    }
+
+    fun screenRecordingMicExternal(context: Context) =
+        store(context).getBoolean(KEY_SCREEN_MIC_EXTERNAL, false)
+
+    fun setScreenRecordingMicExternal(context: Context, enabled: Boolean) {
+        store(context).edit().putBoolean(KEY_SCREEN_MIC_EXTERNAL, enabled).apply()
+    }
+
+    /** Long side of the recorded video in pixels; 0 keeps the screen size. */
+    fun screenRecordingLongSide(context: Context) =
+        store(context).getInt(KEY_SCREEN_LONG_SIDE, 1920).coerceIn(0, 2160)
+
+    fun setScreenRecordingLongSide(context: Context, pixels: Int) {
+        store(context).edit().putInt(KEY_SCREEN_LONG_SIDE, pixels.coerceIn(0, 2160)).apply()
+    }
+
     fun assistantReplacementEnabled(context: Context) =
         store(context).getBoolean(KEY_ASSISTANT_REPLACEMENT_ENABLED, false)
 
@@ -4315,6 +4340,8 @@ object ActionDispatcher {
     const val CALL_ASSISTANT = "call_assistant"
     const val OPEN_ASSISTANT_SETTINGS = "open_assistant_settings"
     const val BACKGROUND_RECORDING = "background_recording"
+    const val SCREENSHOT = "screenshot"
+    const val SCREEN_RECORDING = "screen_recording"
     const val NOTIFICATION_PANEL = "notification_panel"
     const val ACCESSIBILITY_SETTINGS = "accessibility_settings"
     const val PAUSE_ACCESSIBILITY = "pause_accessibility"
@@ -4368,7 +4395,8 @@ object ActionDispatcher {
     private var selectedAppLaunchPending = false
 
     private val QUICK_ACTION_IDS = setOf(
-        WIDGET_POPUP, RADIAL_MENU, BACKGROUND_RECORDING, FLASHLIGHT, AUTO_ROTATION, KEEP_SCREEN_ON,
+        WIDGET_POPUP, RADIAL_MENU, BACKGROUND_RECORDING, SCREENSHOT, SCREEN_RECORDING,
+        FLASHLIGHT, AUTO_ROTATION, KEEP_SCREEN_ON,
         ROTATION_360, CIRCLE_SEARCH, NOTIFICATION_PANEL, NAV_BACK, NAV_HOME, NAV_RECENTS,
         CALL_ASSISTANT, OPEN_ASSISTANT_SETTINGS, PAUSE_ACCESSIBILITY,
         ADVANCED_SHORTCUTS
@@ -4394,6 +4422,8 @@ object ActionDispatcher {
         add(ActionChoice(RINGER_PRESET, context.getString(R.string.action_ringer_preset)))
         add(ActionChoice(BRIGHTNESS_SLIDER, context.getString(R.string.action_brightness_slider)))
         add(ActionChoice(BACKGROUND_RECORDING, context.getString(R.string.action_background_recording)))
+        add(ActionChoice(SCREENSHOT, context.getString(R.string.action_screenshot)))
+        add(ActionChoice(SCREEN_RECORDING, context.getString(R.string.action_screen_recording)))
         add(ActionChoice(FLASHLIGHT, context.getString(R.string.action_flashlight)))
         add(ActionChoice(AUTO_ROTATION, context.getString(R.string.action_auto_rotation)))
         add(ActionChoice(KEEP_SCREEN_ON, context.getString(R.string.action_keep_screen_on)))
@@ -5021,6 +5051,8 @@ object ActionDispatcher {
             )
             OPEN_ASSISTANT_SETTINGS -> openAssistantSettings(context)
             BACKGROUND_RECORDING -> BackgroundRecordingService.requestStart(context)
+            SCREENSHOT -> ScreenshotCapture.take(context)
+            SCREEN_RECORDING -> QuickScreenRecordActivity.launch(context)
             NOTIFICATION_PANEL -> {
                 performAccessibilityAction(context, AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS)
             }

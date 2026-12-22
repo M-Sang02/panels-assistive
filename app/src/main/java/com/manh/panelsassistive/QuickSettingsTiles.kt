@@ -133,7 +133,8 @@ object QuickSettingsTiles {
             ActionDispatcher.KEEP_SCREEN_ON -> AppPrefs.keepScreenOn(context)
             ActionDispatcher.TOGGLE_FLOAT_BALL -> AppPrefs.floatBallEnabled(context) && FloatBallService.running
             ActionDispatcher.TOGGLE_SIDEBAR -> EdgeSidebarPrefs.enabled(context)
-            ActionDispatcher.BACKGROUND_RECORDING -> BackgroundRecordingService.isActive
+            ActionDispatcher.BACKGROUND_RECORDING,
+            ActionDispatcher.SCREEN_RECORDING -> BackgroundRecordingService.isActive
             ActionDispatcher.PAUSE_ACCESSIBILITY -> AccessibilityActionService.isConnected()
             ActionDispatcher.ROTATION_360 -> {
                 val forced = AppPrefs.rotationForcedMode(context)

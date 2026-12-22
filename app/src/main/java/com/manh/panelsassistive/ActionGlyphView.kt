@@ -15,6 +15,8 @@ class ActionGlyphView(
             ActionDispatcher.NONE -> "ban"
             ActionDispatcher.FLASHLIGHT -> "flashlight"
             ActionDispatcher.BACKGROUND_RECORDING -> "audio-lines"
+            ActionDispatcher.SCREENSHOT -> "camera"
+            ActionDispatcher.SCREEN_RECORDING -> "video"
             ActionDispatcher.WIDGET_POPUP -> "square-stack"
             ActionDispatcher.EXPANSION_PANEL -> "sliders-horizontal"
             ActionDispatcher.RADIAL_MENU -> "orbit"

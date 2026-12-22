@@ -1,5 +1,6 @@
 package com.manh.panelsassistive
 
+import android.app.Activity
 import android.app.Notification
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -8,10 +9,14 @@ import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.hardware.display.DisplayManager
+import android.hardware.display.VirtualDisplay
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.media.MediaRecorder
 import android.media.MediaScannerConnection
+import android.media.projection.MediaProjection
+import android.media.projection.MediaProjectionManager
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
@@ -58,6 +63,20 @@ class BackgroundRecordingService : Service() {
     private var startedAt = 0L
     private var pausedAt = 0L
     private var accumulatedPauseTime = 0L
+    private var screenMode = false
+    private var recordingMime = "audio/mp4"
+    private var mediaProjection: MediaProjection? = null
+    private var virtualDisplay: VirtualDisplay? = null
+    private var projectionCallback: MediaProjection.Callback? = null
+    private var projectionResult = Activity.RESULT_CANCELED
+    private var projectionData: Intent? = null
+
+    private fun microphoneNeeded(): Boolean =
+        if (screenMode) {
+            AppPrefs.screenRecordingMicPhone(this) || AppPrefs.screenRecordingMicExternal(this)
+        } else {
+            true
+        }
 
     private val notificationTicker = object : Runnable {
         override fun run() {
@@ -75,7 +94,27 @@ class BackgroundRecordingService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) !=
+        if (recorder == null &&
+            intent != null &&
+            (intent.action == null ||
+                intent.action == ACTION_START ||
+                intent.action == ACTION_START_SCREEN)
+        ) {
+            screenMode = intent.action == ACTION_START_SCREEN
+            if (screenMode) {
+                projectionResult = intent.getIntExtra(EXTRA_PROJECTION_RESULT, Activity.RESULT_CANCELED)
+                projectionData = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    intent.getParcelableExtra(EXTRA_PROJECTION_DATA, Intent::class.java)
+                } else {
+                    @Suppress("DEPRECATION")
+                    intent.getParcelableExtra(EXTRA_PROJECTION_DATA) as? Intent
+                }
+            } else {
+                projectionData = null
+            }
+        }
+        if (microphoneNeeded() &&
+            checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) !=
             android.content.pm.PackageManager.PERMISSION_GRANTED
         ) {
             Log.e(TAG, "Recording service started without microphone permission")
@@ -133,9 +172,13 @@ class BackgroundRecordingService : Service() {
     }
 
     private fun startRecording() {
+        if (screenMode) {
+            startScreenRecording()
+            return
+        }
         var newRecorder: MediaRecorder? = null
         try {
-            prepareOutput()
+            prepareOutput(screen = false)
             val createdRecorder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 MediaRecorder(this)
             } else {
@@ -145,7 +188,11 @@ class BackgroundRecordingService : Service() {
             newRecorder = createdRecorder
             createdRecorder.apply {
                 setAudioSource(MediaRecorder.AudioSource.MIC)
-                configureInputDevice(this)
+                configureInputDevice(
+                    this,
+                    AppPrefs.recordingPhoneSourceEnabled(this@BackgroundRecordingService),
+                    AppPrefs.recordingExternalSourceEnabled(this@BackgroundRecordingService)
+                )
                 setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
                 setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
                 setAudioEncodingBitRate(96_000)
@@ -178,25 +225,150 @@ class BackgroundRecordingService : Service() {
         }
     }
 
-    private fun prepareOutput() {
-        val filename = "PanelsAssistive_${SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())}.m4a"
+    /** MediaRecorder + VirtualDisplay pipeline for a quick screen recording. */
+    private fun startScreenRecording() {
+        var newRecorder: MediaRecorder? = null
+        try {
+            val data = projectionData ?: throw IOException("Screen capture consent is missing")
+            prepareOutput(screen = true)
+            val createdRecorder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                MediaRecorder(this)
+            } else {
+                @Suppress("DEPRECATION")
+                MediaRecorder()
+            }
+            newRecorder = createdRecorder
+            val (width, height) = screenRecordingSize()
+            val bitRate = (width * height * 4).coerceIn(2_000_000, 12_000_000)
+            val phoneMic = AppPrefs.screenRecordingMicPhone(this)
+            val externalMic = AppPrefs.screenRecordingMicExternal(this)
+            createdRecorder.apply {
+                if (phoneMic || externalMic) {
+                    setAudioSource(MediaRecorder.AudioSource.MIC)
+                    configureInputDevice(this, phoneMic, externalMic)
+                    setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+                    setAudioEncodingBitRate(96_000)
+                    setAudioSamplingRate(44_100)
+                }
+                setVideoSource(MediaRecorder.VideoSource.SURFACE)
+                setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+                setVideoEncoder(MediaRecorder.VideoEncoder.H264)
+                setVideoSize(width, height)
+                setVideoFrameRate(SCREEN_FRAME_RATE)
+                setVideoEncodingBitRate(bitRate)
+                val descriptor = outputDescriptor
+                if (descriptor != null) setOutputFile(descriptor.fileDescriptor)
+                else setOutputFile(
+                    recordingFile?.absolutePath ?: throw IOException("Recording output path is missing")
+                )
+                prepare()
+                val outputSurface = surface
+                val projection = (getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager)
+                    .getMediaProjection(projectionResult, data)
+                    ?: throw IllegalStateException("Screen capture was not granted")
+                mediaProjection = projection
+                val callback = object : MediaProjection.Callback() {
+                    override fun onStop() {
+                        handler.post { if (recorder != null) stopRecording() }
+                    }
+                }
+                projectionCallback = callback
+                projection.registerCallback(callback, handler)
+                virtualDisplay = projection.createVirtualDisplay(
+                    "PanelsScreenRecording",
+                    width,
+                    height,
+                    resources.displayMetrics.densityDpi,
+                    DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
+                    outputSurface,
+                    null,
+                    handler
+                )
+                start()
+            }
+            recorder = newRecorder
+            paused = false
+            startedAt = SystemClock.elapsedRealtime()
+            accumulatedPauseTime = 0L
+            isActive = true
+            FloatBallService.setRecordingControlsVisible(this, true)
+            showControlBar()
+            updatePauseButton()
+            updateNotification()
+            handler.postDelayed(notificationTicker, ONE_SECOND)
+            Toast.makeText(this, R.string.screen_recording_started, Toast.LENGTH_SHORT).show()
+        } catch (error: IOException) {
+            failToStart(newRecorder, error)
+        } catch (error: IllegalStateException) {
+            failToStart(newRecorder, error)
+        } catch (error: SecurityException) {
+            failToStart(newRecorder, error)
+        } catch (error: RuntimeException) {
+            failToStart(newRecorder, error)
+        }
+    }
+
+    /** Output size: the screen size, optionally scaled down by the long-side setting. */
+    private fun screenRecordingSize(): Pair<Int, Int> {
+        val metrics = resources.displayMetrics
+        var width = metrics.widthPixels
+        var height = metrics.heightPixels
+        val longSide = AppPrefs.screenRecordingLongSide(this)
+        val currentLongSide = maxOf(width, height)
+        if (longSide in 1 until currentLongSide) {
+            val scale = longSide.toFloat() / currentLongSide.toFloat()
+            width = (width * scale).toInt()
+            height = (height * scale).toInt()
+        }
+        val evenWidth = (width / 2) * 2
+        val evenHeight = (height / 2) * 2
+        return maxOf(evenWidth, 2) to maxOf(evenHeight, 2)
+    }
+
+    private fun releaseScreenCapture() {
+        projectionData = null
+        runCatching { virtualDisplay?.release() }
+        virtualDisplay = null
+        val projection = mediaProjection
+        mediaProjection = null
+        val callback = projectionCallback
+        projectionCallback = null
+        runCatching { if (callback != null) projection?.unregisterCallback(callback) }
+        runCatching { projection?.stop() }
+    }
+
+    private fun prepareOutput(screen: Boolean) {
+        val extension = if (screen) "mp4" else "m4a"
+        val filename =
+            "PanelsAssistive_${SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())}.$extension"
+        recordingMime = if (screen) "video/mp4" else "audio/mp4"
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val values = ContentValues().apply {
                 put(MediaStore.MediaColumns.DISPLAY_NAME, filename)
-                put(MediaStore.MediaColumns.MIME_TYPE, "audio/mp4")
+                put(MediaStore.MediaColumns.MIME_TYPE, recordingMime)
                 put(
                     MediaStore.MediaColumns.RELATIVE_PATH,
-                    "${Environment.DIRECTORY_MUSIC}/Panels Assistive"
+                    if (screen) "${Environment.DIRECTORY_MOVIES}/Panels Assistive"
+                    else "${Environment.DIRECTORY_MUSIC}/Panels Assistive"
                 )
                 put(MediaStore.MediaColumns.IS_PENDING, 1)
             }
-            recordingUri = contentResolver.insert(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, values)
+            val collection = if (screen) {
+                MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+            } else {
+                MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+            }
+            recordingUri = contentResolver.insert(collection, values)
                 ?: throw IOException("Could not create a MediaStore recording")
             outputDescriptor = contentResolver.openFileDescriptor(recordingUri!!, "w")
                 ?: throw IOException("Could not open the recording output")
         } else {
-            val musicDirectory = getExternalFilesDir(Environment.DIRECTORY_MUSIC) ?: filesDir
-            val directory = File(musicDirectory, "Panels Assistive")
+            val baseDirectory = if (screen) {
+                getExternalFilesDir(Environment.DIRECTORY_MOVIES) ?: filesDir
+            } else {
+                getExternalFilesDir(Environment.DIRECTORY_MUSIC) ?: filesDir
+            }
+            val directory = File(baseDirectory, "Panels Assistive")
             if (!directory.exists() && !directory.mkdirs()) {
                 throw IOException("Could not create the recording directory")
             }
@@ -212,6 +384,8 @@ class BackgroundRecordingService : Service() {
             Log.w(TAG, "Unable to release failed recorder", releaseError)
         }
         recorder = null
+        releaseScreenCapture()
+        screenMode = false
         closeOutputDescriptor()
         deleteIncompleteOutput()
         isActive = false
@@ -224,9 +398,11 @@ class BackgroundRecordingService : Service() {
         stopSelf()
     }
 
-    private fun configureInputDevice(mediaRecorder: MediaRecorder) {
-        val phoneEnabled = AppPrefs.recordingPhoneSourceEnabled(this)
-        val externalEnabled = AppPrefs.recordingExternalSourceEnabled(this)
+    private fun configureInputDevice(
+        mediaRecorder: MediaRecorder,
+        phoneEnabled: Boolean,
+        externalEnabled: Boolean
+    ) {
         if (!phoneEnabled && !externalEnabled) {
             throw RecordingSourceException(R.string.recording_input_source_required)
         }
@@ -288,6 +464,7 @@ class BackgroundRecordingService : Service() {
             return
         }
         val duration = recordedDuration()
+        val screenRecording = screenMode
         isFinalizing = true
         try {
             currentRecorder.stop()
@@ -299,7 +476,7 @@ class BackgroundRecordingService : Service() {
                     stopForeground(true)
                     foregroundStarted = false
                 } else {
-                    showCompletedNotification(duration, uri)
+                    showCompletedNotification(duration, uri, screenRecording)
                     Toast.makeText(this, R.string.recording_saved, Toast.LENGTH_LONG).show()
                 }
                 stopSelf()
@@ -318,6 +495,8 @@ class BackgroundRecordingService : Service() {
             } catch (error: RuntimeException) {
                 Log.w(TAG, "Unable to release recorder", error)
             }
+            releaseScreenCapture()
+            screenMode = false
             closeOutputDescriptor()
             isActive = false
             paused = false
@@ -347,7 +526,7 @@ class BackgroundRecordingService : Service() {
             onComplete(null)
             return
         }
-        MediaScannerConnection.scanFile(this, arrayOf(file.absolutePath), arrayOf("audio/mp4")) { _, scannedUri ->
+        MediaScannerConnection.scanFile(this, arrayOf(file.absolutePath), arrayOf(recordingMime)) { _, scannedUri ->
             if (scannedUri != null) recordingFile = null
             handler.post { onComplete(scannedUri) }
         }
@@ -541,11 +720,12 @@ class BackgroundRecordingService : Service() {
         if (foregroundStarted) return
         val notification = buildNotification()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(
-                NOTIFICATION_ID,
-                notification,
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
-            )
+            var type = ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+            if (screenMode) {
+                type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
+                if (!microphoneNeeded()) type = ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
+            }
+            startForeground(NOTIFICATION_ID, notification, type)
         } else {
             startForeground(NOTIFICATION_ID, notification)
         }
@@ -580,7 +760,12 @@ class BackgroundRecordingService : Service() {
         }
         builder
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
-            .setContentTitle(getString(R.string.recording_notification_title))
+            .setContentTitle(
+                getString(
+                    if (screenMode) R.string.screen_recording_notification_title
+                    else R.string.recording_notification_title
+                )
+            )
             .setContentText(content)
             .setContentIntent(recordingLibraryPendingIntent())
             .setOngoing(true)
@@ -598,13 +783,22 @@ class BackgroundRecordingService : Service() {
         return builder.build()
     }
 
-    private fun showCompletedNotification(duration: Long, recordingUri: Uri) {
+    private fun showCompletedNotification(duration: Long, recordingUri: Uri, screen: Boolean) {
         stopForeground(true)
         foregroundStarted = false
         val playbackIntent = PendingIntent.getActivity(
             this,
             REQUEST_PLAYBACK,
-            recordingActivityIntent(recordingUri = recordingUri),
+            if (screen) {
+                Intent(Intent.ACTION_VIEW)
+                    .setDataAndType(recordingUri, recordingMime)
+                    .addFlags(
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                            Intent.FLAG_ACTIVITY_NEW_TASK
+                    )
+            } else {
+                recordingActivityIntent(recordingUri = recordingUri)
+            },
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val libraryIntent = recordingLibraryPendingIntent()
@@ -615,7 +809,12 @@ class BackgroundRecordingService : Service() {
             Notification.Builder(this)
         })
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
-            .setContentTitle(getString(R.string.recording_completed_title))
+            .setContentTitle(
+                getString(
+                    if (screen) R.string.screen_recording_completed_title
+                    else R.string.recording_completed_title
+                )
+            )
             .setContentText(getString(R.string.recording_completed_duration, formatDuration(duration)))
             .setContentIntent(playbackIntent)
             .setAutoCancel(true)
@@ -683,9 +882,16 @@ class BackgroundRecordingService : Service() {
         private const val REQUEST_PLAYBACK = 3
         private const val REQUEST_LIBRARY = 4
         private const val ONE_SECOND = 1000L
+        private const val SCREEN_FRAME_RATE = 30
         private val STOP_COLOR = Color.rgb(255, 122, 122)
 
         const val ACTION_START = "com.manh.panelsassistive.action.START_BACKGROUND_RECORDING"
+        const val ACTION_START_SCREEN =
+            "com.manh.panelsassistive.action.START_SCREEN_RECORDING"
+        private const val EXTRA_PROJECTION_RESULT =
+            "com.manh.panelsassistive.extra.PROJECTION_RESULT"
+        private const val EXTRA_PROJECTION_DATA =
+            "com.manh.panelsassistive.extra.PROJECTION_DATA"
         const val ACTION_TOGGLE_PAUSE = "com.manh.panelsassistive.action.TOGGLE_RECORDING_PAUSE"
         const val ACTION_STOP = "com.manh.panelsassistive.action.STOP_BACKGROUND_RECORDING"
         private const val ACTION_REFRESH_CONTROLS = "com.manh.panelsassistive.action.REFRESH_RECORDING_CONTROLS"
@@ -722,6 +928,26 @@ class BackgroundRecordingService : Service() {
             } else {
                 context.startService(intent)
             }
+        }
+
+        /** Starts a screen recording with the consent result from the system prompt. */
+        fun startScreen(context: Context, resultCode: Int, data: Intent) {
+            val intent = Intent(context, BackgroundRecordingService::class.java)
+                .setAction(ACTION_START_SCREEN)
+                .putExtra(EXTRA_PROJECTION_RESULT, resultCode)
+                .putExtra(EXTRA_PROJECTION_DATA, data)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                context.startForegroundService(intent)
+            } else {
+                context.startService(intent)
+            }
+        }
+
+        /** Stops the running audio or screen recording from outside the service. */
+        fun requestStop(context: Context) {
+            context.startService(
+                Intent(context, BackgroundRecordingService::class.java).setAction(ACTION_STOP)
+            )
         }
 
         fun refreshControls(context: Context) {

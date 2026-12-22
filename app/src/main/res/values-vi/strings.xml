@@ -545,4 +545,18 @@
     <string name="widget_size_warning_cancel">Thôi</string>
     <string name="panel_free_mode">Bố cục tự do</string>
     <string name="panel_free_mode_description">Cho phép các mục đè lên nhau khi di chuyển hoặc đổi kích thước (mặc định tắt).</string>
+    <string name="action_screenshot">Chụp màn hình</string>
+    <string name="action_screen_recording">Quay màn hình nhanh</string>
+    <string name="screenshot_saved">Đã lưu ảnh chụp màn hình</string>
+    <string name="screenshot_failed">Không chụp được màn hình</string>
+    <string name="screenshot_needs_accessibility">Bật dịch vụ Trợ năng của Panels Assistive để chụp màn hình.</string>
+    <string name="screenshot_needs_android_11">Chụp màn hình cần Android 11 trở lên.</string>
+    <string name="screen_record_dialog_hint">Chọn micro rồi bấm ✓. Có thể bật cả hai.</string>
+    <string name="screen_record_cancel">Hủy và đóng</string>
+    <string name="screen_record_confirm">Bắt đầu quay</string>
+    <string name="screen_record_cancelled">Đã hủy quay màn hình.</string>
+    <string name="screen_record_unsupported">Quay màn hình cần Android 5.0 trở lên.</string>
+    <string name="screen_recording_started">Đã bắt đầu quay màn hình</string>
+    <string name="screen_recording_notification_title">Đang quay màn hình</string>
+    <string name="screen_recording_completed_title">Đã lưu video màn hình</string>
 </resources>

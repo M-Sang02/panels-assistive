@@ -1656,3 +1656,39 @@
 
 ### Chưa làm
 - Chưa biên dịch, chưa chạy máy (không có JDK/Android SDK).
+
+## 2026-12-22 (3)
+
+### Yêu cầu
+- Hoạt ảnh mở/đóng bảng thanh bên khi kéo từ mép vẫn khựng; làm lại toàn bộ hoạt ảnh giống Smart Edge (vuốt từ mép, bảng bám tay, thả tay thì lò xo mềm).
+
+### Thay đổi trong mã
+- `FloatBallService.applySideSlide()`: bỏ việc dời cửa sổ (`WindowManager.LayoutParams.x`) và đổi `alpha`/`dimAmount` cửa sổ mỗi khung hình; giờ chỉ đặt `translationX` cho **nội dung** bảng (`popupSlideView`). Cửa sổ luôn đứng yên ở chỗ gắn mép, nên mỗi lần di tay chỉ là một phép dời khi vẽ, không relayout cửa sổ và không tính lại blur.
+- `showOverlayPanel()`: với bảng thanh bên, nền kính (`windowBackground`) được gắn vào `freeformContainer` (đi theo nội dung), nền cửa sổ để trong suốt; `popupSlideView` trỏ tới `freeformContainer`.
+- `sidePanelBlurSuspended`: blur nền và làm tối màn hình chờ đến khi bảng vào chỗ (`suspendSidePanelBlur()` / `resumeSidePanelBlur()` / `finishSidePanelOpen()`); khi đang trượt thì `dimAmount = 0` và blur = 0.
+- `animateSideSlide()`: đổi sang `androidx.dynamicanimation.SpringAnimation` (đã có trong `app/build.gradle.kts`) trên thuộc tính `sideSlideProgress`; mở dùng `STIFFNESS_LOW`, đóng dùng `STIFFNESS_MEDIUM`, `DAMPING_RATIO_NO_BOUNCY`; nhận vận tốc thả tay.
+- `endEdgePanelDragInternal(inwardPx, velocityPx)`: vuốt nhanh (|v| > 1,8 lần bề rộng bảng mỗi giây) quyết định mở/đóng, vuốt chậm thì theo vị trí (≥ 28 % thì mở).
+- `EdgeSidebar`: thêm `VelocityTracker` cho dải mép (`inwardVelocity()`), truyền vận tốc khi thả; `nudgeStrip()` chỉ ghi `translationX`, không tạo animator mỗi lần di tay.
+- `cancelEdgePanelDrag()`, `handleSideSlideTouch()` và danh sách đóng bảng dùng `sideSlideSpring`/`popupSlideView`/`sidePanelBlurSuspended` mới.
+
+### Chưa làm
+- Chưa biên dịch, chưa chạy máy (không có JDK/Android SDK).
+
+## 2026-12-22 (4)
+
+### Yêu cầu
+- Thêm 2 hành động: chụp màn hình và quay màn hình nhanh (hộp thoại nhỏ gọn cùng chủ đề app, icon thay chữ, hỏi micro nào, mặc định bật micro điện thoại, tắt micro ngoài, cho bật cả hai, nút X hủy/đóng và ✓ xác nhận).
+- Gộp quay màn hình vào ghi âm nền nhanh: dùng chung thanh điều khiển, tạm dừng, lưu, mở từ thông báo. Đổi tên tab cài đặt thành "Ghi âm nền nhanh và quay màn hình", tách 2 tab riêng.
+
+### Thay đổi trong mã
+- `ActionDispatcher`: thêm `SCREENSHOT` ("screenshot") và `SCREEN_RECORDING` ("screen_recording") vào danh sách hành động, `QUICK_ACTION_IDS`; dispatch gọi `ScreenshotCapture.take()` và `QuickScreenRecordActivity.launch()`. `ActionGlyphView` dùng icon "camera" và "video".
+- `ScreenshotCapture.kt` (mới): lấy khung hình qua `AccessibilityActionService.captureScreen()` (Android 11+), lưu PNG vào `Pictures/Panels Assistive` bằng MediaStore; báo Toast khi xong hoặc khi thiếu quyền Trợ năng.
+- `QuickScreenRecordActivity.kt` (mới): hộp thoại kính nhỏ, icon thay chữ — 2 ô chọn micro (điện thoại/ngoài, độc lập), nút X (hủy và đóng) và ✓ (xin quyền micro nếu cần, mở hộp thoại đồng ý của hệ thống, rồi chạy dịch vụ).
+- `BackgroundRecordingService`: thêm chế độ quay màn hình (`ACTION_START_SCREEN`, `startScreen()`) dùng `MediaProjection` + `VirtualDisplay` + `MediaRecorder` (MPEG_4/H.264, 30 fps, bitrate theo kích thước). Video lưu vào `Movies/Panels Assistive` (video/mp4); thanh điều khiển, tạm dừng, thông báo, nút lưu và nút mở bản ghi dùng chung với ghi âm. `foregroundServiceType="microphone|mediaProjection"` + quyền `FOREGROUND_SERVICE_MEDIA_PROJECTION`.
+- `configureInputDevice()` nhận tham số nguồn để dùng chung cho cả 2 chế độ; `showCompletedNotification()` mở video bằng trình phát hệ thống khi là bản quay màn hình.
+- `AppPrefs`: `screenRecordingMicPhone()` (mặc định bật), `screenRecordingMicExternal()` (mặc định tắt), `screenRecordingLongSide()` (1920/1280/854/0 = theo màn hình).
+- `RecordingSettingsActivity`: 2 tab "Ghi âm nền nhanh" (giữ nguyên) và "Quay màn hình" (micro mặc định, kích thước video, thanh điều khiển/thông báo dùng chung, nút quay ngay). Tiêu đề trang và mục trong `SettingsScreen` đổi thành "Ghi âm nền nhanh và quay màn hình".
+- Ghi âm, chụp màn hình và quay màn hình đóng bảng mở rộng trước khi chạy (`FloatBallService.launchExpansionShortcut`).
+
+### Chưa làm
+- Chưa biên dịch, chưa chạy máy (không có JDK/Android SDK). Bật cả 2 micro: Android chỉ ghi một nguồn, hệ thống tự chọn khi bật cả hai.
