@@ -1677,18 +1677,21 @@
 ## 2026-12-22 (4)
 
 ### Yêu cầu
-- Thêm 2 hành động: chụp màn hình và quay màn hình nhanh (hộp thoại nhỏ gọn cùng chủ đề app, icon thay chữ, hỏi micro nào, mặc định bật micro điện thoại, tắt micro ngoài, cho bật cả hai, nút X hủy/đóng và ✓ xác nhận).
-- Gộp quay màn hình vào ghi âm nền nhanh: dùng chung thanh điều khiển, tạm dừng, lưu, mở từ thông báo. Đổi tên tab cài đặt thành "Ghi âm nền nhanh và quay màn hình", tách 2 tab riêng.
+- Xoá toàn bộ phần quay màn hình và chụp màn hình: bỏ file, hành động, chuỗi, mã liên quan; chỉ còn ghi âm nền nhanh như trước; số file trở lại như cũ.
+- Nút tạm dừng/tiếp tục và đóng khi ghi âm nền đổi sang bóng nổi + hộp 2 nút giống hộp công cụ của chế độ sửa bảng tiện ích (cùng kích thước, màu, bo góc; không có mũi tên mở rộng). Bóng chạm để ẩn/hiện hộp, kéo để di chuyển, giữ cũng ẩn/hiện hộp. Khi bóng đang tắt/ẩn mà bắt đầu ghi âm thì bóng tạm hiện lên, ghi âm xong trả lại trạng thái cũ.
+- Bảng thanh bên: vùng mờ bị tràn ra ngoài bảng (ảnh người dùng), kéo đóng thì phần mờ còn lại; cần mượt nhưng không tràn mờ.
 
 ### Thay đổi trong mã
-- `ActionDispatcher`: thêm `SCREENSHOT` ("screenshot") và `SCREEN_RECORDING` ("screen_recording") vào danh sách hành động, `QUICK_ACTION_IDS`; dispatch gọi `ScreenshotCapture.take()` và `QuickScreenRecordActivity.launch()`. `ActionGlyphView` dùng icon "camera" và "video".
-- `ScreenshotCapture.kt` (mới): lấy khung hình qua `AccessibilityActionService.captureScreen()` (Android 11+), lưu PNG vào `Pictures/Panels Assistive` bằng MediaStore; báo Toast khi xong hoặc khi thiếu quyền Trợ năng.
-- `QuickScreenRecordActivity.kt` (mới): hộp thoại kính nhỏ, icon thay chữ — 2 ô chọn micro (điện thoại/ngoài, độc lập), nút X (hủy và đóng) và ✓ (xin quyền micro nếu cần, mở hộp thoại đồng ý của hệ thống, rồi chạy dịch vụ).
-- `BackgroundRecordingService`: thêm chế độ quay màn hình (`ACTION_START_SCREEN`, `startScreen()`) dùng `MediaProjection` + `VirtualDisplay` + `MediaRecorder` (MPEG_4/H.264, 30 fps, bitrate theo kích thước). Video lưu vào `Movies/Panels Assistive` (video/mp4); thanh điều khiển, tạm dừng, thông báo, nút lưu và nút mở bản ghi dùng chung với ghi âm. `foregroundServiceType="microphone|mediaProjection"` + quyền `FOREGROUND_SERVICE_MEDIA_PROJECTION`.
-- `configureInputDevice()` nhận tham số nguồn để dùng chung cho cả 2 chế độ; `showCompletedNotification()` mở video bằng trình phát hệ thống khi là bản quay màn hình.
-- `AppPrefs`: `screenRecordingMicPhone()` (mặc định bật), `screenRecordingMicExternal()` (mặc định tắt), `screenRecordingLongSide()` (1920/1280/854/0 = theo màn hình).
-- `RecordingSettingsActivity`: 2 tab "Ghi âm nền nhanh" (giữ nguyên) và "Quay màn hình" (micro mặc định, kích thước video, thanh điều khiển/thông báo dùng chung, nút quay ngay). Tiêu đề trang và mục trong `SettingsScreen` đổi thành "Ghi âm nền nhanh và quay màn hình".
-- Ghi âm, chụp màn hình và quay màn hình đóng bảng mở rộng trước khi chạy (`FloatBallService.launchExpansionShortcut`).
+- Xoá `ScreenshotCapture.kt`, `QuickScreenRecordActivity.kt`; trả `BackgroundRecordingService.kt` và `RecordingSettingsActivity.kt` về bản trước khi thêm quay màn hình.
+- `AndroidManifest.xml`: bỏ `QuickScreenRecordActivity`, quyền `FOREGROUND_SERVICE_MEDIA_PROJECTION`, `foregroundServiceType` trở lại `microphone`.
+- `AssistiveCore.kt`: bỏ `SCREENSHOT`, `SCREEN_RECORDING`, các hàm `screenRecording*`, chuỗi `action_screenshot`/`screen_record*`; `ActionGlyphView`, `QuickSettingsTiles`, `SettingsScreen`, `FloatBallService` bỏ các nhánh tương ứng.
+- `BackgroundRecordingService`: bỏ thanh điều khiển riêng (`showControlBar`, `updatePauseButton`, `removeControlBar`, `controlButton` và các field). Trạng thái đi qua `FloatBallService.setRecordingControlsVisible(context, true, paused)` / `setRecordingControlsPaused()`.
+- `FloatBallService`: thêm `enterRecordingControls()`, `exitRecordingControls()`, `showRecordingToolbar()` (2 nút tròn: tạm dừng/tiếp tục, dừng), `updateRecordingPauseState()`, `updateRecordingToolbarPosition()` (luôn trên bóng, dưới bóng nếu sát mép trên), `toggleRecordingToolbar()`. Bóng chạm/giữ để ẩn/hiện hộp; kéo bóng thì hộp bám theo.
+- `showFloatBall()`: bỏ chặn khi đang ghi âm; khi `recordingControlsVisible` thì bỏ qua ẩn tạm, ẩn fullscreen và trạng thái tắt bóng.
+- `ACTION_RECORDING_STARTED` / `ACTION_RECORDING_PAUSED` (mới) / `ACTION_RECORDING_STOPPED`; `setRecordingControlsVisible()` tự bật service khi bóng đang tắt (có quyền overlay), nên bóng tạm vẫn hiện.
+- `applySideSlide()`: dời chính cửa sổ bảng (`WindowManager.LayoutParams.x`) thay vì `translationX` của nội dung. Kính, bo góc và blur luôn nằm đúng hình chữ nhật của bảng nên không tràn mờ; blur và làm tối vẫn tắt trong lúc trượt (`sidePanelBlurSuspended`) rồi bật lại khi bảng vào chỗ.
+- `showOverlayPanel()`: bỏ việc gắn nền kính vào `freeformContainer` và để nền cửa sổ trong suốt; nền kính trở lại cửa sổ như bản cũ.
+- `EdgeSidebar`: bỏ `setCovered()` (chỉ dùng cho chụp màn hình).
 
 ### Chưa làm
-- Chưa biên dịch, chưa chạy máy (không có JDK/Android SDK). Bật cả 2 micro: Android chỉ ghi một nguồn, hệ thống tự chọn khi bật cả hai.
+- Chưa biên dịch, chưa chạy máy (không có JDK/Android SDK trên máy này).
