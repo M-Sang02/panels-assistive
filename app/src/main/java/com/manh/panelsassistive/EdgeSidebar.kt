@@ -326,6 +326,8 @@ class EdgeSidebar(context: Context) {
     private var lockedHorizontal = false
     private var lastInward = 0f
     private var slidingPanel = false
+    /** True while the side panel waits off screen, built on this touch down. */
+    private var panelPrepared = false
     /** True once a long press on the outer edge has switched the panel tools. */
     private var longPressFired = false
 
@@ -573,6 +575,7 @@ class EdgeSidebar(context: Context) {
                 lockedHorizontal = false
                 lastInward = 0f
                 slidingPanel = false
+                panelPrepared = false
                 longPressFired = false
                 handler.removeCallbacks(restRunnable)
                 handler.removeCallbacks(longPressRunnable)
@@ -582,6 +585,10 @@ class EdgeSidebar(context: Context) {
                         longPressRunnable,
                         ViewConfiguration.getLongPressTimeout().toLong()
                     )
+                } else {
+                    // Build the panel while the finger is down, so the first move
+                    // already slides a ready panel instead of waiting for it.
+                    panelPrepared = FloatBallService.prepareEdgePanel()
                 }
                 paintHandle()
                 return true
@@ -600,12 +607,18 @@ class EdgeSidebar(context: Context) {
                     val dy = abs(event.rawY - downRawY)
                     // A mostly vertical gesture belongs to the screen below.
                     if (dy > dx && dy > touchSlop) {
+                        if (panelPrepared) {
+                            FloatBallService.cancelEdgePanelDrag()
+                            panelPrepared = false
+                        }
+                        releaseStrip()
                         scheduleRest()
                         return false
                     }
                     if (dx <= touchSlop) return true
                     lockedHorizontal = true
                     slidingPanel = FloatBallService.beginEdgePanelDrag()
+                    panelPrepared = false
                     if (slidingPanel) {
                         stripView?.performHapticFeedback(
                             android.view.HapticFeedbackConstants.VIRTUAL_KEY
@@ -625,9 +638,13 @@ class EdgeSidebar(context: Context) {
                 if (slidingPanel) {
                     FloatBallService.endEdgePanelDrag(lastInward)
                     slidingPanel = false
+                } else if (panelPrepared) {
+                    // The touch never became a drag: drop the prepared panel.
+                    FloatBallService.cancelEdgePanelDrag()
                 }
+                panelPrepared = false
                 longPressFired = false
-                nudgeStrip(0f)
+                releaseStrip()
                 scheduleRest()
                 return true
             }
@@ -637,9 +654,12 @@ class EdgeSidebar(context: Context) {
                 if (slidingPanel) {
                     FloatBallService.cancelEdgePanelDrag()
                     slidingPanel = false
+                } else if (panelPrepared) {
+                    FloatBallService.cancelEdgePanelDrag()
                 }
+                panelPrepared = false
                 longPressFired = false
-                nudgeStrip(0f)
+                releaseStrip()
                 scheduleRest()
                 return true
             }
@@ -668,13 +688,22 @@ class EdgeSidebar(context: Context) {
      */
     private fun nudgeStrip(inwardPx: Float) {
         val view = stripView ?: return
-        val params = stripParams ?: return
         val limit = dp(NUDGE_MAX_DP).toFloat()
-        val shift = (inwardPx * 0.3f).coerceIn(0f, limit).toInt()
-        val next = stripGap() + edgeInset() + shift
-        if (params.x == next) return
-        params.x = next
-        runCatching { windowManager.updateViewLayout(view, params) }
+        val shift = (inwardPx * 0.3f).coerceIn(0f, limit)
+        // A render translation keeps the bar glued to the finger: moving the
+        // window itself cost a full window relayout on every touch move.
+        view.animate().cancel()
+        view.translationX = if (isLeftEdge) shift else -shift
+    }
+
+    /** Eases the bar back to the edge after the drag ended. */
+    private fun releaseStrip() {
+        val view = stripView ?: return
+        if (view.translationX == 0f) return
+        view.animate().translationX(0f)
+            .setDuration(180L)
+            .setInterpolator(android.view.animation.DecelerateInterpolator())
+            .start()
     }
 
     private fun scheduleRest() {
@@ -877,7 +906,8 @@ class EdgeSidebarSettingsActivity : Activity() {
                 render()
             })
             addView(label(
-                "Các mục ở trên áp dụng cho màn hình dọc. Khi bật, máy nằm ngang dùng kích thước, vị trí và bảng riêng bên dưới.",
+                "Các mục ở trên áp dụng cho màn hình dọc. Khi bật, máy nằm ngang dùng kích thước và vị trí riêng bên dưới. " +
+                    "Bảng vẫn dùng chung với màn hình dọc, trừ khi bạn bật “Bố cục riêng cho chế độ ngang” trong cài đặt bảng.",
                 12,
                 GlassUi.TEXT_MUTED
             ).apply { setPadding(0, dp(6), 0, 0) })
@@ -1182,8 +1212,9 @@ class EdgeSidebarSettingsActivity : Activity() {
     }
 
     private fun panelSummary(): String {
-        val landscape = EdgeSidebarPrefs.landscapeEnabled(this) &&
-            EdgeSidebarPrefs.isLandscape(this)
+        // The bar size setting does not switch the panel set; only the panel
+        // settings' separate landscape layout does.
+        val landscape = AppPrefs.panelUsesLandscape(this)
         val pages = AppPrefs.panelPages(this, landscape, true)
         val chosen = EdgeSidebarPrefs.panelId(this)
         val page = pages.firstOrNull { it.id == chosen } ?: pages.firstOrNull()
@@ -1191,9 +1222,10 @@ class EdgeSidebarSettingsActivity : Activity() {
     }
 
     private fun showPanelPicker() {
-        val pages = AppPrefs.panelPages(this, false, true)
+        val landscape = AppPrefs.panelUsesLandscape(this)
+        val pages = AppPrefs.panelPages(this, landscape, true)
         val chosen = EdgeSidebarPrefs.panelId(this)
-        val current = chosen.ifBlank { AppPrefs.currentPanelId(this, false, true) }
+        val current = chosen.ifBlank { AppPrefs.currentPanelId(this, landscape, true) }
         GlassDialogs.show(
             this,
             "Chọn bảng",
@@ -1208,18 +1240,17 @@ class EdgeSidebarSettingsActivity : Activity() {
             "Bảng sẽ mở khi kéo thanh bên"
         ) { picked ->
             EdgeSidebarPrefs.setPanelId(this, picked.id)
-            AppPrefs.setCurrentPanel(this, false, picked.id, true)
+            AppPrefs.setCurrentPanel(this, landscape, picked.id, true)
             render()
         }
     }
 
     private fun openPanelSettings(
-        landscape: Boolean = EdgeSidebarPrefs.landscapeEnabled(this) &&
-            EdgeSidebarPrefs.isLandscape(this)
+        landscape: Boolean = AppPrefs.panelUsesLandscape(this)
     ) {
         val chosen = EdgeSidebarPrefs.panelId(this)
         if (chosen.isNotBlank()) {
-            AppPrefs.setCurrentPanel(this, false, chosen, true)
+            AppPrefs.setCurrentPanel(this, AppPrefs.panelUsesLandscape(this), chosen, true)
             if (landscape) {
                 val pages = AppPrefs.panelPages(this, true, true)
                 val page = pages.firstOrNull { it.id == chosen } ?: pages.firstOrNull()

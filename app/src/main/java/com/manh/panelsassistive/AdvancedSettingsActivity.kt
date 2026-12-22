@@ -263,7 +263,8 @@ class AdvancedSettingsActivity : Activity() {
         listOf(
             "widgets" to "Bảng tiện ích",
             "side" to "Bảng thanh bên",
-            "expansion" to "Bảng mở rộng",
+            // The light slider shares the expansion panel choice.
+            "expansion" to "Bảng mở rộng và thanh trượt sáng",
             "radial" to "Menu vòng cung"
         ).forEach { (target, title) ->
             val enabled = AppPrefs.outsidePanelAppliesTo(activity, target)

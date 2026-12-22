@@ -77,11 +77,11 @@ class ExpansionSettingsActivity : Activity() {
         addView(row)
     }
 
-    /** All five slider keys in saved order; missing keys go to the end. */
-    private fun sliderOrder(): List<String> {
-        val saved = AppPrefs.expansionSliders(this)
-        return (saved + AppPrefs.EXPANSION_SLIDER_KEYS).distinct()
-    }
+    /**
+     * All five slider keys in saved order, hidden ones included, so a bar keeps
+     * its place while it is switched off.
+     */
+    private fun sliderOrder(): List<String> = AppPrefs.expansionSliderOrder(this)
 
     /** One vertical bar cell: icon, name (up to two lines), switch, drag handle. */
     private fun sliderCell(key: String): View {
@@ -198,7 +198,7 @@ class ExpansionSettingsActivity : Activity() {
         if (fromIndex < 0 || toIndex < 0 || fromIndex == toIndex) return
         val moved = list.removeAt(fromIndex)
         list.add(toIndex, moved)
-        AppPrefs.setExpansionSliders(this, list)
+        AppPrefs.setExpansionSliderOrder(this, list)
         render()
     }
 
@@ -567,13 +567,13 @@ class ExpansionSettingsActivity : Activity() {
     }
 
     private fun moveSlider(key: String, delta: Int) {
-        val keys = AppPrefs.expansionSliders(this).toMutableList()
+        val keys = AppPrefs.expansionSliderOrder(this).toMutableList()
         val from = keys.indexOf(key)
         val to = from + delta
         if (from < 0 || to !in keys.indices) return
         val moved = keys.removeAt(from)
         keys.add(to, moved)
-        AppPrefs.setExpansionSliders(this, keys)
+        AppPrefs.setExpansionSliderOrder(this, keys)
         render()
     }
 

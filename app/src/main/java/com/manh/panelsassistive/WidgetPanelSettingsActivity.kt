@@ -187,18 +187,15 @@ class WidgetPanelSettingsActivity : Activity() {
             GlassUi.setPageContent(this, glassPage(content))
             return
         }
-        // The side panel has its own landscape mode, so its landscape set can
-        // be edited without the general landscape panel option.
-        if (landscape && !side && !AppPrefs.landscapeWidgetLayoutEnabled(this)) {
+        // One switch decides whether the landscape set exists, for the widget
+        // panel and the side panel alike. The side handle's own landscape mode
+        // only changes the bar size, never which panel set is used.
+        if (landscape && !AppPrefs.landscapeWidgetLayoutEnabled(this)) {
             content.addView(text(getString(R.string.enable_landscape_panels_first), 15, secondary))
             GlassUi.setPageContent(this, glassPage(content))
             return
         }
-        val showOrientationTabs = if (side) {
-            EdgeSidebarPrefs.landscapeEnabled(this)
-        } else {
-            AppPrefs.landscapeWidgetLayoutEnabled(this)
-        }
+        val showOrientationTabs = AppPrefs.landscapeWidgetLayoutEnabled(this)
         if (showOrientationTabs) content.addView(orientationTabs())
         content.addView(panelManagement())
         content.addView(backgroundCard())
@@ -801,7 +798,7 @@ class WidgetPanelSettingsActivity : Activity() {
             setPadding(0, dp(14), 0, dp(6))
         })
         addView(panelAreaControl())
-        if (!landscape && !side) {
+        if (!landscape) {
             addView(styledSwitch(
                 R.string.separate_landscape_layout,
                 AppPrefs.landscapeWidgetLayoutEnabled(this@WidgetPanelSettingsActivity)

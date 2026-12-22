@@ -1612,3 +1612,47 @@
 ### Chưa làm
 - Chưa biên dịch, chưa chạy máy (không có JDK/Android SDK).
 - Lần cài mới có thể hiện hộp thoại xác nhận bind widget của hệ thống một lần.
+
+## 2026-12-22 (1)
+
+### Yêu cầu
+- Widget lần cài mới phải nằm trong bảng thanh bên (bảng riêng), không phải bảng tiện ích; tỉ lệ 2×2 cho widget nhạc (khung bìa tròn) và 2×1 cho widget âm lượng.
+- Bảng thanh bên lúc cài mới phải tồn tại (không bị dùng chung với bảng tiện ích).
+- Hoạt ảnh kéo từ mép để mở bảng thanh bên mượt hơn: bảng bám tay ngay, thả tay không giật, chuyển động chậm và nhẹ hơn một chút.
+- Thêm hiệu ứng khi kéo bảng thu về mép để đóng: bảng mờ dần khi về mép.
+
+### Thay đổi trong mã
+- `AppPrefs.savedSidePanelPages()`: lần cài mới lưu sẵn trang mặc định của bảng thanh bên (`portrait_side_panels`), nên bảng thanh bên có trang riêng.
+- `seedFirstPanelWidget()` / `addSeedWidget()` / `handleRestoreResult()`: gắn widget nhạc 2×2 và âm lượng 2×1 vào **bảng thanh bên** (`side = true`) thay vì bảng tiện ích.
+- `FloatBallService.prepareEdgePanelInternal()` + `EdgeSidebar`: lúc chạm xuống dải mép, bảng thanh bên được dựng sẵn ngoài mép (ẩn), nên lần di tay đầu tiên đã kéo được bảng; chạm không kéo thì bảng được bỏ.
+- `applySideSlide()`: thêm alpha cửa sổ `0.15 + 0.85 × tiến độ`, nên bảng mờ dần khi trượt về mép.
+- `animateSideSlide()`: dùng `ValueAnimator` có thể huỷ, thời lượng 240–280ms co theo quãng đường, `DecelerateInterpolator(1.5f)` khi mở và `1.1f` khi đóng.
+- `EdgeSidebar.nudgeStrip()`: dời dải bằng `translationX` thay vì `updateViewLayout` mỗi lần di tay; `releaseStrip()` cho dải trượt về chỗ cũ trong 180ms.
+- `FloatBallService.hideFloatBallForSidePanel()`: bóng nổi tạm rời chỗ khi bảng kéo ra đã mở xong (bảng dựng lúc chạm xuống không giấu bóng ngay).
+
+### Chưa làm
+- Chưa biên dịch, chưa chạy máy (không có JDK/Android SDK trên máy này).
+- Người dùng cũ đã có dữ liệu bảng sẽ không được gắn lại widget; cần xoá dữ liệu ứng dụng để thử lần cài mới.
+
+## 2026-12-22 (2)
+
+### Yêu cầu
+- Chế độ chỉnh nút riêng cho màn hình ngang không được đổi bảng: vẫn dùng bảng dọc, chỉ dùng bảng ngang khi bật "Bố cục riêng cho chế độ ngang" trong cài đặt bảng.
+- Thanh điều khiển: tắt một thanh không được đẩy nó xuống cuối hàng; bật lại phải về đúng chỗ; chỉ nhấn giữ di chuyển mới đổi thứ tự.
+- "Khi chạm ngoài bảng": gộp "Bảng mở rộng" với thanh trượt sáng thành một mục "Bảng mở rộng và thanh trượt sáng", dùng chung.
+- Màu nền: chạm bảng màu đề cử phải đổi tất cả (màu nhấn, thanh trượt, chữ, icon), rồi vẫn đổi riêng được; chọn bảng màu khác thì áp dụng lại cả bộ.
+- Đổi chữ "Khôi phục" thành "Khôi phục chủ đề đã chọn" (về màu của chủ đề đang chọn, không phải màu gốc lúc cài).
+- Thêm bảng màu "Đen trắng"; màu mặc định lúc cài vẫn là Aurora.
+
+### Thay đổi trong mã
+- `AppPrefs.panelUsesLandscape()`: dọc/ngang chỉ theo `landscapeWidgetLayoutEnabled`; `FloatBallService.usesLandscapeLayout()` dùng hàm này, bỏ phụ thuộc `EdgeSidebarPrefs.landscapeEnabled`.
+- `EdgeSidebarSettingsActivity`: tóm tắt bảng, danh sách chọn bảng, "Mở cài đặt bảng" dùng `panelUsesLandscape`; chú thích chế độ ngang ghi rõ bảng vẫn dùng chung.
+- `WidgetPanelSettingsActivity`: tab dọc/ngang và gạt "Bố cục riêng cho chế độ ngang" hiện cho cả bảng thanh bên.
+- `AppPrefs.expansionSliderOrder()` / `setExpansionSliderOrder()` + khóa `expansion_slider_order`: giữ thứ tự đủ 5 thanh, kể cả thanh đang tắt; `expansionSliders()` xếp theo thứ tự này, tự lưu thứ tự cũ lần đầu.
+- `ExpansionSettingsActivity`: hiển thị và kéo thả theo `expansionSliderOrder`.
+- `FloatBallService.outsidePanelMode()`: thêm `OverlaySurface.BRIGHTNESS` dùng chung lựa chọn với `"expansion"`; nhãn trong `AdvancedSettingsActivity` thành "Bảng mở rộng và thanh trượt sáng".
+- `AppThemes.apply()`: xóa màu đã đổi riêng (`resetThemeColors`) rồi áp cả bảng màu đề cử; thêm `AppTheme(key = "mono", label = "Đen trắng")`.
+- `AppPrefs.resetThemeDetails()`: bỏ màu nhấn/thanh trượt/chữ/icon đã đổi, giữ chủ đề và nền; `ThemeSettingsActivity` đổi tiêu đề và nút thành "Khôi phục chủ đề đã chọn".
+
+### Chưa làm
+- Chưa biên dịch, chưa chạy máy (không có JDK/Android SDK).

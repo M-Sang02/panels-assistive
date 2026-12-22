@@ -343,6 +343,7 @@ object AppPrefs {
     /** Sentinel in the shared music key: tapping any music widget opens no app. */
     const val WIDGET_NO_APP = "__none__"
     private const val KEY_EXPANSION_SLIDERS = "expansion_sliders"
+    private const val KEY_EXPANSION_SLIDER_ORDER = "expansion_slider_order"
     private const val KEY_EXPANSION_RINGER = "expansion_ringer_modes"
     private const val KEY_EXPANSION_QUICK_TOGGLES = "expansion_quick_toggles"
     private const val KEY_EXPANSION_AUTO_CLOSE = "expansion_auto_close_shortcut"
@@ -1058,10 +1059,40 @@ object AppPrefs {
     val EXPANSION_SLIDER_KEYS = listOf("brightness", "ring", "notification", "alarm", "media")
     private val DEFAULT_EXPANSION_SLIDERS = EXPANSION_SLIDER_KEYS
 
+    /**
+     * Display order of every bar, hidden ones included. A bar keeps this place
+     * while it is switched off, so switching it back on never moves it.
+     */
+    fun expansionSliderOrder(context: Context): List<String> {
+        val prefs = store(context)
+        val saved = prefs.getString(KEY_EXPANSION_SLIDER_ORDER, null)
+        if (saved != null) {
+            val order = saved.split(',').filter { it in EXPANSION_SLIDER_KEYS }.distinct()
+            return order.ifEmpty { DEFAULT_EXPANSION_SLIDERS }
+        }
+        // First read after the update: keep the order the user already sees.
+        val visible = prefs.getString(KEY_EXPANSION_SLIDERS, null)
+            ?.split(',')?.filter { it in EXPANSION_SLIDER_KEYS }?.distinct().orEmpty()
+        val order = (visible + DEFAULT_EXPANSION_SLIDERS).distinct()
+        prefs.edit().putString(KEY_EXPANSION_SLIDER_ORDER, order.joinToString(",")).apply()
+        return order
+    }
+
+    fun setExpansionSliderOrder(context: Context, keys: List<String>) {
+        val valid = keys.filter { it in EXPANSION_SLIDER_KEYS }.distinct()
+        store(context).edit()
+            .putString(KEY_EXPANSION_SLIDER_ORDER, valid.joinToString(","))
+            .apply()
+    }
+
     fun expansionSliders(context: Context): List<String> {
         val saved = store(context).getString(KEY_EXPANSION_SLIDERS, null) ?: return DEFAULT_EXPANSION_SLIDERS
         val keys = saved.split(',').filter { it in EXPANSION_SLIDER_KEYS }.distinct()
-        return keys.ifEmpty { DEFAULT_EXPANSION_SLIDERS }
+        if (keys.isEmpty()) return DEFAULT_EXPANSION_SLIDERS
+        // Shown bars follow the saved display order, not the order they were
+        // switched on, so enabling one puts it back in its own place.
+        val ordered = expansionSliderOrder(context).filter { it in keys }
+        return ordered.ifEmpty { keys }
     }
 
     fun setExpansionSliders(context: Context, keys: List<String>) {
@@ -1715,11 +1746,23 @@ object AppPrefs {
     )
 
     /**
+     * Portrait side panel pages. A fresh install saves the default page once,
+     * so the side panel exists as its own panel instead of borrowing the
+     * widget panel, and its widgets have a place to live.
+     */
+    private fun savedSidePanelPages(context: Context): List<WidgetPanelPage> {
+        if (!store(context).contains(KEY_PORTRAIT_SIDE_PANELS)) {
+            val pages = defaultPanel(context, false, true)
+            savePanelPages(context, false, pages, pages.first().id, true)
+        }
+        return panelPages(context, false, true)
+    }
+
+    /**
      * First install only: puts the app's own music and volume cards in the
-     * first widget panel, so a new user sees what a widget is and learns that
-     * more can be added. Panels created later stay empty until copied. The
-     * ball and the side handle are never switched on here: the user turns them
-     * on by hand.
+     * first side panel (music 2x2 on top, volume 2x1 below), so a new user sees
+     * what a widget is and learns that more can be added. The ball and the side
+     * handle are never switched on here: the user turns them on by hand.
      */
     fun seedFirstPanelWidget(activity: Activity) {
         val prefs = store(activity)
@@ -1731,7 +1774,7 @@ object AppPrefs {
             prefs.edit().putInt(KEY_SEED_FIRST_PANEL, FIRST_PANEL_SEED.size).apply()
             return
         }
-        val page = panelPages(activity, false).firstOrNull() ?: return
+        val page = savedSidePanelPages(activity).firstOrNull() ?: return
         val (providerClass, spanX, spanY) = FIRST_PANEL_SEED[seeded]
         val manager = AppWidgetManager.getInstance(activity)
         val provider = ComponentName(activity, providerClass)
@@ -1781,7 +1824,8 @@ object AppPrefs {
                 position = -1,
                 spanX = spanX,
                 spanY = spanY
-            )
+            ),
+            side = true
         )
         store(activity).edit()
             .putInt(KEY_SEED_FIRST_PANEL, seeded + 1)
@@ -1796,7 +1840,7 @@ object AppPrefs {
             val pendingId = store(activity).getInt(KEY_SEED_PENDING, -1)
             if (pendingId < 0) return true
             val seeded = store(activity).getInt(KEY_SEED_FIRST_PANEL, 0)
-            val pageId = panelPages(activity, false).firstOrNull()?.id
+            val pageId = savedSidePanelPages(activity).firstOrNull()?.id
             val manager = AppWidgetManager.getInstance(activity)
             val info = manager.getAppWidgetInfo(pendingId)
             if (resultCode == Activity.RESULT_OK && info != null && pageId != null &&
@@ -2513,6 +2557,16 @@ object AppPrefs {
     fun landscapeWidgetLayoutEnabled(context: Context) =
         store(context).getBoolean(KEY_LANDSCAPE_LAYOUT_ENABLED, true)
 
+    /**
+     * True when the device is landscape and the panels have their own landscape
+     * set. The side panel bar size setting never switches the panel set: only
+     * the "separate landscape layout" switch in the panel settings does.
+     */
+    fun panelUsesLandscape(context: Context): Boolean =
+        context.resources.configuration.orientation ==
+            android.content.res.Configuration.ORIENTATION_LANDSCAPE &&
+            landscapeWidgetLayoutEnabled(context)
+
     fun setLandscapeWidgetLayoutEnabled(context: Context, enabled: Boolean) {
         store(context).edit().putBoolean(KEY_LANDSCAPE_LAYOUT_ENABLED, enabled).apply()
     }
@@ -2713,6 +2767,21 @@ object AppPrefs {
 
     fun setThemeSliderOpacity(context: Context, value: Int) {
         store(context).edit().putInt(KEY_THEME_SLIDER_ALPHA, value.coerceIn(20, 100)).apply()
+    }
+
+    /**
+     * Drops the picked accent, slider, text and icon colours. Every colour then
+     * follows the theme that is selected, so this is "back to the chosen
+     * theme", not "back to the colours of a fresh install".
+     */
+    fun resetThemeDetails(context: Context) {
+        store(context).edit()
+            .remove(KEY_THEME_ACCENT)
+            .remove(KEY_THEME_TEXT)
+            .remove(KEY_THEME_ICON)
+            .remove(KEY_THEME_SLIDER)
+            .remove(KEY_THEME_SLIDER_ALPHA)
+            .apply()
     }
 
     /** Drops the free-picked accent and the three detail colours. */

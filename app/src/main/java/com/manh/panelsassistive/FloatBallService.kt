@@ -137,6 +137,12 @@ class FloatBallService : Service() {
     private var sidePanelOpen = false
     /** True while an edge drag is building the side panel window off screen. */
     private var sideDragOpening = false
+    /** True once the side panel is built off screen by a touch down. */
+    private var edgePanelPrepared = false
+    /** True while the touch-down prepare builds the panel, not a real open. */
+    private var sidePanelPreparing = false
+    /** Eased slide of the side panel, cancelled when a new one starts. */
+    private var sideSlideAnimator: android.animation.ValueAnimator? = null
     /** How far the side panel is slid in, 0 = fully hidden, 1 = open. */
     private var sideSlideProgress = 1f
     private var sideTouchDownX = 0f
@@ -1465,6 +1471,17 @@ class FloatBallService : Service() {
     }
 
     /**
+     * The open side panel takes the whole half it docks to, so the ball steps
+     * aside. Called when a drag finishes opening the panel, because the panel
+     * was built during the touch down and kept the ball until now.
+     */
+    private fun hideFloatBallForSidePanel() {
+        if (!sidePanelOpen || popupEditMode) return
+        temporaryFloatBall = false
+        if (floatBall != null || idleBarView != null) removeFloatBall()
+    }
+
+    /**
      * Places the side panel for a slide position: 0 hides it past the edge and
      * 1 shows it fully, dimming the screen only as far as it has come out.
      */
@@ -1482,29 +1499,46 @@ class FloatBallService : Service() {
         attributes.gravity = Gravity.CENTER_VERTICAL or
             if (leftEdge) Gravity.START else Gravity.END
         attributes.x = (hidden + (shown - hidden) * sideSlideProgress).toInt()
+        // The screen dims only as far as the panel has come out.
         attributes.dimAmount = 0.18f * sideSlideProgress
+        // Fading towards the edge makes the retract read as a slide-out instead
+        // of a hard clip: at the edge the panel is already almost invisible.
+        attributes.alpha = (0.15f + 0.85f * sideSlideProgress).coerceIn(0f, 1f)
         window.attributes = attributes
     }
 
     /** Eases the panel to [target] and then runs [onEnd]. */
     private fun animateSideSlide(target: Float, onEnd: () -> Unit) {
+        sideSlideAnimator?.cancel()
+        sideSlideAnimator = null
         val from = sideSlideProgress
-        if (!android.animation.ValueAnimator.areAnimatorsEnabled()) {
-            applySideSlide(target)
+        val goal = target.coerceIn(0f, 1f)
+        if (!android.animation.ValueAnimator.areAnimatorsEnabled() ||
+            abs(goal - from) < 0.001f
+        ) {
+            applySideSlide(goal)
             onEnd()
             return
         }
-        val animator = android.animation.ValueAnimator.ofFloat(from, target)
-        animator.duration = 200L
-        animator.interpolator = android.view.animation.DecelerateInterpolator()
+        val opening = goal > from
+        val animator = android.animation.ValueAnimator.ofFloat(from, goal)
+        // A little slower and softer than the old fixed 200ms, and short travel
+        // gets a shorter run, so the panel arrives gently instead of snapping.
+        val travel = abs(goal - from)
+        animator.duration = ((if (opening) 280L else 240L) * (0.55f + 0.45f * travel))
+            .toLong().coerceAtLeast(140L)
+        animator.interpolator =
+            android.view.animation.DecelerateInterpolator(if (opening) 1.5f else 1.1f)
         animator.addUpdateListener { value ->
             applySideSlide(value.animatedValue as Float)
         }
         animator.addListener(object : android.animation.AnimatorListenerAdapter() {
             override fun onAnimationEnd(animation: android.animation.Animator) {
+                if (sideSlideAnimator === animation) sideSlideAnimator = null
                 onEnd()
             }
         })
+        sideSlideAnimator = animator
         animator.start()
     }
 
@@ -1513,10 +1547,30 @@ class FloatBallService : Service() {
         // A second drag while the panel is open changes to the next side panel
         // tab. With a single panel nothing happens.
         if (sidePanelOpen && popupDialog?.isShowing == true) {
+            if (edgePanelPrepared) {
+                // The panel was built on touch down and is waiting at the edge.
+                edgePanelPrepared = false
+                applySideSlide(0f)
+                return true
+            }
             switchToNextSidePanel()
             return false
         }
+        if (!prepareEdgePanelInternal()) return false
+        edgePanelPrepared = false
+        return true
+    }
+
+    /**
+     * Builds the side panel off screen as the finger lands on the handle, so
+     * the first finger move already drags a ready panel instead of waiting for
+     * the window to be built. The panel stays at the edge and invisible.
+     */
+    private fun prepareEdgePanelInternal(): Boolean {
+        if (edgePanelPrepared) return true
+        if (sidePanelOpen && popupDialog?.isShowing == true) return false
         if (popup != null || popupDialog?.isShowing == true) return false
+        if (!AppPrefs.hasOverlayPermission(this)) return false
         // The panel leaves the same edge the handle sits on.
         AppPrefs.setSidePanelEdge(
             this,
@@ -1526,14 +1580,17 @@ class FloatBallService : Service() {
             AppPrefs.setCurrentPanel(this, usesLandscapeLayout(), chosen, true)
         }
         sideDragOpening = true
+        sidePanelPreparing = true
         sidePanelOpen = true
         showPopup()
+        sidePanelPreparing = false
         sideDragOpening = false
         if (popupDialog == null) {
             sidePanelOpen = false
             return false
         }
         applySideSlide(0f)
+        edgePanelPrepared = true
         return true
     }
 
@@ -1543,16 +1600,21 @@ class FloatBallService : Service() {
     }
 
     private fun endEdgePanelDragInternal(inwardPx: Float) {
+        edgePanelPrepared = false
         if (popupDialog == null) return
         val progress = (inwardPx / edgeSlideWidth()).coerceIn(0f, 1f)
-        if (progress >= 0.3f) {
-            animateSideSlide(1f) { raiseSideStripAbovePanel() }
+        if (progress >= 0.28f) {
+            animateSideSlide(1f) {
+                raiseSideStripAbovePanel()
+                hideFloatBallForSidePanel()
+            }
         } else {
             animateSideSlide(0f) { removePopup() }
         }
     }
 
     private fun cancelEdgePanelDragInternal() {
+        edgePanelPrepared = false
         if (popupDialog == null) return
         animateSideSlide(0f) { removePopup() }
     }
@@ -3692,19 +3754,7 @@ class FloatBallService : Service() {
             cornerRadius = dp(radiusDp).toFloat()
         }
 
-    private fun usesLandscapeLayout(): Boolean {
-        if (resources.configuration.orientation !=
-            android.content.res.Configuration.ORIENTATION_LANDSCAPE
-        ) return false
-        // The side panel has its own landscape mode; it swaps to the landscape
-        // side panel set even when the general landscape panel option is off.
-        return if (sidePanelOpen) {
-            AppPrefs.landscapeWidgetLayoutEnabled(this) ||
-                EdgeSidebarPrefs.landscapeEnabled(this)
-        } else {
-            AppPrefs.landscapeWidgetLayoutEnabled(this)
-        }
-    }
+    private fun usesLandscapeLayout(): Boolean = AppPrefs.panelUsesLandscape(this)
 
     private fun showOverlayDialog(builder: AlertDialog.Builder) {
         val overlayType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -5302,6 +5352,10 @@ class FloatBallService : Service() {
                     // A back gesture can close the panel while it is being edited.
                     val wasEditing = popupEditMode
                     sidePanelOpen = false
+                    edgePanelPrepared = false
+                    sidePanelPreparing = false
+                    sideSlideAnimator?.cancel()
+                    sideSlideAnimator = null
                     sideSlideProgress = 1f
                     sideTouchSliding = false
                     popupEditMode = false
@@ -5362,7 +5416,9 @@ class FloatBallService : Service() {
             overlaySurface = surface
             refreshFloatBallCloseState()
             // The side panel hides the ball; the edge handle stays above it.
-            if (sidePanelOpen && !popupEditMode) {
+            // A panel only prepared by a touch down keeps the ball, because the
+            // touch may still turn out to be a plain tap.
+            if (sidePanelOpen && !popupEditMode && !sidePanelPreparing) {
                 temporaryFloatBall = false
                 if (floatBall != null || idleBarView != null) removeFloatBall()
             }
@@ -5426,7 +5482,9 @@ class FloatBallService : Service() {
         val target = when {
             surface == OverlaySurface.WIDGETS && sidePanelOpen -> "side"
             surface == OverlaySurface.WIDGETS -> "widgets"
+            // The standalone light slider shares the expansion panel choice.
             surface == OverlaySurface.EXPANSION -> "expansion"
+            surface == OverlaySurface.BRIGHTNESS -> "expansion"
             surface == OverlaySurface.RADIAL -> "radial"
             else -> return null
         }
@@ -7093,6 +7151,12 @@ class FloatBallService : Service() {
 
         /** Builds the side panel off screen; false when a panel is already open. */
         fun beginEdgePanelDrag(): Boolean = instance?.beginEdgePanelDragInternal() ?: false
+
+        /**
+         * Builds the side panel off screen on touch down, so the drag starts on
+         * a ready panel. True when a panel is waiting at the edge.
+         */
+        fun prepareEdgePanel(): Boolean = instance?.prepareEdgePanelInternal() ?: false
 
         /**
          * Long press on the side handle: opens the side panel tools, or closes
