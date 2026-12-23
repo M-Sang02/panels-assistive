@@ -1,5 +1,12 @@
 # Panels Assistive v0.3.0
 
+## 2026-12-23 (1) — Bảng thanh bên mờ suốt lúc kéo, không tự làm tối, đồng bộ hiệu ứng hộp chọn màu
+
+- `FloatBallService.applySideSlide()`: cửa sổ bảng tự dời theo ngón tay, và **blur bật luôn** trong lúc kéo lẫn lúc thả — bảng đọc ra như kính ngay từ lần di tay đầu, không đợi vào chỗ. Bỏ hẳn `suspendSidePanelBlur()` / `resumeSidePanelBlur()` và cờ `sidePanelBlurSuspended`; `applyPopupBlur()` không còn nhánh chờ blur.
+- Bỏ tự làm tối khi mở bảng thanh bên: `dimAmount = 0` cho bảng thanh bên ở cả `showOverlayPanel()` và `applyPopupBlur()`, nên nền phía sau sáng nguyên, không tối dần rồi sáng lại.
+- `GlassDialogs`: thêm tham số `dimAmount` (mặc định 0.6f như cũ) cho `sheet()` và `build()`, và hàm `revealSheet()` dùng chung — mọi hộp kính vào bằng hiệu ứng mờ dần + phóng nhẹ từ 0.96 lên 1 trong 180ms (giống bảng), tôn trọng việc tắt hoạt ảnh của hệ thống.
+- `PanelColorPicker`: mở bằng `GlassDialogs.sheet(..., dimAmount = 0f)` — cùng cách với bảng thanh bên, không tự làm tối và có cùng hiệu ứng vào, nên nút chọn màu đồng bộ với bảng.
+
 ## 2026-12-21 (2) — Thoát sửa bảng, bỏ chạm 3 lần ở thanh bên, hộp thoại vị trí mới
 
 - Bỏ dòng "Chạm 3 lần mở nhanh cài đặt bảng" trong màn sửa bảng thanh bên (`settingsCard()` chỉ thêm khi `!side`). `openPanelSettingsFromPopup()` trả về sớm khi `sidePanelOpen`, nên chạm 3 lần bóng nổi không mở cài đặt bảng thanh bên.

@@ -158,7 +158,6 @@ class FloatBallService : Service() {
     /** Content view that slides; the side panel window itself never moves. */
     private var popupSlideView: View? = null
     /** True while the panel slides, so its glass blur and dim wait for the dock. */
-    private var sidePanelBlurSuspended = false
     /** How far the side panel is slid in, 0 = fully hidden, 1 = open. */
     private var sideSlideProgress = 1f
     private var sideTouchDownX = 0f
@@ -1521,10 +1520,11 @@ class FloatBallService : Service() {
     }
 
     /**
-     * Places the side panel content for a slide position: 0 hides it past the
-     * edge and 1 docks it. Only the content moves. The window stays at its
-     * docked place, so a finger move costs one render translation instead of a
-     * window relayout plus a fresh blur pass, which was the stutter.
+     * Places the side panel for a slide position: 0 hides it past the edge and
+     * 1 docks it. The window itself moves, so the glass, its rounded corners and
+     * the blur always cover the same rectangle as the panel. The blur stays on
+     * during the drag: the panel reads as glass from the first finger move, not
+     * only after it docks.
      */
     private fun applySideSlide(progress: Float) {
         sideSlideProgress = progress.coerceIn(0f, 1f)
@@ -1570,7 +1570,6 @@ class FloatBallService : Service() {
             onEnd()
             return
         }
-        if (goal < sideSlideProgress) suspendSidePanelBlur()
         val spring = SpringAnimation(this, slideProgressProperty)
         spring.spring = SpringForce(goal).apply {
             // Opening moves a long way, so a soft spring keeps it calm; closing
@@ -1589,26 +1588,8 @@ class FloatBallService : Service() {
         spring.start()
     }
 
-    /**
-     * The panel glass carries its own blur as a window background, and a window
-     * that moves re-blurs every frame. The panel is not moving its window any
-     * more, so the blur only needs to wait until the panel is docked.
-     */
-    private fun suspendSidePanelBlur() {
-        if (sidePanelBlurSuspended) return
-        sidePanelBlurSuspended = true
-        popupDialog?.window?.let { window -> applyPopupBlur(window) }
-    }
-
-    private fun resumeSidePanelBlur() {
-        if (!sidePanelBlurSuspended) return
-        sidePanelBlurSuspended = false
-        popupDialog?.window?.let { window -> applyPopupBlur(window) }
-    }
-
-    /** Runs once the panel has settled open: blur back on, ball away, strip up. */
+    /** Runs once the panel has settled open: ball away, strip up. */
     private fun finishSidePanelOpen() {
-        resumeSidePanelBlur()
         raiseSideStripAbovePanel()
         hideFloatBallForSidePanel()
     }
@@ -1795,8 +1776,7 @@ class FloatBallService : Service() {
                 if (!sideTouchSliding) {
                     if (toward <= dp(12) || abs(toward) <= abs(dy)) return false
                     sideTouchSliding = true
-                    // No blur while the window travels; it comes back at the dock.
-                    suspendSidePanelBlur()
+                    // Blur stays on through the drag and the release.
                 }
                 applySideSlide(1f - toward / edgeSlideWidth())
                 return true
@@ -5553,7 +5533,6 @@ class FloatBallService : Service() {
             // applied a second time on top of the backdrop (darker, muddier
             // than the default mode).
             backdropCaptureInFlight = screenshotBackdrop
-            if (slideFromEdge) sidePanelBlurSuspended = true
             applyPopupBlur(window, surface, blurRadiusOverride)
             if (screenshotBackdrop && !slideFromEdge) {
                 freeformContainer.alpha = 0f
@@ -5650,7 +5629,6 @@ class FloatBallService : Service() {
                     sideSlideSpring?.cancel()
                     sideSlideSpring = null
                     popupSlideView = null
-                    sidePanelBlurSuspended = false
                     sideSlideProgress = 1f
                     sideTouchSliding = false
                     popupEditMode = false
@@ -5683,8 +5661,10 @@ class FloatBallService : Service() {
                     gravity = windowGravity
                     x = windowX
                     y = windowY
-                    // A panel still sliding in stays undimmed until it docks.
-                    dimAmount = if (sidePanelBlurSuspended) 0f else windowDimAmount
+                    // The side panel never dims the screen behind it.
+                    dimAmount = if (sidePanelOpen &&
+                        surface == OverlaySurface.WIDGETS
+                    ) 0f else windowDimAmount
                 }
                 shown.decorView.setPadding(0, 0, 0, 0)
                 // Radius/layout only stick reliably once the window is attached.
@@ -6142,9 +6122,9 @@ class FloatBallService : Service() {
         // opaque-in-the-middle glass and the captured frames would be lost.
         val nativeBlur = AppPrefs.popupBlurMode(this) != AppPrefs.BLUR_MODE_ACCESSIBILITY
         val blurAvailable = nativeBlur && windowManager.isCrossWindowBlurEnabled
-        // Blur behind a window that slides is recomputed on every frame. The
-        // panel content slides instead, so the blur waits until it is docked.
-        val blurEnabled = requestedRadius > 0 && blurAvailable && !sidePanelBlurSuspended
+        // The blur stays on while the side panel slides, so the panel reads as
+        // glass during the drag and not only once it docks.
+        val blurEnabled = requestedRadius > 0 && blurAvailable
         // Panel-scope blur still needs FLAG_BLUR_BEHIND; the flag alone opts the
         // window into the blur pipeline, the radii decide what actually blurs.
         val panelOnly = blurScopeOf(surface) == AppPrefs.BLUR_SCOPE_PANEL
@@ -6169,7 +6149,8 @@ class FloatBallService : Service() {
         attributes.dimAmount = when {
             surface == OverlaySurface.RADIAL -> 0f
             backdropCaptureInFlight -> 0f
-            sidePanelBlurSuspended -> 0f
+            // Opening the side panel must not darken the screen behind it.
+            sidePanelOpen && surface == OverlaySurface.WIDGETS -> 0f
             blurEnabled -> 0.14f
             else -> 0.18f
         }
@@ -6225,7 +6206,6 @@ class FloatBallService : Service() {
         popup = null
         popupList = null
         popupSlideView = null
-        sidePanelBlurSuspended = false
         sideSlideSpring?.cancel()
         sideSlideSpring = null
         sidePanelOpen = false
