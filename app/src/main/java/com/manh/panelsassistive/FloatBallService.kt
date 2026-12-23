@@ -7536,12 +7536,17 @@ class FloatBallService : Service() {
             "com.manh.panelsassistive.action.PAUSE_ACCESSIBILITY"
         const val WIDGET_HOST_ID = 0x5041
         private const val TAG = "FloatBallService"
-        /** Side panel release spring: snappy, no visible bounce. */
-        private const val SIDE_SPRING_DAMPING = 0.86f
-        private const val SIDE_SPRING_STIFFNESS_OPEN = 1000f
-        private const val SIDE_SPRING_STIFFNESS_CLOSE = 1400f
+        /**
+         * Side panel release spring: soft and bounce free, so the panel eases
+         * back in one slow sweep instead of snapping and looking stuck. A
+         * damping of 1 stops the motion exactly at the target, and the low
+         * stiffness spreads the travel over a longer, even glide.
+         */
+        private const val SIDE_SPRING_DAMPING = 1f
+        private const val SIDE_SPRING_STIFFNESS_OPEN = 170f
+        private const val SIDE_SPRING_STIFFNESS_CLOSE = 220f
         /** Cap on release speed, in panel widths per second. */
-        private const val MAX_SLIDE_SPEED = 12f
+        private const val MAX_SLIDE_SPEED = 6f
         private const val NOTIFICATION_ID = 41
         private const val HIDE_NOTIFICATION_ID = 42
         private const val FULLSCREEN_NOTIFICATION_ID = 43
