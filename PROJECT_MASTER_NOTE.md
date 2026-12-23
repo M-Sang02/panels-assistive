@@ -1,5 +1,14 @@
 # Panels Assistive v0.3.0
 
+## 2026-12-23 (2) — Bảng thanh bên bám tay 100%, thả snap bằng lò xo
+
+- `FloatBallService.applySideSlide()`: bỏ hẳn việc dời cửa sổ (`WindowManager.LayoutParams.x`). Giờ chỉ ghi **một** thuộc tính vẽ — `popupSlideView.translationX` — nên mỗi lần di tay không có relayout cửa sổ, không tính lại blur: đây là chỗ trước đây gây khựng.
+- `applySideSlide()` thêm rubber-band: kéo vượt biên chỉ đi 15% quãng vượt, cửa sổ đứng yên ở chỗ gắn mép.
+- `animateSideSlide()`: lò xo `SpringForce` damping 0,86; độ cứng 1000 khi mở và 1400 khi đóng; nhận vận tốc thả tay (chặn ±12 bề rộng bảng/giây), chốt đúng giá trị đích khi kết thúc.
+- `handleSideSlideTouch()`: thêm `VelocityTracker` (`sideSlideVelocity()`), huỷ lò xo đang chạy khi ngón tay bắt đầu kéo, truyền vận tốc vào lò xo khi thả.
+- `showOverlayPanel()`: nền kính của bảng thanh bên chuyển thành **view con** của `freeformContainer` (`sideGlassDrawable`), nền cửa sổ để trong suốt — kính đi theo nội dung nên không còn vệt mờ đọng ở chỗ gắn mép.
+- `applyPopupBlur()`: `blurEnabled` chỉ bật khi bảng đã vào chỗ (`sideSlideProgress >= 0.99`), `syncSidePanelBlurToDock()` bật/tắt đúng một lần mỗi lần mở; alpha kính đọc từ `sideGlassDrawable`.
+
 ## 2026-12-23 (1) — Bảng thanh bên mờ suốt lúc kéo, không tự làm tối, đồng bộ hiệu ứng hộp chọn màu
 
 - `FloatBallService.applySideSlide()`: cửa sổ bảng tự dời theo ngón tay, và **blur bật luôn** trong lúc kéo lẫn lúc thả — bảng đọc ra như kính ngay từ lần di tay đầu, không đợi vào chỗ. Bỏ hẳn `suspendSidePanelBlur()` / `resumeSidePanelBlur()` và cờ `sidePanelBlurSuspended`; `applyPopupBlur()` không còn nhánh chờ blur.
