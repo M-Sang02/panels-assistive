@@ -163,8 +163,6 @@ class FloatBallService : Service() {
      * the panel and leaves no haze at the dock.
      */
     private var sideGlassDrawable: Drawable? = null
-    /** True while the native window blur is on, i.e. the panel is docked. */
-    private var sidePanelBlurDocked = true
     /** Finger speed tracker for a drag that starts on the panel itself. */
     private var sideDragVelocity: android.view.VelocityTracker? = null
     /** How far the side panel is slid in, 0 = fully hidden, 1 = open. */
@@ -1553,21 +1551,6 @@ class FloatBallService : Service() {
         } else {
             hiddenPx
         }
-        syncSidePanelBlurToDock()
-    }
-
-    /**
-     * Turns the native window blur on once the panel has docked, and off as
-     * soon as it leaves the dock. The window no longer moves, so a blur kept on
-     * during the drag would sit at the dock as haze where the panel is not yet
-     * drawn; it costs one window update per open, not one per frame.
-     */
-    private fun syncSidePanelBlurToDock() {
-        if (!sidePanelOpen) return
-        val docked = sideSlideProgress >= 0.99f
-        if (docked == sidePanelBlurDocked) return
-        sidePanelBlurDocked = docked
-        popupDialog?.window?.let { window -> applyPopupBlur(window) }
     }
 
     /** Slide position the spring reads and writes, in 0..1 panel widths. */
@@ -1685,10 +1668,8 @@ class FloatBallService : Service() {
         sideDragOpening = true
         sidePanelPreparing = true
         sidePanelOpen = true
-        // The panel is built hidden, so its capture-time blur state is off.
+        // The panel is built hidden.
         sideSlideProgress = 0f
-        // Marked off the dock so the dock request at the drag start is applied.
-        sidePanelBlurDocked = false
         showPopup()
         sidePanelPreparing = false
         sideDragOpening = false
@@ -5639,8 +5620,13 @@ class FloatBallService : Service() {
             // "Dùng Trợ năng" paints a real blurred backdrop. Panel scope keeps
             // it inside the window background; screen scope needs a full-screen
             // layer under the panel because there is no FLAG_BLUR_BEHIND pass.
-            val fallbackRadius = blurRadiusOverride
-                ?: requestedPopupBlurRadius(surface)
+            // The side panel keeps no backdrop blur: a window-wide blurred
+            // layer would spill past its rounded corners.
+            val fallbackRadius = if (slideSurface) {
+                0
+            } else {
+                blurRadiusOverride ?: requestedPopupBlurRadius(surface)
+            }
             val screenshotBackdrop = fallbackRadius > 0 && blurScreenshotFallbackNeeded()
             // While the still is being taken the window must not dim the
             // screen: otherwise the dim is baked into the capture and then
@@ -6236,15 +6222,14 @@ class FloatBallService : Service() {
         // opaque-in-the-middle glass and the captured frames would be lost.
         val nativeBlur = AppPrefs.popupBlurMode(this) != AppPrefs.BLUR_MODE_ACCESSIBILITY
         val blurAvailable = nativeBlur && windowManager.isCrossWindowBlurEnabled
-        // A fixed window cannot blur only the shown part of a sliding panel, so
-        // the native blur comes on when the panel docks and goes off when it
-        // leaves the dock. That is one window update per open, not per frame.
-        val panelSliding = surface == OverlaySurface.WIDGETS && sidePanelOpen &&
-            sideSlideProgress < 0.99f
-        if (sidePanelOpen && surface == OverlaySurface.WIDGETS) {
-            sidePanelBlurDocked = !panelSliding
-        }
-        val blurEnabled = requestedRadius > 0 && blurAvailable && !panelSliding
+        // The window blur is one rectangle behind the whole window, but the
+        // panel is a rounded shape. So the blur shows as a haze in the four
+        // rounded corners, outside the panel itself, and it pops off the moment
+        // the panel leaves the dock. The side panel therefore uses no native
+        // blur at all: the denser glass below takes its place, which also
+        // removes the flicker when the panel moves to the edge to close.
+        val sidePanelSurface = surface == OverlaySurface.WIDGETS && sidePanelOpen
+        val blurEnabled = requestedRadius > 0 && blurAvailable && !sidePanelSurface
         // Panel-scope blur still needs FLAG_BLUR_BEHIND; the flag alone opts the
         // window into the blur pipeline, the radii decide what actually blurs.
         val panelOnly = blurScopeOf(surface) == AppPrefs.BLUR_SCOPE_PANEL
@@ -6333,7 +6318,6 @@ class FloatBallService : Service() {
         sideDragVelocity = null
         sidePanelOpen = false
         sideSlideProgress = 1f
-        sidePanelBlurDocked = true
         sidePanelDockedFromEdge = false
         sideTouchSliding = false
         removePanelEditToolbar()

@@ -1,5 +1,13 @@
 # Panels Assistive v0.3.0
 
+## 2026-12-23 (4) — Bảng thanh bên bỏ hẳn blur cửa sổ: hết vệt mờ bốn góc, hết nháy khi đóng
+
+- Nguyên nhân vệt mờ ở bốn góc: blur của Android là **một hình chữ nhật** phủ cả cửa sổ, còn bảng là hình bo góc. Bốn góc bo trong suốt nên blur lộ ra ngoài bảng, và mỗi lần bảng rời chỗ (lúc đóng) hệ thống phải tắt blur ⇒ thấy nháy.
+- `FloatBallService.applyPopupBlur()`: thêm `sidePanelSurface` và cho bảng thanh bên **không bật blur cửa sổ** (`FLAG_BLUR_BEHIND`, `setBackgroundBlurRadius`, `blurBehindRadius` đều 0). Kính dùng bản đậm (`glass.alpha = 255` thay vì 168) nên bảng đỡ trong suốt hơn, bù lại phần blur mất đi.
+- `showOverlayPanel()`: `fallbackRadius = 0` khi là bảng thanh bên ⇒ không chụp màn hình làm nền mờ (chế độ Trợ năng) cho bảng, tránh vệt mờ tràn ở góc bo.
+- Bỏ hẳn cờ `sidePanelBlurDocked` và `syncSidePanelBlurToDock()`: trước đây blur bật khi vào chỗ và **tắt khi bảng rời chỗ**, chính là cái nháy khi đóng. Giờ kính giữ nguyên độ đậm suốt lúc mở, kéo và đóng.
+- Cách đóng giữ như bản cũ: nội dung bảng trượt về mép rồi cửa sổ đóng; không còn trạng thái blur nào đổi giữa đường nên đóng mượt, không chớp.
+
 ## 2026-12-23 (3) — Bảng thanh bên hiện sẵn ở đúng chỗ, hết tràn mờ
 
 - `FloatBallService.beginEdgePanelDragInternal()`: kéo từ nút mép giờ **hiện bảng ngay tại chỗ** cách mép phải 10dp, có blur, không trượt dần từ mép ra. Hàm mới `dockSidePanelAtOnce()` đặt thẳng `applySideSlide(1f)`.
