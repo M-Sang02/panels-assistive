@@ -3230,6 +3230,22 @@ object AppPrefs {
         store(context).edit().putBoolean("image_widget_qr_mode_$widgetId", enabled).apply()
     }
 
+    /** Tapping a card opens the picture full screen, the way it always did. */
+    const val IMAGE_VIEW_FULLSCREEN = 0
+    /** Tapping a card opens the picture in the small floating window. */
+    const val IMAGE_VIEW_FLOATING = 1
+
+    /**
+     * How a tap on an image / QR card enlarges the picture. One choice covers
+     * every image card, like the shared music app does.
+     */
+    fun imageWidgetViewMode(context: Context): Int =
+        store(context).getInt("image_widget_view_mode", IMAGE_VIEW_FULLSCREEN)
+
+    fun setImageWidgetViewMode(context: Context, mode: Int) {
+        store(context).edit().putInt("image_widget_view_mode", mode).apply()
+    }
+
     fun imageWidgetQr(context: Context, widgetId: Int): ImageWidgetQr? {
         val raw = store(context).getString("image_widget_qr_$widgetId", null) ?: return null
         return try {

@@ -242,6 +242,12 @@
             android:exported="false"
             android:taskAffinity="${applicationId}.imageviewer"
             android:theme="@android:style/Theme.Black.NoTitleBar" />
+        <activity
+            android:name=".ImageFloatingViewerActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:taskAffinity="${applicationId}.imageviewer"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.files"

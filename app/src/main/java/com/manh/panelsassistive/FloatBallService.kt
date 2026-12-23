@@ -1530,27 +1530,36 @@ class FloatBallService : Service() {
 
     /**
      * Places the side panel for a slide position: 0 hides it past the edge and
-     * 1 docks it. The window stays at the dock gap and only the content is
-     * translated, so one finger move writes a single drawing property and never
-     * a window LayoutParams, a margin or a requestLayout.
+     * 1 docks it.
+     *
+     * The whole window travels, so the window blur travels with it: the
+     * panel-scope background blur and the screen-scope blur behind both use the
+     * window bounds, so they sit under the panel at every position and are cut
+     * at the screen edge. Translating only the content left the blur behind at
+     * the dock as a haze while the panel slid away.
      *
      * A pull past either end is rubber-banded to a sixth of its distance, so
      * the panel never tears away from the edge.
      */
     private fun applySideSlide(progress: Float) {
         sideSlideProgress = progress.coerceIn(-0.1f, 1.1f)
-        val view = popupSlideView ?: return
+        // The glass is a child view; it moves with the window, never on its own.
+        popupSlideView?.translationX = 0f
+        if (!sidePanelOpen) return
+        val dialog = popupDialog ?: return
+        if (!dialog.isShowing) return
+        val window = dialog.window ?: return
         val travel = when {
             progress < 0f -> progress * 0.15f
             progress > 1f -> 1f + (progress - 1f) * 0.15f
             else -> progress
         }
-        val hiddenPx = (1f - travel) * edgeSlideWidth()
-        view.translationX = if (AppPrefs.sidePanelEdge(this) == EDGE_SIDE_LEFT) {
-            -hiddenPx
-        } else {
-            hiddenPx
-        }
+        val hiddenPx = ((1f - travel) * edgeSlideWidth()).toInt()
+        // x grows inward for both START and END gravity, so the same value
+        // pushes the panel out past the edge on either side.
+        val attributes = window.attributes
+        attributes.x = sideDockGap() - hiddenPx
+        window.attributes = attributes
     }
 
     /** Slide position the spring reads and writes, in 0..1 panel widths. */
@@ -6230,16 +6239,15 @@ class FloatBallService : Service() {
         // opaque-in-the-middle glass and the captured frames would be lost.
         val nativeBlur = AppPrefs.popupBlurMode(this) != AppPrefs.BLUR_MODE_ACCESSIBILITY
         val blurAvailable = nativeBlur && windowManager.isCrossWindowBlurEnabled
-        // The sliding side panel always uses the background (panel) blur, never
-        // blur behind: background blur follows the window background's rounded
-        // outline, so it stays inside the panel's four rounded corners, and
-        // the blur is tied to the window, so it holds while the panel slides
-        // to the edge to close.
         val sidePanelSurface = surface == OverlaySurface.WIDGETS && sidePanelOpen
         val blurEnabled = requestedRadius > 0 && blurAvailable
+        // The sliding side panel honours the scope chosen in the settings, so
+        // "mờ toàn màn hình" and "mờ riêng bảng" both work there. Either kind
+        // is tied to the window, and the slide moves that window, so the blur
+        // goes with the panel and is cut at the screen edge.
         // Panel-scope blur still needs FLAG_BLUR_BEHIND; the flag alone opts the
         // window into the blur pipeline, the radii decide what actually blurs.
-        val panelOnly = sidePanelSurface || blurScopeOf(surface) == AppPrefs.BLUR_SCOPE_PANEL
+        val panelOnly = blurScopeOf(surface) == AppPrefs.BLUR_SCOPE_PANEL
         // Panel scope is the exact mechanism Gboard Patches uses on Android
         // 12+: a translucent window background plus setBackgroundBlurRadius.
         // Gboard clears FLAG_BLUR_BEHIND and relies on the background radius

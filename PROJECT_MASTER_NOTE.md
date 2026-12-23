@@ -1,5 +1,28 @@
 # Panels Assistive v0.3.0
 
+## 2026-12-23 (8) — Bảng thanh bên dùng được "mờ toàn màn hình", blur đi theo bảng khi đóng
+
+- `FloatBallService.applyPopupBlur()`: bỏ việc ép bảng thanh bên luôn dùng background blur (`sidePanelSurface ||`). Giờ bảng theo đúng mục đã chọn trong cài đặt: "mờ toàn màn hình" (`FLAG_BLUR_BEHIND` + `blurBehindRadius`) hoặc "mờ riêng bảng" (`setBackgroundBlurRadius`).
+- `FloatBallService.applySideSlide()`: quay lại cách **dời cả cửa sổ** (`attributes.x = sideDockGap() - hiddenPx`) thay vì chỉ dịch nội dung. Blur bám theo cửa sổ nên đi cùng bảng khi kéo đóng, và bị cắt ở mép trái/phải của màn hình — không còn vệt mờ nằm lại chỗ dock.
+- `popupSlideView.translationX` luôn = 0 (kính là view con của cửa sổ, đi cùng cửa sổ).
+- Giữ nguyên: kéo từ nút mép hiện bảng sẵn cách mép 10dp (`dockSidePanelAtOnce()`), lò xo chậm mềm (`SIDE_SPRING_*` mục (6)), blur bo đúng bốn góc + nền cửa sổ bo góc (mục (5)).
+
+## 2026-12-23 (7) — Widget ảnh/QR có nút bánh răng chọn kiểu phóng to, thêm cửa sổ nổi
+
+- `AppPrefs`: thêm `imageWidgetViewMode()` / `setImageWidgetViewMode()` với `IMAGE_VIEW_FULLSCREEN = 0` (mặc định, như cũ) và `IMAGE_VIEW_FLOATING = 1`; một lựa chọn dùng chung cho mọi widget ảnh/QR.
+- `WidgetSettingsActivity`: nút bánh răng (`glyphBadge("settings")`, sáng màu khi đang là cửa sổ nổi) cạnh tên thẻ "Ảnh / mã QR"; mở hộp thoại kính `showImageViewModeDialog()` với hai lựa chọn "Phóng to ảnh toàn màn hình" và "Phóng to trong cửa sổ nổi" (có dấu chọn). Đổi xong gọi `GlassWidgets.refreshAll()` để intent chạm của widget đổi theo.
+- `GlassImageWidget.tapPending()`: chọn activity theo chế độ — toàn màn hình như cũ (`ImageViewerActivity`), hoặc `ImageFloatingViewerActivity`; mã request PendingIntent thêm slot 33 cho chế độ nổi.
+- Mới `ImageFloatingViewerActivity` (trong `ImageWidgetActivity.kt`, khai báo ở `AndroidManifest.xml`): cửa sổ trong suốt giữa màn hình, nền tối nhẹ (`dimAmount = 0.45`), thẻ kính chứa khung ảnh vuông bo góc (cắt theo outline), chạm hai lần hoặc hai ngón để thu phóng (tới 8×), kéo để di ảnh khi đã phóng; dưới khung là `1 / n` và ba nút tròn: mũi tên trái, chia sẻ (ảnh đang xem), mũi tên phải. Chạm ra ngoài thẻ để đóng.
+- Mở từ bảng: nếu quyền nổi đang bật và service đang chạy, activity gọi `FloatBallService.ACTION_HIDE_POPUP` sau 140 ms để đóng bảng thanh bên / bảng tiện ích trước, rồi cửa sổ ảnh mới hiện trên cùng.
+- Ảnh xem cuối cùng vẫn được ghi làm ảnh bìa của widget (như trình xem toàn màn hình).
+
+## 2026-12-23 (6) — Lò xo bảng thanh bên chậm và mượt, kéo ra là hiện sẵn cách mép 10dp
+
+- Bảng thanh bên vẫn **giữ cơ chế lò xo** (`SpringAnimation` + `SpringForce`), nhưng hằng số đổi sang bản mềm: `SIDE_SPRING_DAMPING = 1f` (không nảy), `SIDE_SPRING_STIFFNESS_OPEN = 170f`, `SIDE_SPRING_STIFFNESS_CLOSE = 220f` (trước là 0.86 / 1000 / 1400) ⇒ bảng đi một mạch chậm, đều, không khựng.
+- Hạ `MAX_SLIDE_SPEED` từ 12 xuống 6 (panel width/giây) ⇒ vuốt mạnh cũng không lao đi rồi hãm gấp.
+- Kéo từ nút mép: bảng **hiện ngay tại chỗ, cách mép 10dp**, không có đoạn lò xo nảy ở khúc mở (`dockSidePanelAtOnce()` — giữ như mục (5), không đổi).
+- Cách đóng giữ nguyên: kéo bảng vào mép bằng ngón tay, thả ra thì lò xo đưa về 0 rồi `removePopup()`.
+
 ## 2026-12-23 (5) — Bảng thanh bên có lại blur, blur bo theo đúng bốn góc
 
 - Android lấy **viền bo của nền cửa sổ** (`Window` background drawable) để cắt vùng blur. Trước đây nền cửa sổ của bảng là `ColorDrawable` trong suốt không bo ⇒ vùng blur là hình chữ nhật, lộ vệt ở bốn góc.
