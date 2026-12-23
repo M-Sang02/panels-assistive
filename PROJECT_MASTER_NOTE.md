@@ -1,5 +1,13 @@
 # Panels Assistive v0.3.0
 
+## 2026-12-23 (5) — Bảng thanh bên có lại blur, blur bo theo đúng bốn góc
+
+- Android lấy **viền bo của nền cửa sổ** (`Window` background drawable) để cắt vùng blur. Trước đây nền cửa sổ của bảng là `ColorDrawable` trong suốt không bo ⇒ vùng blur là hình chữ nhật, lộ vệt ở bốn góc.
+- `showOverlayPanel()`: nền cửa sổ của bảng thanh bên giờ là `GradientDrawable` trong suốt **có `cornerRadius = dp(cornerDp)`** ⇒ blur chỉ vẽ trong đúng hình bo của bảng.
+- `applyPopupBlur()`: bỏ điều kiện `!sidePanelSurface` ⇒ bảng thanh bên **bật lại blur cửa sổ**; kính trở lại alpha 168 khi có blur (255 khi không có).
+- Bảng thanh bên luôn dùng **background blur** (`setBackgroundBlurRadius`, không dùng `blurBehindRadius`) vì chỉ kiểu này theo viền bo; nhờ vậy blur giữ nguyên khi bảng trượt về mép để đóng.
+- Ghi chú cũ: mục (4) bên dưới là hướng đã bỏ (tắt hẳn blur).
+
 ## 2026-12-23 (4) — Bảng thanh bên bỏ hẳn blur cửa sổ: hết vệt mờ bốn góc, hết nháy khi đóng
 
 - Nguyên nhân vệt mờ ở bốn góc: blur của Android là **một hình chữ nhật** phủ cả cửa sổ, còn bảng là hình bo góc. Bốn góc bo trong suốt nên blur lộ ra ngoài bảng, và mỗi lần bảng rời chỗ (lúc đóng) hệ thống phải tắt blur ⇒ thấy nháy.

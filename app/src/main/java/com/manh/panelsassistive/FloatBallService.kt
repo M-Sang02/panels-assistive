@@ -5556,9 +5556,17 @@ class FloatBallService : Service() {
             // The sliding side panel carries its glass as a child view, so its
             // window background stays clear: a background glass would sit still
             // at the dock while the panel slides over it.
+            // The sliding side panel carries its glass as a child view, so its
+            // window background stays clear: a background glass would sit still
+            // at the dock while the panel slides over it. It still keeps the
+            // panel's rounded outline: Android 12+ takes the background blur
+            // corners from this drawable, so the blur follows the round shape
+            // and leaves no haze outside the four corners.
             window.setBackgroundDrawable(
                 windowBackground.takeIf { !slideSurface } ?: GradientDrawable().apply {
                     setColor(Color.TRANSPARENT)
+                    val radius = dp(cornerDp).toFloat()
+                    cornerRadius = radius
                 }
             )
             // DecorView.drawableChanged() turns the window background's padding
@@ -6222,17 +6230,16 @@ class FloatBallService : Service() {
         // opaque-in-the-middle glass and the captured frames would be lost.
         val nativeBlur = AppPrefs.popupBlurMode(this) != AppPrefs.BLUR_MODE_ACCESSIBILITY
         val blurAvailable = nativeBlur && windowManager.isCrossWindowBlurEnabled
-        // The window blur is one rectangle behind the whole window, but the
-        // panel is a rounded shape. So the blur shows as a haze in the four
-        // rounded corners, outside the panel itself, and it pops off the moment
-        // the panel leaves the dock. The side panel therefore uses no native
-        // blur at all: the denser glass below takes its place, which also
-        // removes the flicker when the panel moves to the edge to close.
+        // The sliding side panel always uses the background (panel) blur, never
+        // blur behind: background blur follows the window background's rounded
+        // outline, so it stays inside the panel's four rounded corners, and
+        // the blur is tied to the window, so it holds while the panel slides
+        // to the edge to close.
         val sidePanelSurface = surface == OverlaySurface.WIDGETS && sidePanelOpen
-        val blurEnabled = requestedRadius > 0 && blurAvailable && !sidePanelSurface
+        val blurEnabled = requestedRadius > 0 && blurAvailable
         // Panel-scope blur still needs FLAG_BLUR_BEHIND; the flag alone opts the
         // window into the blur pipeline, the radii decide what actually blurs.
-        val panelOnly = blurScopeOf(surface) == AppPrefs.BLUR_SCOPE_PANEL
+        val panelOnly = sidePanelSurface || blurScopeOf(surface) == AppPrefs.BLUR_SCOPE_PANEL
         // Panel scope is the exact mechanism Gboard Patches uses on Android
         // 12+: a translucent window background plus setBackgroundBlurRadius.
         // Gboard clears FLAG_BLUR_BEHIND and relies on the background radius
