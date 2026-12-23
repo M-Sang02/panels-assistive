@@ -1,5 +1,12 @@
 # Panels Assistive v0.3.0
 
+## 2026-12-23 (3) — Bảng thanh bên hiện sẵn ở đúng chỗ, hết tràn mờ
+
+- `FloatBallService.beginEdgePanelDragInternal()`: kéo từ nút mép giờ **hiện bảng ngay tại chỗ** cách mép phải 10dp, có blur, không trượt dần từ mép ra. Hàm mới `dockSidePanelAtOnce()` đặt thẳng `applySideSlide(1f)`.
+- `dragEdgePanelInternal()`: bỏ qua khi bảng vừa hiện sẵn (`sidePanelDockedFromEdge`) — ngón tay chỉ đẩy nút mép, bảng đứng yên nên blur luôn nằm đúng dưới bảng, không còn vệt mờ tràn ra ngoài.
+- `endEdgePanelDragInternal()` / `cancelEdgePanelDragInternal()`: thả tay thì giữ bảng đang mở (`finishSidePanelOpen()`), huỷ thì đóng luôn, không chạy lò xo.
+- `prepareEdgePanelInternal()`: `sidePanelBlurDocked = false` để lần đặt vào chỗ sau đó thật sự bật blur. Kéo bảng vào để đóng vẫn giữ nguyên như cũ.
+
 ## 2026-12-23 (2) — Bảng thanh bên bám tay 100%, thả snap bằng lò xo
 
 - `FloatBallService.applySideSlide()`: bỏ hẳn việc dời cửa sổ (`WindowManager.LayoutParams.x`). Giờ chỉ ghi **một** thuộc tính vẽ — `popupSlideView.translationX` — nên mỗi lần di tay không có relayout cửa sổ, không tính lại blur: đây là chỗ trước đây gây khựng.

@@ -172,6 +172,8 @@ class FloatBallService : Service() {
     private var sideTouchDownX = 0f
     private var sideTouchDownY = 0f
     private var sideTouchSliding = false
+    /** True when an edge drag shows the panel straight at its dock. */
+    private var sidePanelDockedFromEdge = false
     /** Window width of the side panel, used as the slide travel distance. */
     private var sidePanelWidthPx = 0
     /** Full-screen still for the screen blur scope in the Trợ năng mode. */
@@ -1637,9 +1639,9 @@ class FloatBallService : Service() {
         // tab. With a single panel nothing happens.
         if (sidePanelOpen && popupDialog?.isShowing == true) {
             if (edgePanelPrepared) {
-                // The panel was built on touch down and is waiting at the edge.
+                // The panel was built on touch down and is waiting off screen.
                 edgePanelPrepared = false
-                applySideSlide(0f)
+                dockSidePanelAtOnce()
                 return true
             }
             switchToNextSidePanel()
@@ -1647,7 +1649,19 @@ class FloatBallService : Service() {
         }
         if (!prepareEdgePanelInternal()) return false
         edgePanelPrepared = false
+        dockSidePanelAtOnce()
         return true
+    }
+
+    /**
+     * Shows the side panel at once where it belongs: docked, 10dp off the edge,
+     * natively blurred. Sliding a fixed window in would leave the blur behind
+     * and let it spill outside the panel, so the panel is simply there when the
+     * drag starts and the finger only pulls it shut again.
+     */
+    private fun dockSidePanelAtOnce() {
+        sidePanelDockedFromEdge = true
+        applySideSlide(1f)
     }
 
     /**
@@ -1673,7 +1687,8 @@ class FloatBallService : Service() {
         sidePanelOpen = true
         // The panel is built hidden, so its capture-time blur state is off.
         sideSlideProgress = 0f
-        sidePanelBlurDocked = true
+        // Marked off the dock so the dock request at the drag start is applied.
+        sidePanelBlurDocked = false
         showPopup()
         sidePanelPreparing = false
         sideDragOpening = false
@@ -1688,12 +1703,22 @@ class FloatBallService : Service() {
 
     private fun dragEdgePanelInternal(inwardPx: Float) {
         if (popupDialog == null) return
+        // The panel is already at its final place: the finger moves the handle,
+        // not the panel, so the blur always sits under the panel itself.
+        if (sidePanelDockedFromEdge) return
         applySideSlide(inwardPx / edgeSlideWidth())
     }
 
     private fun endEdgePanelDragInternal(inwardPx: Float, velocityPx: Float = 0f) {
         edgePanelPrepared = false
         if (popupDialog == null) return
+        if (sidePanelDockedFromEdge) {
+            // The panel is already open; a release just keeps it.
+            sidePanelDockedFromEdge = false
+            applySideSlide(1f)
+            finishSidePanelOpen()
+            return
+        }
         val width = edgeSlideWidth().coerceAtLeast(1)
         val progress = (inwardPx / width).coerceIn(0f, 1f)
         // A flick wins over the distance, so a quick short swipe still opens
@@ -1710,6 +1735,11 @@ class FloatBallService : Service() {
     private fun cancelEdgePanelDragInternal() {
         edgePanelPrepared = false
         if (popupDialog == null) return
+        if (sidePanelDockedFromEdge) {
+            sidePanelDockedFromEdge = false
+            removePopup()
+            return
+        }
         animateSideSlide(0f) { removePopup() }
     }
 
@@ -6304,6 +6334,7 @@ class FloatBallService : Service() {
         sidePanelOpen = false
         sideSlideProgress = 1f
         sidePanelBlurDocked = true
+        sidePanelDockedFromEdge = false
         sideTouchSliding = false
         removePanelEditToolbar()
         overlaySurface = OverlaySurface.NONE
