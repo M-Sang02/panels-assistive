@@ -5261,12 +5261,22 @@ class FloatBallService : Service() {
                 cell.addView(ImageView(this).apply {
                     layoutParams = LinearLayout.LayoutParams(iconSize, iconSize)
                     scaleType = ImageView.ScaleType.FIT_CENTER
+                    val radius = IconPacks.radiusOf(item.iconOverride)
+                    val plated = IconPacks.actionPlateBitmap(
+                        this@FloatBallService,
+                        item.value,
+                        plate,
+                        radius,
+                        iconSize,
+                        IconPacks.glyphTintOf(item.iconOverride)
+                    )
+                    // The pack frame still applies over the plate, as in the editor.
                     setImageBitmap(
-                        IconPacks.actionPlateBitmap(
+                        IconPacks.styleBitmap(
                             this@FloatBallService,
-                            item.value,
-                            plate,
-                            IconPacks.radiusOf(item.iconOverride),
+                            plated,
+                            radius,
+                            IconPacks.packStyledOf(item.iconOverride),
                             iconSize
                         )
                     )

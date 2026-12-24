@@ -55,14 +55,18 @@ class ItemLookEditor(
     var backgroundColor = GlassUi.ACCENT
     var backgroundOpacity = 100
 
+    /** Icon colour on the plate: 0 auto, 1 white, 2 black. */
+    var glyphTint = 0
+
     /**
-     * Draws a plate for an action icon: the plate takes [PlateColor] and the
-     * glyph turns white or black to stay readable. Null keeps the plain icon.
+     * Draws a plate for an action icon: the plate takes the colour and the
+     * glyph takes the chosen colour, or stays readable. Null keeps the icon.
      */
-    var plateRenderer: ((Int) -> Bitmap?)? = null
+    var plateRenderer: ((Int, Int) -> Bitmap?)? = null
 
     private var backgroundRow: View? = null
     private var paletteBlock: View? = null
+    private var tintChips: List<Pair<Int, View>> = emptyList()
 
     /** Used for the saved photo file, so each target keeps its own photo. */
     var storageKey: String = "shared"
@@ -109,6 +113,7 @@ class ItemLookEditor(
                     backgroundOpacity = (android.graphics.Color.alpha(plate) * 100 / 255)
                         .coerceIn(0, 100)
                 }
+                glyphTint = IconPacks.glyphTintOf(value)
             }
         }
     }
@@ -311,6 +316,10 @@ class ItemLookEditor(
                 backgroundColor = color
                 updateControls()
             })
+            addView(tintRow(), LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(4) })
         }
         paletteBlock = palette
         content.addView(palette, LinearLayout.LayoutParams(
@@ -366,13 +375,10 @@ class ItemLookEditor(
         } ?: return null
         val plate = if (backgroundEnabled) plateColor() else 0
         if (plate == 0) return IconPacks.styleBitmap(activity, base, radius, packStyled, sizePx)
-        val renderer = plateRenderer
-        val shaped = if (renderer != null) {
-            renderer(plate) ?: IconPacks.plateWithIcon(base, plate, radius, sizePx)
-        } else {
-            IconPacks.plateWithIcon(base, plate, radius, sizePx)
-        }
-        return IconPacks.styleBitmap(activity, shaped, radius, false, sizePx)
+        val shaped = plateRenderer?.invoke(plate, glyphTint)
+            ?: IconPacks.plateWithIcon(base, plate, radius, sizePx, glyphTint)
+        // The plate is the tile shape, so the pack frame still applies over it.
+        return IconPacks.styleBitmap(activity, shaped, radius, packStyled, sizePx)
     }
 
     /** The plate colour with the alpha of the opacity slider. */
@@ -392,7 +398,12 @@ class ItemLookEditor(
             "IMG|$it|$radius|" + if (packStyled) "1" else "0"
         }
         else -> if (radius == DEFAULT_RADIUS && !packStyled && !backgroundEnabled) null
-        else IconPacks.roundOverride(radius, packStyled, if (backgroundEnabled) plateColor() else 0)
+        else IconPacks.roundOverride(
+            radius,
+            packStyled,
+            if (backgroundEnabled) plateColor() else 0,
+            glyphTint
+        )
     }
 
     fun currentName(): String = nameField?.text?.toString()?.trim().orEmpty()
@@ -589,6 +600,53 @@ class ItemLookEditor(
             (row.getChildAt(1) as TextView).text = label
             row.setOnClickListener { onPick(drawableName) }
             return row
+        }
+    }
+
+    /** Two icon colours under the background colour: white or black. */
+    private fun tintRow(): LinearLayout {
+        val row = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(12), dp(6), dp(12), dp(6))
+            background = GlassUi.fieldBackground(activity, 14)
+            addView(TextView(activity).apply {
+                text = "Màu icon"
+                textSize = 13f
+                setTextColor(GlassUi.TEXT_PRIMARY)
+            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        }
+        tintChips = listOf(1, 2).map { tint ->
+            val chip = View(activity).apply {
+                contentDescription = if (tint == 1) "Icon trắng" else "Icon đen"
+                isClickable = true
+                isFocusable = true
+                setOnClickListener {
+                    glyphTint = if (glyphTint == tint) 0 else tint
+                    paintTintChips()
+                    updateControls()
+                }
+            }
+            row.addView(chip, LinearLayout.LayoutParams(dp(26), dp(26)).apply { marginStart = dp(10) })
+            tint to chip
+        }
+        paintTintChips()
+        return row
+    }
+
+    private fun paintTintChips() {
+        tintChips.forEach { (tint, chip) ->
+            val colour = if (tint == 1) android.graphics.Color.WHITE else android.graphics.Color.BLACK
+            val chosen = tint == glyphTint
+            chip.background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.OVAL
+                setColor(colour)
+                setStroke(
+                    dp(if (chosen) 2 else 1),
+                    if (chosen) GlassUi.ACCENT
+                    else android.graphics.Color.argb(120, 255, 255, 255)
+                )
+            }
         }
     }
 

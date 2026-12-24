@@ -382,8 +382,8 @@ class WidgetPickerActivity : Activity() {
         look.setInitialName(label)
         look.adoptOverride(AppPrefs.scopedIconOverride(this, panelScope(), type, value))
         if (type == PanelItemType.ACTION) {
-            look.plateRenderer = { color ->
-                IconPacks.actionPlateBitmap(this, value, color, 0, 192)
+            look.plateRenderer = { color, tint ->
+                IconPacks.actionPlateBitmap(this, value, color, 0, 192, tint)
             }
         }
         look.build(sheet.content)

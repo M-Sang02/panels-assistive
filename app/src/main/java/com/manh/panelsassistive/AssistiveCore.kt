@@ -2435,39 +2435,62 @@ object AppPrefs {
             }
         }.toSet()
         val startPosition = item.position.coerceAtLeast(0)
-        val newNameRow = labelRows(context, item.type)
+        val placed = item.withDefaultSpan(columns, target.rows)
+        val newNameRow = labelRows(context, placed.type)
         fun fits(position: Int): Boolean {
             val column = position % columns
-            val spanColumns = item.occupiedColumns.coerceAtMost(columns - column)
+            val spanColumns = placed.occupiedColumns.coerceAtMost(columns - column)
             val row = position / columns
-            return (0 until (item.occupiedRows + newNameRow).coerceAtMost(maxRows)).all { dy ->
+            return (0 until (placed.occupiedRows + newNameRow).coerceAtMost(maxRows)).all { dy ->
                 (0 until spanColumns).all { dx -> (row + dy) * columns + column + dx !in occupied }
             }
         }
-        val position = if (allowOverlap) {
+        val found = if (allowOverlap) {
             startPosition
         } else {
             generateSequence(startPosition) { it + 1 }
                 .take(columns * target.rows.coerceIn(1, maxRows) * 10)
-                .firstOrNull(::fits) ?: startPosition
+                .firstOrNull(::fits)
         }
+        // A full panel keeps the plain 1x1 item instead of overlapping cells.
+        val finalItem = if (found != null || allowOverlap) placed else item
+        val position = found ?: startPosition
         val column = position % columns
-        val spanX = item.spanX.coerceIn(1f, (columns - column).toFloat())
+        val spanX = finalItem.spanX.coerceIn(1f, (columns - column).toFloat())
         savePanelPages(
             context,
             landscape,
             pages.map { page ->
                 if (page.id == targetId) {
-                    page.copy(items = page.items + item.copy(
+                    page.copy(items = page.items + finalItem.copy(
                         position = position,
                         spanX = spanX,
-                        spanY = item.spanY.coerceIn(1f, maxRows.toFloat())
+                        spanY = finalItem.spanY.coerceIn(1f, maxRows.toFloat())
                     ))
                 } else page
             },
             targetId,
             side
         )
+    }
+
+    /**
+     * Default size for a new app, action or shortcut on a panel of this size.
+     * 1..5 cells give 1x1, 6..9 give 2x2, 10..12 give 3x3 and 13 or more give
+     * 4x4. Uneven panels use their smaller side. Items that already carry
+     * their own size, and widgets, keep it.
+     */
+    private fun PanelItem.withDefaultSpan(columns: Int, rows: Int): PanelItem {
+        if (type == PanelItemType.WIDGET || spanX != 1f || spanY != 1f) return this
+        val smaller = minOf(columns.coerceAtLeast(1), rows.coerceAtLeast(1))
+        val span = when {
+            smaller <= 5 -> 1
+            smaller <= 9 -> 2
+            smaller <= 12 -> 3
+            else -> 4
+        }
+        if (span <= 1) return this
+        return copy(spanX = span.toFloat(), spanY = span.toFloat())
     }
 
     /**

@@ -1,5 +1,18 @@
 # Panels Assistive v0.3.0
 
+## 2026-12-24 (10) — Chọn màu icon khi bật nền và sửa kiểu gói khi có nền
+
+- `ItemLookEditor`: dưới hàng chọn màu nền có thêm hàng **Màu icon** với hai ô tròn trắng và đen. Chạm ô để chọn, chạm lại để về tự động. Chỉ hiện khi bật Nền.
+- Chuỗi `ROUND|bo_góc|kiểu_gói|màu_ARGB` thêm trường thứ năm: `0` tự động, `1` trắng, `2` đen. Chuỗi ba và bốn trường cũ vẫn đọc được. Thêm `IconPacks.glyphTintOf()`, `tintOn()`, `packStyledOf()`.
+- Lỗi cũ: khi bật nền, `previewBitmap()` truyền `packStyled = false` nên kiểu gói mất tác dụng. Giờ nền được vẽ trước rồi mới áp kiểu gói lên trên, giống lúc không có nền. Ô xem trước của bảng cũng làm như vậy.
+- Icon hành động: `actionPlateBitmap()` nhận thêm màu glyph; ô xem trước của bảng cũng áp kiểu gói cho nền hành động.
+- Icon thường và ảnh có nền: `plateWithIcon()` tô icon theo màu đã chọn (giữ hình dạng bằng `SRC_IN`), còn tự động thì giữ màu gốc.
+
+## 2026-12-24 (9) — Tỉ lệ mặc định của app, lối tắt hành động và shortcut mới
+
+- `AssistiveCore.addPanelItem()`: thêm `PanelItem.withDefaultSpan(columns, rows)` nên mọi đường thêm mục đều được cỡ mới. Bảng 1x1–5x5 tạo 1x1, 6x6–9x9 tạo 2x2, 10x10–12x12 tạo 3x3, 13x13 trở lên tạo 4x4 (không lớn hơn). Bảng lệch dùng cạnh nhỏ hơn (5x8 → 1x1, 10x14 → 3x3).
+- Mục đã có cỡ riêng, widget và mục khôi phục sau khi xoá thì giữ nguyên cỡ. Nếu bảng chật, không tìm được chỗ cho cỡ mới thì mục vẫn được thêm ở 1x1 để không đè lên ô khác.
+
 ## 2026-12-24 (8) — Thứ tự nút cửa sổ ảnh nổi và tỉ lệ mặc định của widget mới
 
 - `ImageFloatingViewerActivity`: hàng nút dưới ảnh đổi thành trái, **toàn màn hình**, chia sẻ, phải.

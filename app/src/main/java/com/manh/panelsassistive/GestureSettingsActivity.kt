@@ -900,8 +900,8 @@ class GestureSettingsActivity : Activity() {
         shortcutEditor = look
         look.storageKey = "shortcut|$actionId"
         look.setInitialName(pendingShortcutName.orEmpty())
-        look.plateRenderer = { color ->
-            IconPacks.actionPlateBitmap(this, actionId, color, 0, 192)
+        look.plateRenderer = { color, tint ->
+            IconPacks.actionPlateBitmap(this, actionId, color, 0, 192, tint)
         }
         // A home-screen shortcut reads best with a plate, so it starts on.
         look.backgroundEnabled = true

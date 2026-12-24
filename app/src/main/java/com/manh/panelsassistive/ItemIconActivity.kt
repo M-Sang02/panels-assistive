@@ -137,8 +137,8 @@ class ItemIconActivity : Activity() {
         // An action keeps its glyph on the plate, so the plate colour can change
         // while the glyph flips to white or black to stay readable.
         if (itemType == PanelItemType.ACTION) {
-            look.plateRenderer = { color ->
-                IconPacks.actionPlateBitmap(this, itemValue, color, 0, PREVIEW_SIZE)
+            look.plateRenderer = { color, tint ->
+                IconPacks.actionPlateBitmap(this, itemValue, color, 0, PREVIEW_SIZE, tint)
             }
         }
         look.build(body)
