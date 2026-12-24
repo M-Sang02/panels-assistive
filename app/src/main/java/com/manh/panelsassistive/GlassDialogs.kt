@@ -53,8 +53,9 @@ object GlassDialogs {
         /** [windowType] is only set for service overlay sheets, never for activities. */
         fun show(windowType: Int? = null) {
             if (windowType != null) dialog.window?.setType(windowType)
-            val dismissAction = onDismiss
-            if (dismissAction != null) dialog.setOnDismissListener { dismissAction() }
+            // Read [onDismiss] when the sheet closes, not now: a caller that
+            // clears it before a rebuild must not get the old action.
+            dialog.setOnDismissListener { onDismiss?.invoke() }
             dialog.show()
             val metrics = dialog.context.resources.displayMetrics
             val width = minOf((metrics.widthPixels * widthFraction).toInt(), dp(dialog.context, 560))
