@@ -55,8 +55,10 @@ class WidgetPanelSettingsActivity : Activity() {
     private var previewPanY = 0
     private var previewPanPage: String? = null
     private var previewPanCenter = true
-    private enum class EditMode { NONE, ALL, MOVE, RESIZE, DELETE }
+    private enum class EditMode { NONE, ALL, MOVE, RESIZE, DELETE, ICON }
     private var editMode = EditMode.NONE
+    /** Tile picked by the icon tool; only that tile shows the icon button. */
+    private var selectedItemId: String? = null
     private val editingPreview: Boolean
         get() = editMode != EditMode.NONE
     private var refreshEditorButtons: (() -> Unit)? = null
@@ -226,6 +228,7 @@ class WidgetPanelSettingsActivity : Activity() {
             lateinit var moveOnlyButton: FrameLayout
             lateinit var resizeOnlyButton: FrameLayout
             lateinit var deleteOnlyButton: FrameLayout
+            lateinit var iconOnlyButton: FrameLayout
             lateinit var modeRow: LinearLayout
             fun refreshButtons() {
                 previewButton.background = GlassUi.tabSurface(
@@ -252,6 +255,16 @@ class WidgetPanelSettingsActivity : Activity() {
                     this@WidgetPanelSettingsActivity,
                     editMode == EditMode.DELETE
                 )
+                iconOnlyButton.background = GlassUi.tabSurface(
+                    this@WidgetPanelSettingsActivity,
+                    editMode == EditMode.ICON
+                )
+                // The icon tool hides the other three buttons; tapping a tile
+                // then asks for that tile's icon and name.
+                val iconTool = editMode == EditMode.ICON
+                moveOnlyButton.visibility = if (iconTool) View.GONE else View.VISIBLE
+                resizeOnlyButton.visibility = if (iconTool) View.GONE else View.VISIBLE
+                deleteOnlyButton.visibility = if (iconTool) View.GONE else View.VISIBLE
                 editButton.contentDescription = getString(
                     if (editingPreview) R.string.finish_editing_panel else R.string.edit_panel_items
                 )
@@ -279,6 +292,9 @@ class WidgetPanelSettingsActivity : Activity() {
             deleteOnlyButton = editorButton("trash", R.string.remove_panel_item) {
                 toggleEditMode(EditMode.DELETE)
             }
+            iconOnlyButton = editorButton("image", R.string.panel_icon_tool) {
+                toggleEditMode(EditMode.ICON)
+            }
             val mainRow = LinearLayout(this@WidgetPanelSettingsActivity).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER
@@ -292,17 +308,21 @@ class WidgetPanelSettingsActivity : Activity() {
                     marginStart = dp(6)
                 })
             }
+            // Four cells: move, resize, delete and the icon tool.
             modeRow = LinearLayout(this@WidgetPanelSettingsActivity).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER
                 addView(moveOnlyButton, LinearLayout.LayoutParams(0, dp(44), 1f).apply {
-                    marginEnd = dp(6)
+                    marginEnd = dp(4)
                 })
                 addView(resizeOnlyButton, LinearLayout.LayoutParams(0, dp(44), 1f).apply {
-                    setMargins(dp(6), 0, dp(6), 0)
+                    setMargins(dp(4), 0, dp(4), 0)
                 })
                 addView(deleteOnlyButton, LinearLayout.LayoutParams(0, dp(44), 1f).apply {
-                    marginStart = dp(6)
+                    setMargins(dp(4), 0, dp(4), 0)
+                })
+                addView(iconOnlyButton, LinearLayout.LayoutParams(0, dp(44), 1f).apply {
+                    marginStart = dp(4)
                 })
             }
             addView(mainRow, LinearLayout.LayoutParams(
@@ -342,9 +362,12 @@ class WidgetPanelSettingsActivity : Activity() {
     private fun toggleEditMode(mode: EditMode) {
         editMode = when {
             mode == EditMode.ALL && editingPreview -> EditMode.NONE
+            // A second tap on the icon tool goes back to the full tool set.
+            mode == EditMode.ICON && editMode == EditMode.ICON -> EditMode.ALL
             editMode == mode -> EditMode.NONE
             else -> mode
         }
+        if (editMode != EditMode.ICON) selectedItemId = null
         refreshEditorButtons?.invoke()
         renderPreview()
         Toast.makeText(
@@ -355,6 +378,7 @@ class WidgetPanelSettingsActivity : Activity() {
                 EditMode.MOVE -> getString(R.string.panel_edit_move)
                 EditMode.RESIZE -> getString(R.string.panel_edit_resize)
                 EditMode.DELETE -> getString(R.string.panel_edit_delete)
+                EditMode.ICON -> getString(R.string.panel_icon_tool)
             },
             Toast.LENGTH_SHORT
         ).show()
@@ -1525,37 +1549,66 @@ class WidgetPanelSettingsActivity : Activity() {
                 FrameLayout.LayoutParams.MATCH_PARENT
             ))
         }
+        val iconTool = editMode == EditMode.ICON
+        val picked = iconTool && item.id == selectedItemId
         val showControls = Runnable {
             if (editMode == EditMode.NONE) return@Runnable
             if (tile.findViewWithTag<View>("remove") != null) return@Runnable
-            if (editMode == EditMode.ALL || editMode == EditMode.DELETE) {
-                tile.addView(iconAction("x", R.string.remove_panel_item) {
-                    removeItem(item)
-                }.apply { tag = "remove" }, FrameLayout.LayoutParams(dp(28), dp(28), Gravity.TOP or Gravity.END))
+            if (!iconTool) {
+                if (editMode == EditMode.ALL || editMode == EditMode.DELETE) {
+                    tile.addView(iconAction("x", R.string.remove_panel_item) {
+                        removeItem(item)
+                    }.apply { tag = "remove" }, FrameLayout.LayoutParams(dp(28), dp(28), Gravity.TOP or Gravity.END))
+                }
+                if (editMode == EditMode.ALL || editMode == EditMode.RESIZE) {
+                    tile.addView(iconAction("expand", R.string.resize_panel_item) {
+                        showPreviewItemSizeDialog(item)
+                    }.apply {
+                        tag = "resize"
+                    }, FrameLayout.LayoutParams(dp(34), dp(34), Gravity.BOTTOM or Gravity.END))
+                }
+                if (editMode == EditMode.ALL || editMode == EditMode.MOVE) {
+                    tile.addView(iconAction("move", R.string.move_panel_item) {
+                        PanelEditDialogs.showMove(this, item.label) { dx, dy ->
+                            movePreviewItemBy(item, dx, dy)
+                        }
+                    }.apply {
+                        tag = "move"
+                    }, FrameLayout.LayoutParams(dp(34), dp(34), Gravity.BOTTOM or Gravity.START))
+                }
+            } else if (picked && item.type != PanelItemType.WIDGET) {
+                // The icon tool puts its button where the remove handle sits.
+                tile.addView(iconAction("image", R.string.panel_icon_tool) {
+                    openItemIconEditor(item, page.id)
+                }.apply { tag = "icon" }, FrameLayout.LayoutParams(dp(28), dp(28), Gravity.TOP or Gravity.END))
             }
-            if (editMode == EditMode.ALL || editMode == EditMode.RESIZE) {
-                tile.addView(iconAction("expand", R.string.resize_panel_item) {
-                    showPreviewItemSizeDialog(item)
-                }.apply {
-                    tag = "resize"
-                }, FrameLayout.LayoutParams(dp(34), dp(34), Gravity.BOTTOM or Gravity.END))
-            }
-            if (editMode == EditMode.ALL || editMode == EditMode.MOVE) {
-                tile.addView(iconAction("move", R.string.move_panel_item) {
-                    PanelEditDialogs.showMove(this, item.label) { dx, dy ->
-                        movePreviewItemBy(item, dx, dy)
-                    }
-                }.apply {
-                    tag = "move"
-                }, FrameLayout.LayoutParams(dp(34), dp(34), Gravity.BOTTOM or Gravity.START))
-            }
-            tile.foreground = GradientDrawable().apply {
-                setColor(Color.TRANSPARENT)
-                cornerRadius = dp(16).toFloat()
-                setStroke(dp(2), Color.rgb(125, 188, 255))
+            tile.foreground = if (iconTool && !picked) {
+                null
+            } else {
+                GradientDrawable().apply {
+                    setColor(Color.TRANSPARENT)
+                    cornerRadius = dp(16).toFloat()
+                    setStroke(dp(2), Color.rgb(125, 188, 255))
+                }
             }
         }
-        if (editingPreview) showControls.run()
+        if (editingPreview) {
+            if (iconTool) {
+                // A tap picks the tile; the picked one lights up with a border
+                // and shows only the icon button.
+                tile.addView(FrameLayout(this).apply {
+                    isClickable = true
+                    setOnClickListener {
+                        selectedItemId = item.id
+                        renderPreview()
+                    }
+                }, FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT
+                ))
+            }
+            showControls.run()
+        }
         tile.setOnTouchListener { _, _ -> editingPreview }
         if (editingPreview && item.type == PanelItemType.WIDGET) {
             tile.getChildAt(0)?.let(::blockPreviewTouches)
@@ -1586,6 +1639,19 @@ class WidgetPanelSettingsActivity : Activity() {
             )
             setOnClickListener { action() }
         }
+
+    /** Opens the icon and name sheet for one tile of this preview. */
+    private fun openItemIconEditor(item: PanelItem, pageId: String) {
+        startActivity(Intent(this, ItemIconActivity::class.java)
+            .putExtra(ItemIconActivity.EXTRA_SCOPE, if (side) PANEL_SCOPE_SIDE else PANEL_SCOPE_WIDGET)
+            .putExtra(ItemIconActivity.EXTRA_LANDSCAPE, landscape)
+            .putExtra(ItemIconActivity.EXTRA_SIDE_PANEL, side)
+            .putExtra(ItemIconActivity.EXTRA_PANEL_ID, pageId)
+            .putExtra(ItemIconActivity.EXTRA_INSTANCE_ID, item.instanceId)
+            .putExtra(ItemIconActivity.EXTRA_TYPE, item.type)
+            .putExtra(ItemIconActivity.EXTRA_VALUE, item.value)
+            .putExtra(ItemIconActivity.EXTRA_LABEL, item.label))
+    }
 
     private fun showPreviewItemSizeDialog(item: PanelItem) {
         val page = selectedPage()

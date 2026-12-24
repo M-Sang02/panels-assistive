@@ -134,6 +134,13 @@ class ItemIconActivity : Activity() {
         look.storageKey = storageKey()
         look.setInitialName(labelOverride?.takeIf { it.isNotBlank() } ?: baseLabel)
         look.adoptOverride(iconOverride)
+        // An action keeps its glyph on the plate, so the plate colour can change
+        // while the glyph flips to white or black to stay readable.
+        if (itemType == PanelItemType.ACTION) {
+            look.plateRenderer = { color ->
+                IconPacks.actionPlateBitmap(this, itemValue, color, 0, PREVIEW_SIZE)
+            }
+        }
         look.build(body)
 
         dialog.content.addView(GlassUi.actionButton(

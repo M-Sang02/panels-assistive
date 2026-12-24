@@ -1,5 +1,41 @@
 # Panels Assistive v0.3.0
 
+## 2026-12-24 (7) — Widget ảnh trên bảng: bảng tự ẩn khi mở hộp chọn ảnh
+
+- Nguyên nhân: cửa sổ bảng là overlay nên nằm **trên** `ImageWidgetActivity` và hộp chọn ảnh của hệ thống, phải đóng bảng mới bấm được.
+- `FloatBallService`: thêm `ACTION_HIDE_POPUP_TEMPORARY` + `hidePopupForActivity()` — ẩn cửa sổ bảng, bỏ lớp mờ, gỡ hộp công cụ và đặt `popupTemporarilyHidden = true`, nên **không xoá** bảng.
+- `ImageWidgetActivity`: lúc mở gọi `hidePanelBehind()` (sau 120 ms, chỉ khi đã có quyền nổi và service đang chạy); lúc `onDestroy()` gửi `ACTION_REFRESH_WIDGETS` để bảng hiện lại kèm ảnh vừa thêm.
+- Nhờ vậy: thêm ảnh từ widget ảnh trên bảng thanh bên / bảng tiện ích thì bảng tạm ẩn, chọn ảnh và cắt xong đóng hộp là bảng trở lại.
+
+## 2026-12-24 (6) — Cửa sổ ảnh nổi có nút đổi sang phóng to toàn màn hình
+
+- `ImageFloatingViewerActivity` ("Phóng to trong cửa sổ nổi"): hàng nút dưới ảnh giờ có **4 nút**: ảnh trước, chia sẻ ảnh, ảnh sau, **đổi trình xem** (`fullscreen`). Bấm nút đổi thì mở `ImageViewerActivity` cho đúng widget rồi đóng cửa sổ nổi; ảnh đang xem đã được ghi làm ảnh bìa nên trình xem toàn màn hình mở đúng ảnh đó.
+- Sửa luôn tên glyph cho các nút toàn màn hình: `maximize` **không có trong font** `lucide_icons.tsv` nên nút bị trống. Đổi sang `fullscreen` ở `ImageFloatingViewerActivity`, `FloatBallService.showItemHoldToolbar()` và hộp chọn kiểu phóng to trong `WidgetSettingsActivity`.
+
+## 2026-12-24 (5) — Cài đặt bảng (tiện ích + thanh bên) có công cụ thay icon
+
+- `WidgetPanelSettingsActivity`: `EditMode` thêm `ICON`. Hàng nút dưới khi bật sửa giờ chia **4 ô**: di chuyển, tỉ lệ, xoá và **thay icon** (glyph `image`, `R.string.panel_icon_tool`). Áp dụng cho cả bảng tiện ích và bảng thanh bên vì hai bên dùng chung màn hình này (`side`).
+- Bấm thay icon: `refreshButtons()` **ẩn ba nút kia**, chỉ còn nút thay icon; bấm lần nữa quay về `EditMode.ALL` để lấy lại đủ nút.
+- Trong chế độ này mỗi ô xem trước có một lớp chạm trong suốt để **chọn ô** (`selectedItemId`); chỉ ô đang chọn có **viền sáng**.
+- Ô đang chọn **không vẽ nút x / tỉ lệ / di chuyển**; chỗ nút x (góc trên phải) đổi thành **nút thay icon** mở `ItemIconActivity` cho đúng mục đó (`openItemIconEditor()`), nên sửa xong quay lại là thấy ngay. Widget không có nút này vì nó dùng ảnh riêng.
+
+## 2026-12-24 (4) — Đổi icon chuyển vào hộp công cụ của chế độ sửa
+
+- `showItemHoldToolbar()`: bảng tiện ích và bảng thanh bên **bỏ nút đổi icon** trong hộp khi nhấn giữ (chỉ còn bút và nút cửa sổ). Bảng mở rộng không có chế độ sửa nên vẫn giữ nút đó.
+- Chế độ sửa có thêm công cụ **`PopupEditMode.ICON`** (glyph `image`, chuỗi mới `panel_icon_tool` = "Thay icon và tên"). Nó nằm **dưới bốn công cụ sửa / xoá / tỉ lệ / di chuyển** và trên nút thêm.
+- Chọn công cụ này thì hộp công cụ **thu lại còn hai nút**: thay icon và thêm (`refreshPanelEditToolbar()` ẩn bốn nút kia, chiều cao hộp tính lại theo một nút). Bấm mũi tên để mở hộp thì tự thoát công cụ icon về `ALL`, nên không bị kẹt.
+- Trong công cụ icon, chạm một app / lối tắt / lối tắt hành động để **chọn** ô đó: ô sáng viền như khi chọn để sửa, **ba nút ở ba góc ẩn hết**, và chỗ nút x (góc trên phải) đổi thành **nút thay icon** (`popupIconEditControl()`, tag `popup_icon`) mở đúng `ItemIconActivity` cho mục đó. Widget không có nút này vì nó dùng ảnh riêng.
+- `applyPopupItemControls()`: thêm nhánh `iconTool` để ẩn ba handle và chỉ vẽ viền cho ô đang chọn.
+
+## 2026-12-24 (3) — Nhấn giữ hỏi "sửa trước khi gán?", thêm nền màu cho icon
+
+- `WidgetPickerActivity.attachIconLongPress()`: nhấn giữ một dòng app / lối tắt / lối tắt hành động giờ hỏi một câu nhỏ: **"Sửa trước khi gán?"** với hai nút tròn — **✕** bỏ qua, **✓** mở nhóm **Icon và tên** (`ItemLookEditor`) ngay trong danh sách chọn. **✓** trong hộp đó ghi icon/tên rồi **gán luôn** mục vào bảng tiện ích / bảng thanh bên / ô bảng mở rộng (hoặc vào đích của bộ chọn hành động) và đóng danh sách. Chạm thường vẫn gán ngay như trước, không hỏi.
+- Mức ghi khi gán là mức mặc định theo bảng: `AppPrefs.setScopedIconOverride()` / `setScopedLabelOverride()` với `panelScope()`. Tên sửa xong được truyền vào chính lệnh gán, nên mục mới hiện đúng tên vừa đặt.
+- Lối tắt hệ thống (tab Lối tắt) không có giá trị trước khi tạo, nên nhấn giữ đặt cờ `editNextAssign`, chạy đúng luồng tạo lối tắt rồi mới hỏi sửa ở `saveShortcut()` / danh sách lối tắt ứng dụng / dòng tối ưu pin.
+- `ItemLookEditor` thêm hàng **"Nền"**: một công tắc, bật thì hiện ô chọn màu của app (`GlassUi.paletteRow`) kèm thanh **Độ trong suốt**. Nguồn là gói icon thì ẩn cả hàng nền. Mặc định **tắt**; riêng hộp Tạo lối tắt màn hình chính thì **bật sẵn** với màu nhấn của app.
+- Màu nền lưu ngay trong chuỗi `ROUND|bo_góc|kiểu_gói|màu_ARGB`; giá trị ba trường cũ vẫn đọc được. Thêm `IconPacks.plateColorOf()`, `radiusOf()`, `contrastOn()`, `actionPlateBitmap()`, `plateWithIcon()`.
+- Icon hành động có nền: nền lấy màu đã chọn, **glyph chuyển trắng, nền sáng thì chuyển đen** (`contrastOn()`). `FloatBallService.createPanelShortcut()` vẽ nền này cho mục hành động trong bảng; `IconPacks.resolveFor()` ghép nền cho app / lối tắt có nền riêng.
+
 ## 2026-12-24 (2) — Icon và tên riêng cho từng mục, sửa lại hộp "Tạo lối tắt"
 
 - Hộp **Tạo lối tắt** (`GestureSettingsActivity.showShortcutSheet()`): bỏ công tắc "Áp dụng mặt nạ và lớp phủ" và bỏ lớp sáng (sheen). Thay bằng **thanh trượt độ bo góc** 0–100%, **mặc định 25%**. Thứ tự nguồn icon đổi thành **Icon mặc định → Thư viện ảnh → Lấy từ gói icon**.

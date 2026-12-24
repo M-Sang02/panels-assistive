@@ -11,6 +11,7 @@ import android.content.pm.ResolveInfo
 import android.content.pm.ShortcutInfo
 import android.content.res.Resources
 import android.content.res.XmlResourceParser
+import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
@@ -66,6 +67,13 @@ class WidgetPickerActivity : Activity() {
     private var appShortcuts: List<AppShortcut>? = null
     private var shortcutsLoading = false
     private var shortcutsCacheAccess = false
+
+    /** Inline Icon và tên sheet opened from a long press, and its pending vote. */
+    private var lookSheet: GlassDialogs.Sheet? = null
+    private var lookEditor: ItemLookEditor? = null
+    private var pendingAssign: ((String) -> Unit)? = null
+    /** True when a long press asked for the edit step before the next shortcut assign. */
+    private var editNextAssign = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -161,6 +169,7 @@ class WidgetPickerActivity : Activity() {
                 if (resultCode == RESULT_OK) saveShortcut(data)
             }
         }
+        lookEditor?.handleResult(requestCode, resultCode, data)
     }
 
     private fun createContent(): View {
@@ -296,26 +305,151 @@ class WidgetPickerActivity : Activity() {
     }
 
     /**
-     * Long press on an app, shortcut or action row opens the small icon + name
-     * sheet for that panel kind, so the same app can look different per panel.
+     * Long press on an app, shortcut or action row asks one small question:
+     * edit the icon and the name first, or assign the row as it is. The ✓ in
+     * the question opens the shared Icon và tên group; its own ✓ saves the look
+     * and assigns the row right away. A plain tap assigns without asking.
      */
     private fun attachIconLongPress(
         row: View,
         type: String,
         value: String,
-        label: String
+        label: String,
+        onAssign: (String) -> Unit
     ) {
-        if (actionPickerTarget != null || currentType == PanelItemType.WIDGET) return
+        if (currentType == PanelItemType.WIDGET) return
         row.isLongClickable = true
         row.setOnLongClickListener {
-            startActivity(Intent(this, ItemIconActivity::class.java).apply {
-                putExtra(ItemIconActivity.EXTRA_SCOPE, panelScope())
-                putExtra(ItemIconActivity.EXTRA_TYPE, type)
-                putExtra(ItemIconActivity.EXTRA_VALUE, value)
-                putExtra(ItemIconActivity.EXTRA_LABEL, label)
-            })
+            askEditBeforeAssign(type, value, label, onAssign)
             true
         }
+    }
+
+    private fun askEditBeforeAssign(
+        type: String,
+        value: String,
+        label: String,
+        onAssign: (String) -> Unit
+    ) {
+        val sheet = GlassDialogs.sheet(
+            this,
+            "Sửa trước khi gán?",
+            "«$label» · nhấn ✓ để sửa icon và tên, hoặc ✕ để bỏ qua.",
+            cancelLabel = null
+        )
+        sheet.content.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(10), 0, dp(10))
+            addView(
+                dialogIconButton("x", prominent = false) { sheet.dismiss() },
+                LinearLayout.LayoutParams(0, dp(52), 1f)
+            )
+            addView(
+                dialogIconButton("check", prominent = true) {
+                    sheet.dismiss()
+                    openLookSheet(type, value, label, onAssign)
+                },
+                LinearLayout.LayoutParams(0, dp(52), 1f).apply { marginStart = dp(10) }
+            )
+        })
+        sheet.show()
+    }
+
+    /** Shared Icon và tên group; ✓ writes the look and assigns in one step. */
+    private fun openLookSheet(
+        type: String,
+        value: String,
+        label: String,
+        onAssign: (String) -> Unit
+    ) {
+        pendingAssign = onAssign
+        val sheet = GlassDialogs.sheet(
+            this,
+            "Icon và tên",
+            "Sửa icon và tên rồi nhấn ✓ để lưu và gán."
+        )
+        lookSheet = sheet
+        val look = ItemLookEditor(
+            this,
+            "Tên",
+            { baseIcon(type, value) },
+            ItemLookEditor.DEFAULT_RADIUS,
+            false
+        )
+        lookEditor = look
+        look.storageKey = "assign|$type|$value"
+        look.setInitialName(label)
+        look.adoptOverride(AppPrefs.scopedIconOverride(this, panelScope(), type, value))
+        if (type == PanelItemType.ACTION) {
+            look.plateRenderer = { color ->
+                IconPacks.actionPlateBitmap(this, value, color, 0, 192)
+            }
+        }
+        look.build(sheet.content)
+        sheet.content.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(10), 0, dp(10))
+            addView(
+                dialogIconButton("x", prominent = false) {
+                    pendingAssign = null
+                    sheet.dismiss()
+                },
+                LinearLayout.LayoutParams(0, dp(52), 1f)
+            )
+            addView(
+                dialogIconButton("check", prominent = true) {
+                    val name = look.currentName().ifBlank { label }
+                    AppPrefs.setScopedIconOverride(
+                        this@WidgetPickerActivity,
+                        panelScope(),
+                        type,
+                        value,
+                        look.iconOverride()
+                    )
+                    AppPrefs.setScopedLabelOverride(
+                        this@WidgetPickerActivity,
+                        panelScope(),
+                        type,
+                        value,
+                        if (name == label) null else name
+                    )
+                    val assign = pendingAssign
+                    pendingAssign = null
+                    sheet.dismiss()
+                    assign?.invoke(name)
+                },
+                LinearLayout.LayoutParams(0, dp(52), 1f).apply { marginStart = dp(10) }
+            )
+        })
+        sheet.show()
+    }
+
+    /** The row icon before the corner slider and the plate, for the preview. */
+    private fun baseIcon(type: String, value: String): Bitmap? = try {
+        val original = when (type) {
+            PanelItemType.APP -> ComponentName.unflattenFromString(value)
+                ?.let { packageManager.getActivityIcon(it) }
+            PanelItemType.SHORTCUT -> LauncherShortcut.shortcutIcon(this, value)
+            else -> null
+        } ?: packageManager.defaultActivityIcon
+        val resolved = IconPacks.resolvePanel(
+            this,
+            panelScope(),
+            null,
+            type,
+            value,
+            original,
+            192
+        ) ?: original
+        val out = Bitmap.createBitmap(192, 192, Bitmap.Config.ARGB_8888)
+        val canvas = android.graphics.Canvas(out)
+        resolved.setBounds(0, 0, 192, 192)
+        resolved.draw(canvas)
+        out
+    } catch (_: Exception) {
+        null
     }
 
     private fun renderSelection(query: String) {
@@ -368,21 +502,14 @@ class WidgetPickerActivity : Activity() {
                     setTextColor(Color.WHITE)
                     setPadding(dp(12), 0, 0, 0)
                 })
-                setOnClickListener {
-                    if (action.id == ActionDispatcher.NAV_GROUP) {
-                        chooseNavAction(action.label)
-                    } else if (action.id == ActionDispatcher.HIDE_FLOAT_BALL) {
-                        chooseHideDuration()
-                    } else if (action.id == ActionDispatcher.ADVANCED_SHORTCUTS) {
-                        chooseAdvancedShortcut()
-                    } else if (action.id == ActionDispatcher.ROTATION_360) {
-                        chooseRotationMode()
-                    } else {
-                        saveAction(action.id, action.label)
-                    }
-                }
+                setOnClickListener { assignAction(action.id, action.label) }
             }
-            attachIconLongPress(row, PanelItemType.ACTION, action.id, action.label)
+            attachIconLongPress(
+                row,
+                PanelItemType.ACTION,
+                action.id,
+                action.label
+            ) { name -> assignAction(action.id, name) }
             row.layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
@@ -426,6 +553,17 @@ class WidgetPickerActivity : Activity() {
         ActionDispatcher.pickRotationMode(this, null) { mode ->
             val id = ActionDispatcher.rotationId(mode)
             saveAction(id, ActionDispatcher.rotationLabel(this, id) ?: id)
+        }
+    }
+
+    /** Assigns an action row; group rows open their own chooser first. */
+    private fun assignAction(actionId: String, label: String) {
+        when (actionId) {
+            ActionDispatcher.NAV_GROUP -> chooseNavAction(label)
+            ActionDispatcher.HIDE_FLOAT_BALL -> chooseHideDuration()
+            ActionDispatcher.ADVANCED_SHORTCUTS -> chooseAdvancedShortcut()
+            ActionDispatcher.ROTATION_360 -> chooseRotationMode()
+            else -> saveAction(actionId, label)
         }
     }
 
@@ -756,41 +894,45 @@ class WidgetPickerActivity : Activity() {
                     dp(36)
                 ) ?: resolveInfo.loadIcon(packageManager)
             ) {
-                val label = resolveInfo.loadLabel(packageManager).toString()
-                if (actionPickerTarget != null) {
-                    if (!saveSelectedAction(
-                            ActionDispatcher.OPEN_SELECTED_APP,
-                            component.flattenToString(),
-                            label,
-                            pauseAccessibilityBeforeLaunch
-                        )
-                    ) return@selectableRow
-                } else if (expansionSlot >= 0) {
-                    AppPrefs.setExpansionShortcut(
-                        this,
-                        expansionSlot,
-                        ExpansionShortcut(PanelItemType.APP, component.flattenToString(), label)
-                    )
-                } else {
-                    AppPrefs.addPanelItem(
-                        this,
-                        landscapeLayout,
-                        panelId,
-                        PanelItem(PanelItemType.APP, component.flattenToString(), label)
-                            .copy(position = targetPosition),
-                        allowOverlap = AppPrefs.panelFreeMode(this), side = sidePanel
-                    )
-                }
-                finishPicking()
+                assignApp(component, resolveInfo.loadLabel(packageManager).toString())
             }
             attachIconLongPress(
                 appRow,
                 PanelItemType.APP,
                 component.flattenToString(),
                 appLabel
-            )
+            ) { name -> assignApp(component, name) }
             list.addView(appRow)
         }
+    }
+
+    /** Adds one app to the panel or to the action picker that asked for it. */
+    private fun assignApp(component: ComponentName, label: String) {
+        if (actionPickerTarget != null) {
+            if (!saveSelectedAction(
+                    ActionDispatcher.OPEN_SELECTED_APP,
+                    component.flattenToString(),
+                    label,
+                    pauseAccessibilityBeforeLaunch
+                )
+            ) return
+        } else if (expansionSlot >= 0) {
+            AppPrefs.setExpansionShortcut(
+                this,
+                expansionSlot,
+                ExpansionShortcut(PanelItemType.APP, component.flattenToString(), label)
+            )
+        } else {
+            AppPrefs.addPanelItem(
+                this,
+                landscapeLayout,
+                panelId,
+                PanelItem(PanelItemType.APP, component.flattenToString(), label)
+                    .copy(position = targetPosition),
+                allowOverlap = AppPrefs.panelFreeMode(this), side = sidePanel
+            )
+        }
+        finishPicking()
     }
 
     private fun renderShortcutActivities(query: String) {
@@ -809,15 +951,30 @@ class WidgetPickerActivity : Activity() {
         val batteryShortcutLabel = getString(R.string.battery_optimization_shortcut)
         val showBatteryShortcut = batteryShortcutLabel.contains(query, ignoreCase = true)
         if (showBatteryShortcut) {
-            list.addView(selectableRow(
+            val batteryRow = selectableRow(
                 batteryShortcutLabel,
                 getDrawable(R.drawable.ic_battery_optimization)
                     ?: packageManager.getDefaultActivityIcon()
             ) {
                 val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS)
                     .setData(Uri.parse("package:$packageName"))
-                if (saveSelectedShortcut(intent, batteryShortcutLabel)) finishPicking()
-            })
+                val value = intent.toUri(0)
+                if (editNextAssign) {
+                    editNextAssign = false
+                    askEditBeforeAssign(PanelItemType.SHORTCUT, value, batteryShortcutLabel) { name ->
+                        if (saveSelectedShortcutUri(value, name)) finishPicking()
+                    }
+                } else if (saveSelectedShortcut(intent, batteryShortcutLabel)) {
+                    finishPicking()
+                }
+            }
+            batteryRow.isLongClickable = true
+            batteryRow.setOnLongClickListener {
+                editNextAssign = true
+                batteryRow.performClick()
+                true
+            }
+            list.addView(batteryRow)
         }
         if (shortcutActivities.isEmpty()) {
             shortcutActivities = packageManager.queryIntentActivities(
@@ -834,14 +991,22 @@ class WidgetPickerActivity : Activity() {
         }
         matches.forEach { resolveInfo ->
             val activityInfo = resolveInfo.activityInfo ?: return@forEach
-            list.addView(selectableRow(
+            val row = selectableRow(
                 resolveInfo.loadLabel(packageManager).toString(),
                 resolveInfo.loadIcon(packageManager)
             ) {
                 val createShortcut = Intent(Intent.ACTION_CREATE_SHORTCUT)
                     .setComponent(ComponentName(activityInfo.packageName, activityInfo.name))
                 startActivityForResult(createShortcut, REQUEST_SHORTCUT)
-            })
+            }
+            // Long press asks for the Icon và tên step before the shortcut is assigned.
+            row.isLongClickable = true
+            row.setOnLongClickListener {
+                editNextAssign = true
+                row.performClick()
+                true
+            }
+            list.addView(row)
         }
     }
 
@@ -872,6 +1037,13 @@ class WidgetPickerActivity : Activity() {
                     setPadding(0, dp(3), 0, 0)
                 })
             }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            isLongClickable = true
+            setOnLongClickListener {
+                // The list of app shortcuts comes next; edit when one is picked.
+                editNextAssign = true
+                performClick()
+                true
+            }
             setOnClickListener { onClick() }
         }.also {
             it.layoutParams = LinearLayout.LayoutParams(
@@ -934,6 +1106,14 @@ class WidgetPickerActivity : Activity() {
             }
         ) { picked ->
             val shortcut = picked.id.toIntOrNull()?.let { shortcuts.getOrNull(it) } ?: return@show
+            val pickedValue = shortcut.shortcutUri ?: shortcut.intent?.toUri(0)
+            if (editNextAssign && pickedValue != null) {
+                editNextAssign = false
+                askEditBeforeAssign(PanelItemType.SHORTCUT, pickedValue, shortcut.label) { name ->
+                    if (saveSelectedShortcutUri(pickedValue, name)) finishPicking()
+                }
+                return@show
+            }
             val saved = when {
                 shortcut.shortcutUri != null ->
                     saveSelectedShortcutUri(shortcut.shortcutUri, shortcut.label)
@@ -1148,6 +1328,14 @@ class WidgetPickerActivity : Activity() {
         }
         val label = data.getStringExtra(Intent.EXTRA_SHORTCUT_NAME)
             ?: getString(R.string.shortcut_default_name)
+        if (editNextAssign) {
+            editNextAssign = false
+            val value = shortcutIntent.toUri(0)
+            askEditBeforeAssign(PanelItemType.SHORTCUT, value, label) { name ->
+                if (saveSelectedShortcutUri(value, name)) finishPicking()
+            }
+            return
+        }
         if (saveSelectedShortcut(shortcutIntent, label)) finishPicking()
     }
 

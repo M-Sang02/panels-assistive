@@ -50,6 +50,20 @@ class ItemLookEditor(
     var photoPath: String? = null
     var nameField: EditText? = null
 
+    /** Plate behind the icon: colour and alpha together. Off by default. */
+    var backgroundEnabled = false
+    var backgroundColor = GlassUi.ACCENT
+    var backgroundOpacity = 100
+
+    /**
+     * Draws a plate for an action icon: the plate takes [PlateColor] and the
+     * glyph turns white or black to stay readable. Null keeps the plain icon.
+     */
+    var plateRenderer: ((Int) -> Bitmap?)? = null
+
+    private var backgroundRow: View? = null
+    private var paletteBlock: View? = null
+
     /** Used for the saved photo file, so each target keeps its own photo. */
     var storageKey: String = "shared"
 
@@ -89,6 +103,12 @@ class ItemLookEditor(
                 val parts = value.split('|')
                 radius = (parts.getOrNull(1)?.toIntOrNull() ?: DEFAULT_RADIUS).coerceIn(0, 100)
                 packStyled = parts.getOrNull(2) == "1"
+                IconPacks.plateColorOf(value)?.let { plate ->
+                    backgroundEnabled = true
+                    backgroundColor = plate
+                    backgroundOpacity = (android.graphics.Color.alpha(plate) * 100 / 255)
+                        .coerceIn(0, 100)
+                }
             }
         }
     }
@@ -240,6 +260,64 @@ class ItemLookEditor(
             LinearLayout.LayoutParams.WRAP_CONTENT
         ).apply { topMargin = dp(4) })
 
+        // Plate behind the icon: one switch, then the colour and the alpha.
+        val bgSwitch = GlassUi.switch(activity, backgroundEnabled) { enabled ->
+            backgroundEnabled = enabled
+            updateControls()
+        }
+        val bgGroup = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(10), dp(8), dp(4), dp(8))
+            addView(LinearLayout(activity).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(TextView(activity).apply {
+                    text = "Nền"
+                    textSize = 14f
+                    setTextColor(GlassUi.TEXT_PRIMARY)
+                })
+                addView(TextView(activity).apply {
+                    text = "Màu nền riêng cho icon này."
+                    textSize = 11f
+                    setTextColor(GlassUi.TEXT_MUTED)
+                    setPadding(0, dp(2), 0, 0)
+                })
+            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            addView(bgSwitch)
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { bgSwitch.isChecked = !bgSwitch.isChecked }
+        }
+        backgroundRow = bgGroup
+        content.addView(bgGroup, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(4) })
+
+        val palette = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(GlassUi.paletteRow(
+                activity,
+                AppPrefs.panelPalette,
+                backgroundColor,
+                "Màu nền",
+                opacityPercent = backgroundOpacity,
+                opacityTitle = "Độ trong suốt",
+                onOpacityChanged = { opacity ->
+                    backgroundOpacity = opacity
+                    updateControls()
+                }
+            ) { color ->
+                backgroundColor = color
+                updateControls()
+            })
+        }
+        paletteBlock = palette
+        content.addView(palette, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(4) })
+
         updateControls()
     }
 
@@ -260,6 +338,12 @@ class ItemLookEditor(
         }
         val showShape = source != SOURCE_PACK
         sliderBlock?.visibility = if (showShape) View.VISIBLE else View.GONE
+        backgroundRow?.visibility = if (showShape) View.VISIBLE else View.GONE
+        paletteBlock?.visibility = if (showShape && backgroundEnabled) {
+            View.VISIBLE
+        } else {
+            View.GONE
+        }
         styleRow?.visibility = if (showShape && IconPacks.packHasStyle(activity)) {
             View.VISIBLE
         } else {
@@ -273,16 +357,31 @@ class ItemLookEditor(
     fun iconBitmap(sizePx: Int = PREVIEW_SIZE): Bitmap? =
         runCatching { previewBitmap(sizePx) }.getOrNull()
 
-    private fun previewBitmap(sizePx: Int = PREVIEW_SIZE): Bitmap? = when (source) {
-        SOURCE_PACK -> if (packPackageName.isEmpty() || packDrawable.isEmpty()) null
-        else IconPacks.packIconBitmap(activity, packPackageName, packDrawable, sizePx)
-        SOURCE_IMAGE -> photo?.let {
-            IconPacks.styleBitmap(activity, it, radius, packStyled, sizePx)
+    private fun previewBitmap(sizePx: Int = PREVIEW_SIZE): Bitmap? {
+        val base = when (source) {
+            SOURCE_PACK -> return if (packPackageName.isEmpty() || packDrawable.isEmpty()) null
+            else IconPacks.packIconBitmap(activity, packPackageName, packDrawable, sizePx)
+            SOURCE_IMAGE -> photo
+            else -> defaultIcon()
+        } ?: return null
+        val plate = if (backgroundEnabled) plateColor() else 0
+        if (plate == 0) return IconPacks.styleBitmap(activity, base, radius, packStyled, sizePx)
+        val renderer = plateRenderer
+        val shaped = if (renderer != null) {
+            renderer(plate) ?: IconPacks.plateWithIcon(base, plate, radius, sizePx)
+        } else {
+            IconPacks.plateWithIcon(base, plate, radius, sizePx)
         }
-        else -> defaultIcon()?.let {
-            IconPacks.styleBitmap(activity, it, radius, packStyled, sizePx)
-        }
+        return IconPacks.styleBitmap(activity, shaped, radius, false, sizePx)
     }
+
+    /** The plate colour with the alpha of the opacity slider. */
+    private fun plateColor(): Int = android.graphics.Color.argb(
+        backgroundOpacity.coerceIn(0, 100) * 255 / 100,
+        android.graphics.Color.red(backgroundColor),
+        android.graphics.Color.green(backgroundColor),
+        android.graphics.Color.blue(backgroundColor)
+    )
 
     /** Override value for the target, or null when the default look is enough. */
     fun iconOverride(): String? = when (source) {
@@ -292,8 +391,8 @@ class ItemLookEditor(
         SOURCE_IMAGE -> photoPath?.let {
             "IMG|$it|$radius|" + if (packStyled) "1" else "0"
         }
-        else -> if (radius == DEFAULT_RADIUS && !packStyled) null
-        else IconPacks.roundOverride(radius, packStyled)
+        else -> if (radius == DEFAULT_RADIUS && !packStyled && !backgroundEnabled) null
+        else IconPacks.roundOverride(radius, packStyled, if (backgroundEnabled) plateColor() else 0)
     }
 
     fun currentName(): String = nameField?.text?.toString()?.trim().orEmpty()

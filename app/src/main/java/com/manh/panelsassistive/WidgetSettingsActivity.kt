@@ -251,7 +251,7 @@ class WidgetSettingsActivity : Activity() {
                     id = "fullscreen",
                     label = "Phóng to ảnh toàn màn hình",
                     caption = "Mặc định: chạm widget mở màn hình lớn, vuốt để đổi ảnh",
-                    glyph = "maximize",
+                    glyph = "fullscreen",
                     selected = !floating
                 ),
                 GlassDialogs.Item(

@@ -900,6 +900,11 @@ class GestureSettingsActivity : Activity() {
         shortcutEditor = look
         look.storageKey = "shortcut|$actionId"
         look.setInitialName(pendingShortcutName.orEmpty())
+        look.plateRenderer = { color ->
+            IconPacks.actionPlateBitmap(this, actionId, color, 0, 192)
+        }
+        // A home-screen shortcut reads best with a plate, so it starts on.
+        look.backgroundEnabled = true
         look.build(sheet.content)
 
         sheet.content.addView(GlassUi.actionButton(

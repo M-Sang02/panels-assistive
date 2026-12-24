@@ -209,7 +209,8 @@ class FloatBallService : Service() {
 
     private enum class OverlaySurface { NONE, WIDGETS, EXPANSION, BRIGHTNESS, RADIAL }
     private enum class IdlePresentation { NORMAL, FADE, PEEK, EDGE_BAR }
-    private enum class PopupEditMode { ALL, DELETE, RESIZE, MOVE }
+    /** ICON is the icon tool: it shrinks the box to one tool and picks a tile. */
+    private enum class PopupEditMode { ALL, DELETE, RESIZE, MOVE, ICON }
 
     private val torchCallback = object : CameraManager.TorchCallback() {
         override fun onTorchModeChanged(cameraId: String, enabled: Boolean) {
@@ -424,6 +425,10 @@ class FloatBallService : Service() {
             }
             ACTION_HIDE_POPUP -> {
                 removePopup()
+                return START_STICKY
+            }
+            ACTION_HIDE_POPUP_TEMPORARY -> {
+                hidePopupForActivity()
                 return START_STICKY
             }
             ACTION_PAUSE_ACCESSIBILITY -> {
@@ -3941,6 +3946,20 @@ class FloatBallService : Service() {
         dialog.show()
     }
 
+    /**
+     * Steps the panel aside for a dialog activity that must not sit under it.
+     * The panel comes back on ACTION_REFRESH_WIDGETS, when that activity closes.
+     */
+    private fun hidePopupForActivity() {
+        if (popupDialog?.isShowing != true) return
+        popupTemporarilyHidden = true
+        screenBlurBackdrop?.detach()
+        screenBlurBackdrop = null
+        screenBlurBackdropPanel = null
+        popupDialog?.hide()
+        removePanelEditToolbar()
+    }
+
     private fun openWidgetPicker(type: String, position: Int) {
         val page = selectedPopupPage()
         // Overlay windows sit above activities, so the panel has to step aside
@@ -4130,7 +4149,9 @@ class FloatBallService : Service() {
             Triple(PopupEditMode.ALL, "pencil", R.string.edit_panel_items),
             Triple(PopupEditMode.DELETE, "x", R.string.remove_panel_item),
             Triple(PopupEditMode.RESIZE, "expand", R.string.resize_panel_item),
-            Triple(PopupEditMode.MOVE, "move", R.string.move_panel_item)
+            Triple(PopupEditMode.MOVE, "move", R.string.move_panel_item),
+            // Under the four tools: the icon tool, then the add button.
+            Triple(PopupEditMode.ICON, "image", R.string.panel_icon_tool)
         )
         options.forEachIndexed { index, (mode, glyph, description) ->
             val glyphView = LucideGlyphView(this@FloatBallService, glyph, Color.WHITE)
@@ -4140,6 +4161,11 @@ class FloatBallService : Service() {
                 isFocusable = true
                 addView(glyphView, FrameLayout.LayoutParams(glyphSize, glyphSize, Gravity.CENTER))
                 setOnClickListener {
+                    // In the icon tool the box is already down to this one
+                    // button, so a tap on it changes nothing.
+                    if (popupEditModeKind == PopupEditMode.ICON &&
+                        !popupEditToolbarExpanded
+                    ) return@setOnClickListener
                     if (!popupEditToolbarExpanded) {
                         togglePanelEditToolbar()
                         return@setOnClickListener
@@ -4151,6 +4177,8 @@ class FloatBallService : Service() {
                         PanelEditDialogs.dismissMove()
                         populateWidgetList()
                     }
+                    // The icon tool shows only itself and the add button, so
+                    // the box folds down to two buttons.
                     popupEditToolbarExpanded = false
                     refreshPanelEditToolbar()
                     updatePanelEditToolbarPosition()
@@ -4210,6 +4238,13 @@ class FloatBallService : Service() {
 
     private fun togglePanelEditToolbar() {
         if (!popupEditMode || popupDialog?.isShowing != true) return
+        // Opening the box again leaves the icon tool, so the four edit tools
+        // are reachable and the icon button is never a dead end.
+        if (!popupEditToolbarExpanded && popupEditModeKind == PopupEditMode.ICON) {
+            popupEditModeKind = PopupEditMode.ALL
+            popupSelectedItemId = null
+            populateWidgetList()
+        }
         popupEditToolbarExpanded = !popupEditToolbarExpanded
         refreshPanelEditToolbar()
         updatePanelEditToolbarPosition()
@@ -4234,9 +4269,16 @@ class FloatBallService : Service() {
             cornerRadius = ballSize / 2f
             setStroke(dp(1), Color.argb(150, 124, 190, 255))
         }
+        // ICON keeps one tool only: tapping a tile then asks for its icon.
+        val iconTool = popupEditModeKind == PopupEditMode.ICON
         popupEditToolbarButtons.entries.forEachIndexed { index, (mode, button) ->
             val selected = mode == popupEditModeKind
-            button.visibility = if (popupEditToolbarExpanded || selected) View.VISIBLE else View.GONE
+            val visible = if (iconTool) {
+                mode == PopupEditMode.ICON
+            } else {
+                popupEditToolbarExpanded || selected
+            }
+            button.visibility = if (visible) View.VISIBLE else View.GONE
             button.background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
                 setColor(
@@ -4282,8 +4324,8 @@ class FloatBallService : Service() {
                 topMargin = spacing
             })
         }
-        val choiceCount = popupEditToolbarButtons.size
-        val choicesHeight = if (popupEditToolbarExpanded) {
+        val choiceCount = if (iconTool) 1 else popupEditToolbarButtons.size
+        val choicesHeight = if (popupEditToolbarExpanded && !iconTool) {
             buttonSize * choiceCount + spacing * (choiceCount - 1).coerceAtLeast(0)
         } else {
             buttonSize
@@ -4658,13 +4700,19 @@ class FloatBallService : Service() {
         itemView.findViewWithTag<View>("popup_remove")?.let { itemView.removeView(it) }
         itemView.findViewWithTag<View>("popup_resize")?.let { itemView.removeView(it) }
         itemView.findViewWithTag<View>("popup_move")?.let { itemView.removeView(it) }
+        itemView.findViewWithTag<View>("popup_icon")?.let { itemView.removeView(it) }
         val mode = popupEditModeKind
         val selected = item.id == popupSelectedItemId
-        val modeOnly = mode != PopupEditMode.ALL
-        val showRemove = mode == PopupEditMode.DELETE || (mode == PopupEditMode.ALL && selected)
-        val showResize = mode == PopupEditMode.RESIZE || (mode == PopupEditMode.ALL && selected)
-        val showMove = mode == PopupEditMode.MOVE ||
-            (mode == PopupEditMode.ALL && (selected || popupMoveAll))
+        // The icon tool hides the three corner handles; the picked tile shows
+        // the icon button where the remove handle sits on a normal edit.
+        val iconTool = mode == PopupEditMode.ICON
+        val modeOnly = mode != PopupEditMode.ALL && !iconTool
+        val showRemove = !iconTool &&
+            (mode == PopupEditMode.DELETE || (mode == PopupEditMode.ALL && selected))
+        val showResize = !iconTool &&
+            (mode == PopupEditMode.RESIZE || (mode == PopupEditMode.ALL && selected))
+        val showMove = !iconTool && (mode == PopupEditMode.MOVE ||
+            (mode == PopupEditMode.ALL && (selected || popupMoveAll)))
         // The picked item (and the whole grid while swapping the move target)
         // draws above its neighbours so the handles are never covered. The lift
         // goes on the grid slot, not only the item inside it.
@@ -4699,6 +4747,22 @@ class FloatBallService : Service() {
                 FrameLayout.LayoutParams(dp(34), dp(34), Gravity.BOTTOM or Gravity.START)
             )
         }
+        // A widget brings its own picture, so only apps, shortcuts and actions
+        // get the icon handle.
+        if (iconTool && selected && item.type != PanelItemType.WIDGET) {
+            itemView.addView(
+                popupIconEditControl {
+                    if (!openItemIconOverride(item)) {
+                        Toast.makeText(
+                            this,
+                            R.string.panel_item_launch_failed,
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                }.apply { tag = "popup_icon" },
+                FrameLayout.LayoutParams(dp(30), dp(30), Gravity.TOP or Gravity.END)
+            )
+        }
         itemView.foreground = if (selected || modeOnly) {
             GradientDrawable().apply {
                 setColor(Color.TRANSPARENT)
@@ -4708,6 +4772,20 @@ class FloatBallService : Service() {
         } else {
             null
         }
+    }
+
+    /** Corner handle of the icon tool: opens the icon and name sheet. */
+    private fun popupIconEditControl(action: () -> Unit): View = FrameLayout(this).apply {
+        background = roundedBackground(Color.argb(210, 7, 18, 33), dp(10))
+        elevation = dp(8).toFloat()
+        isClickable = true
+        isFocusable = true
+        contentDescription = getString(R.string.panel_icon_tool)
+        addView(
+            LucideGlyphView(this@FloatBallService, "image", Color.WHITE),
+            FrameLayout.LayoutParams(dp(16), dp(16), Gravity.CENTER)
+        )
+        setOnClickListener { action() }
     }
 
     /**
@@ -4933,12 +5011,14 @@ class FloatBallService : Service() {
                 refreshPopupItemControls()
             }
         }
-        // Apps, launcher shortcuts and action shortcuts all keep their own icon
-        // and name, so each one can be changed on its own.
-        if (item.type == PanelItemType.APP || item.type == PanelItemType.SHORTCUT ||
-            item.type == PanelItemType.ACTION
+        // The widget and side panels change a tile from the edit tools (the
+        // icon tool), so this box no longer carries an icon button there. The
+        // expansion panel has no edit mode, so it keeps one.
+        if (popupItemScope == PANEL_SCOPE_EXPANSION &&
+            (item.type == PanelItemType.APP || item.type == PanelItemType.SHORTCUT ||
+                item.type == PanelItemType.ACTION)
         ) {
-            buttons += HoldToolbarButton("image", "Đổi icon và tên cho mục này") {
+            buttons += HoldToolbarButton("image", getString(R.string.panel_icon_tool)) {
                 if (!openItemIconOverride(item)) {
                     Toast.makeText(this, R.string.panel_item_launch_failed, Toast.LENGTH_SHORT)
                         .show()
@@ -4950,7 +5030,7 @@ class FloatBallService : Service() {
         if (item.type == PanelItemType.APP && AppPrefs.freeformApps(this)) {
             val floating = FloatingApps.shouldUseFreeform(this, longPress = true)
             buttons += HoldToolbarButton(
-                if (floating) "app-window" else "maximize",
+                if (floating) "app-window" else "fullscreen",
                 if (floating) "Mở trong cửa sổ nổi" else "Mở toàn màn hình"
             ) {
                 launchPanelItem(item, longPress = true)
@@ -5173,8 +5253,27 @@ class FloatBallService : Service() {
         val iconDp = (minOf(tileWidthDp, tileHeightDp) - pad * 2).coerceIn(18, 320)
         val iconSize = dp(iconDp)
         // An action keeps its glyph unless a real picture or pack icon was chosen.
+        val plate = IconPacks.plateColorOf(item.iconOverride)
         if (item.type == PanelItemType.ACTION && !hasArtworkOverride(item.iconOverride)) {
-            cell.addView(ActionGlyphView(this, item.value, GlassUi.ACCENT), LinearLayout.LayoutParams(iconSize, iconSize))
+            if (plate != null) {
+                // The tile has its own plate: the glyph turns white or black to
+                // stay readable on every plate colour.
+                cell.addView(ImageView(this).apply {
+                    layoutParams = LinearLayout.LayoutParams(iconSize, iconSize)
+                    scaleType = ImageView.ScaleType.FIT_CENTER
+                    setImageBitmap(
+                        IconPacks.actionPlateBitmap(
+                            this@FloatBallService,
+                            item.value,
+                            plate,
+                            IconPacks.radiusOf(item.iconOverride),
+                            iconSize
+                        )
+                    )
+                })
+            } else {
+                cell.addView(ActionGlyphView(this, item.value, GlassUi.ACCENT), LinearLayout.LayoutParams(iconSize, iconSize))
+            }
         } else {
             cell.addView(ImageView(this).apply {
                 layoutParams = LinearLayout.LayoutParams(iconSize, iconSize)
@@ -7761,6 +7860,9 @@ class FloatBallService : Service() {
         const val ACTION_STOP = "com.manh.panelsassistive.action.STOP_FLOAT_BALL"
         const val ACTION_SHOW_POPUP = "com.manh.panelsassistive.action.SHOW_WIDGET_POPUP"
         const val ACTION_HIDE_POPUP = "com.manh.panelsassistive.action.HIDE_WIDGET_POPUP"
+        /** Hides the panel over a dialog activity; ACTION_REFRESH_WIDGETS restores it. */
+        const val ACTION_HIDE_POPUP_TEMPORARY =
+            "com.manh.panelsassistive.action.HIDE_POPUP_TEMPORARY"
         const val ACTION_REFRESH_WIDGETS = "com.manh.panelsassistive.action.REFRESH_WIDGETS"
         /** Marker item that draws a + on an empty ring-menu slot while editing. */
         const val ACTION_REFRESH_PANEL_LAYOUT =

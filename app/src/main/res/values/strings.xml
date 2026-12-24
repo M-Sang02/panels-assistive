@@ -484,6 +484,7 @@
     <string name="panel_area_invalid">Enter 1–30 columns, 1–30 rows and 0–100 dp padding.</string>
     <string name="resize_panel_item">Resize item</string>
     <string name="move_panel_item">Move item</string>
+    <string name="panel_icon_tool">Change icon and name</string>
     <string name="panel_edit_off">Panel editing off</string>
     <string name="panel_edit_all">Edit mode: move, resize and delete</string>
     <string name="panel_edit_move">Move-only mode</string>

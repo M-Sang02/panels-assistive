@@ -87,6 +87,35 @@ class ImageWidgetActivity : Activity() {
             ImageWidgetMedia.deleteLegacyQr(this, widgetId)
         }
         render()
+        hidePanelBehind()
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        // The panel stepped aside for this editor, so it comes back now, with
+        // the pictures that were just added.
+        if (FloatBallService.running) {
+            runCatching {
+                startService(Intent(this, FloatBallService::class.java).apply {
+                    action = FloatBallService.ACTION_REFRESH_WIDGETS
+                })
+            }
+        }
+    }
+
+    /**
+     * The panel is an overlay window, so it sits above this editor and above
+     * the photo picker. It is hidden until the editor closes.
+     */
+    private fun hidePanelBehind() {
+        if (!AppPrefs.hasOverlayPermission(this) || !FloatBallService.running) return
+        window.decorView.postDelayed({
+            runCatching {
+                startService(Intent(this, FloatBallService::class.java).apply {
+                    action = FloatBallService.ACTION_HIDE_POPUP_TEMPORARY
+                })
+            }
+        }, 120L)
     }
 
     @Deprecated("Keeps the sheet in control of its own back steps")
@@ -1295,7 +1324,8 @@ class ImageViewerActivity : Activity() {
  * "Phóng to trong cửa sổ nổi": the picture sits in a small glass card in the
  * middle of the screen instead of the full-screen viewer. The frame clips the
  * picture round, pinch or double tap zooms, a drag moves it while zoomed, the
- * arrows change picture and the share button sends the one on screen. A tap
+ * arrows change picture, the share button sends the one on screen and the
+ * viewer button switches to the full-screen view of the same picture. A tap
  * outside the card closes it.
  */
 class ImageFloatingViewerActivity : Activity() {
@@ -1437,6 +1467,13 @@ class ImageFloatingViewerActivity : Activity() {
             }
         )
         row.addView(nextButton, LinearLayout.LayoutParams(dp(52), dp(44)))
+        // Fourth button: leave the card and zoom the same picture full screen.
+        row.addView(
+            roundButton("fullscreen", "Chuyển sang phóng to toàn màn hình") {
+                openFullScreen()
+            },
+            LinearLayout.LayoutParams(dp(52), dp(44)).apply { marginStart = dp(10) }
+        )
         card.addView(row, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.WRAP_CONTENT
@@ -1448,6 +1485,18 @@ class ImageFloatingViewerActivity : Activity() {
             Gravity.CENTER
         ))
         setContentView(root)
+    }
+
+    /**
+     * Moves the same picture to the full-screen viewer. The cover was written
+     * already, so the other viewer opens on the picture that is on screen now.
+     */
+    private fun openFullScreen() {
+        startActivity(
+            Intent(this, ImageViewerActivity::class.java)
+                .putExtra(ImageViewerActivity.EXTRA_WIDGET_ID, widgetId)
+        )
+        finish()
     }
 
     /** Round glass button with one Lucide glyph, like the viewer's top bar. */
