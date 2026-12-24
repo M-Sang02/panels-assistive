@@ -164,9 +164,15 @@ class IconOverrideActivity : Activity() {
                 }
             }
         } else {
+            // Both the widget panel and the side panel hold shortcuts, so the
+            // picker can open straight on an item from either one.
             listOf(false, true).forEach { landscape ->
-                AppPrefs.panelPages(this, landscape).forEach { page ->
-                    page.items.forEach { item -> addPanelEntry(map, item.type, item.value, item.label) }
+                listOf(false, true).forEach { side ->
+                    AppPrefs.panelPages(this, landscape, side).forEach { page ->
+                        page.items.forEach { item ->
+                            addPanelEntry(map, item.type, item.value, item.label)
+                        }
+                    }
                 }
             }
             AppPrefs.expansionShortcuts(this).forEach { shortcut ->

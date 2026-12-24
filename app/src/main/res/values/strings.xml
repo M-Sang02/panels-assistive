@@ -116,6 +116,8 @@
     <string name="edit_landscape_panels">Edit landscape panels</string>
     <string name="show_panel_labels">Show app and shortcut labels</string>
     <string name="show_panel_labels_description">Show names under icons in a widget panel.</string>
+    <string name="hold_toolbox">Hold toolbox on panel items</string>
+    <string name="hold_toolbox_description">Long-press an app, shortcut or widget to show its buttons right above it. Turn it off to keep the old long-press launch.</string>
     <string name="close_panel_after_tap">Close panel after tapping an item</string>
     <string name="close_panel_after_tap_description">Close the panel after launching an app or shortcut, or tapping a widget.</string>
     <string name="panel_preview">Panel preview</string>

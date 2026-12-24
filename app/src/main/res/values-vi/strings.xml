@@ -116,6 +116,8 @@
     <string name="edit_landscape_panels">Chỉnh sửa bảng tiện ích ngang</string>
     <string name="show_panel_labels">Hiện tên ứng dụng và lối tắt</string>
     <string name="show_panel_labels_description">Hiện tên bên dưới biểu tượng trong bảng tiện ích.</string>
+    <string name="hold_toolbox">Hộp công cụ khi nhấn giữ</string>
+    <string name="hold_toolbox_description">Nhấn giữ ứng dụng, lối tắt hoặc tiện ích để hiện nút thao tác ngay trên mục đó. Tắt để giữ cách nhấn giữ cũ.</string>
     <string name="close_panel_after_tap">Đóng bảng sau khi chạm mục</string>
     <string name="close_panel_after_tap_description">Đóng bảng sau khi mở ứng dụng/lối tắt hoặc chạm vào tiện ích.</string>
     <string name="panel_preview">Xem trước bảng</string>

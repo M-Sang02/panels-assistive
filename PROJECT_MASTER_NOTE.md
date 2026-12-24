@@ -1,5 +1,20 @@
 # Panels Assistive v0.3.0
 
+## 2026-12-24 (1) — Nhấn giữ app / lối tắt / widget hiện hộp công cụ ngay trên mục đó
+
+- `AppPrefs`: thêm `holdToolbox()` / `setHoldToolbox()` (khoá `panel_hold_toolbox`, **mặc định bật**). Bật: nhấn giữ hiện hộp công cụ. Tắt: giữ nguyên cách cũ (nhấn giữ mở app theo chính sách cửa sổ nổi).
+- Cài đặt `WidgetPanelSettingsActivity.settingsCard()`: thêm công tắc "Hộp công cụ khi nhấn giữ" kèm dòng mô tả; dùng chung cho cả bảng tiện ích và bảng thanh bên (một khoá).
+- `FloatBallService.showHoldToolbar()`: hộp công cụ là một hàng ngang các nút tròn 40dp, canh **giữa theo mục**, đặt **ngay phía trên** mục (nếu sát mép trên thì đặt dưới mục), luôn nằm trong khung bảng. Có một lớp chạm trong suốt phủ cả bảng: chạm ra ngoài hộp thì **đóng hộp và nuốt luôn cú chạm đó**, nên mục bên dưới không bị mở.
+- `showItemHoldToolbar()` chọn nút theo loại mục:
+  - widget: bút (vào chế độ sửa, chọn sẵn mục).
+  - lối tắt: bút + đổi hình.
+  - app: bút + đổi hình + nút cửa sổ. Nút cửa sổ **ẩn khi tắt cửa sổ nổi**; icon theo đúng hành động nhấn giữ hiện tại — mở cửa sổ nổi thì icon cửa sổ nổi, mở toàn màn hình thì icon toàn màn hình (bấm nút cũng mở đúng kiểu đó).
+- Nút đổi hình mở `IconOverrideActivity` với đúng mục (`EXTRA_TYPE` + `EXTRA_VALUE`) — cùng cửa sổ chọn ảnh / gói biểu tượng đang dùng cho icon riêng. `buildEntries()` của activity giờ đọc cả bảng tiện ích lẫn bảng thanh bên nên tìm được lối tắt của bảng thanh bên.
+- `createPanelShortcut()`: nhấn giữ không còn tự mở app khi công tắc bật; khi tắt thì vẫn theo `FloatingApps.longPressLaunchEnabled()` như trước. Áp dụng cho cả hai bảng vì dùng chung hàm này.
+- Widget: nội dung widget tự xử lý chạm nên thêm `attachHoldWatch()` gắn bộ theo dõi nhấn giữ lên **mọi view bên trong** widget; không ăn cú chạm thường, chỉ nuốt cú thả kết thúc nhấn giữ để widget không chạy thêm hành động.
+- Ô trống: `showInlineEditButton()` giờ đặt nút bút **đúng giữa ô** (không còn theo điểm chạm), đi theo ô khi bảng di chuyển, và chạm ra ngoài để đóng — cùng cơ chế với hộp công cụ.
+- `populateWidgetList()` gọi `dismissHoldToolbar()` trước khi vẽ lại, nên hộp không còn treo lại sau khi đổi bảng/mục.
+
 ## 2026-12-23 (8) — Bảng thanh bên dùng được "mờ toàn màn hình", blur đi theo bảng khi đóng
 
 - `FloatBallService.applyPopupBlur()`: bỏ việc ép bảng thanh bên luôn dùng background blur (`sidePanelSurface ||`). Giờ bảng theo đúng mục đã chọn trong cài đặt: "mờ toàn màn hình" (`FLAG_BLUR_BEHIND` + `blurBehindRadius`) hoặc "mờ riêng bảng" (`setBackgroundBlurRadius`).

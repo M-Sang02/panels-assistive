@@ -110,6 +110,9 @@ class FloatBallService : Service() {
     private var radialButtonsSeparateBlur = false
     private var popupList: GridLayout? = null
     private var popupAddButton: View? = null
+
+    /** The hold toolbox (or the empty-cell pencil) shown over the panel content. */
+    private var holdToolbarOverlay: View? = null
     /** Empty cell picked in edit mode, painted black until something fills it. */
     private var popupEditCellPosition = -1
     /** Item whose controls are open while editing; null means none is picked. */
@@ -1886,6 +1889,7 @@ class FloatBallService : Service() {
     private fun populateWidgetList(root: View? = popup) {
         if (root !is FrameLayout || popupList == null) return
         val grid = popupList ?: return
+        dismissHoldToolbar()
         popupAddButton?.let { button ->
             (button.parent as? ViewGroup)?.removeView(button)
             popupAddButton = null
@@ -2027,8 +2031,6 @@ class FloatBallService : Service() {
             if (position in occupied) continue
             val row = position / columns
             val column = position % columns
-            var pressX = 0f
-            var pressY = 0f
             val blank = FrameLayout(this).apply {
                 isLongClickable = true
                 if (popupEditMode) {
@@ -2037,12 +2039,6 @@ class FloatBallService : Service() {
                 }
                 setOnTouchListener { _, event ->
                     panelSwipeListener.onTouch(this, event)
-                    if (event.actionMasked == MotionEvent.ACTION_DOWN ||
-                        event.actionMasked == MotionEvent.ACTION_MOVE
-                    ) {
-                        pressX = event.x
-                        pressY = event.y
-                    }
                     false
                 }
                 setOnLongClickListener {
@@ -2054,7 +2050,7 @@ class FloatBallService : Service() {
                             selectPopupEditCell(position)
                         }
                     } else {
-                        showInlineEditButton(root, this, position, pressX, pressY)
+                        showInlineEditButton(this, position)
                     }
                     true
                 }
@@ -2104,6 +2100,11 @@ class FloatBallService : Service() {
                         if (popupEditMode) return@setOnTouchListener true
                         panelSwipeListener.onTouch(this, event)
                         false
+                    }
+                    // The widget keeps its own taps; the hold watch only
+                    // listens for a long press on any view inside it.
+                    if (!popupEditMode && AppPrefs.holdToolbox(this@FloatBallService)) {
+                        attachHoldWatch(this, wrapper, item)
                     }
                 }
             } catch (error: RuntimeException) {
@@ -4856,37 +4857,208 @@ class FloatBallService : Service() {
     }
 
     /**
-     * Long press on an empty cell shows the pencil of the edit mode. Tapping it
-     * opens the panel tools with that cell already picked.
+     * Long press on an empty cell puts the pencil of the edit mode in the
+     * middle of that cell. Tapping it opens the panel tools with the cell
+     * already picked.
      */
-    private fun showInlineEditButton(root: FrameLayout, cell: View, position: Int, touchX: Float, touchY: Float) {
+    private fun showInlineEditButton(cell: View, position: Int) {
         popupAddButton?.let { (it.parent as? ViewGroup)?.removeView(it) }
-        val rootLocation = IntArray(2)
-        val cellLocation = IntArray(2)
-        root.getLocationOnScreen(rootLocation)
-        cell.getLocationOnScreen(cellLocation)
-        val buttonSize = dp(40)
-        val button = FrameLayout(this).apply {
-            background = roundedBackground(Color.rgb(65, 155, 240), dp(20))
-            elevation = dp(12).toFloat()
-            isClickable = true
-            isFocusable = true
-            contentDescription = getString(R.string.edit_panel_items)
-            addView(LucideGlyphView(this@FloatBallService, "pencil", Color.WHITE),
-                FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER))
-            setOnClickListener {
-                popupAddButton = null
-                root.removeView(this)
+        popupAddButton = null
+        showHoldToolbar(
+            cell,
+            listOf(HoldToolbarButton("pencil", getString(R.string.edit_panel_items)) {
                 enterPanelEditMode(position)
+            }),
+            insideAnchor = true
+        )
+    }
+
+    /** One round button of the hold toolbox. */
+    private class HoldToolbarButton(
+        val glyph: String,
+        val description: String,
+        val action: () -> Unit
+    )
+
+    private fun dismissHoldToolbar() {
+        holdToolbarOverlay?.let { overlay ->
+            (overlay.parent as? ViewGroup)?.removeView(overlay)
+        }
+        holdToolbarOverlay = null
+    }
+
+    /**
+     * Buttons for one held app, shortcut or widget: the pencil always, the
+     * icon editor for apps and shortcuts, and the window button for apps.
+     */
+    private fun showItemHoldToolbar(anchor: View, item: PanelItem) {
+        val buttons = mutableListOf<HoldToolbarButton>()
+        buttons += HoldToolbarButton("pencil", getString(R.string.edit_panel_items)) {
+            enterPanelEditMode(item.position)
+            popupSelectedItemId = item.id
+            refreshPopupItemControls()
+        }
+        if (item.type == PanelItemType.APP || item.type == PanelItemType.SHORTCUT) {
+            buttons += HoldToolbarButton("image", "Đổi hình cho mục này") {
+                if (!openItemIconOverride(item)) {
+                    Toast.makeText(this, R.string.panel_item_launch_failed, Toast.LENGTH_SHORT)
+                        .show()
+                }
             }
         }
-        popupAddButton = button
-        root.addView(button, FrameLayout.LayoutParams(buttonSize, buttonSize).apply {
-            leftMargin = (cellLocation[0] - rootLocation[0] + touchX.toInt() - buttonSize / 2)
-                .coerceIn(0, (root.width - buttonSize).coerceAtLeast(0))
-            topMargin = (cellLocation[1] - rootLocation[1] + touchY.toInt() - buttonSize / 2)
-                .coerceIn(0, (root.height - buttonSize).coerceAtLeast(0))
+        // The window button opens the same window type a long press would, so
+        // its icon always matches the current freeform policy.
+        if (item.type == PanelItemType.APP && AppPrefs.freeformApps(this)) {
+            val floating = FloatingApps.shouldUseFreeform(this, longPress = true)
+            buttons += HoldToolbarButton(
+                if (floating) "app-window" else "maximize",
+                if (floating) "Mở trong cửa sổ nổi" else "Mở toàn màn hình"
+            ) {
+                launchPanelItem(item, longPress = true)
+                scheduleCloseAfterTap()
+            }
+        }
+        showHoldToolbar(anchor, buttons)
+    }
+
+    /** Opens the shared icon editor on one panel item; true when it started. */
+    private fun openItemIconOverride(item: PanelItem): Boolean = try {
+        startActivity(
+            Intent(this, IconOverrideActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                .putExtra(IconOverrideActivity.EXTRA_TYPE, item.type)
+                .putExtra(IconOverrideActivity.EXTRA_VALUE, item.value)
+        )
+        true
+    } catch (error: Exception) {
+        Log.w(TAG, "Unable to open the icon editor", error)
+        false
+    }
+
+    /**
+     * A widget keeps its own taps, so the long-press watch rides on every view
+     * inside it. It never eats a normal tap, and it swallows the release that
+     * ends a long press so the widget does not also fire.
+     */
+    private fun attachHoldWatch(root: View, anchor: View, item: PanelItem) {
+        var fired = false
+        var downX = 0f
+        var downY = 0f
+        val fire = Runnable {
+            fired = true
+            showItemHoldToolbar(anchor, item)
+        }
+        val listener = View.OnTouchListener { view, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    fired = false
+                    downX = event.x
+                    downY = event.y
+                    handler.postDelayed(fire, ViewConfiguration.getLongPressTimeout().toLong())
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    if (!fired && (kotlin.math.abs(event.x - downX) > dp(12) ||
+                            kotlin.math.abs(event.y - downY) > dp(12))
+                    ) {
+                        handler.removeCallbacks(fire)
+                    }
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> handler.removeCallbacks(fire)
+            }
+            if (fired) return@OnTouchListener true
+            panelSwipeListener.onTouch(view, event)
+            false
+        }
+        fun watch(view: View) {
+            view.setOnTouchListener(listener)
+            if (view is ViewGroup) {
+                for (index in 0 until view.childCount) watch(view.getChildAt(index))
+            }
+        }
+        watch(root)
+    }
+
+    /**
+     * Horizontal row of round buttons centred above [anchor] (inside it when
+     * [insideAnchor] is set). A tap anywhere else closes the row and stops
+     * there, so the item under the finger does not also launch.
+     */
+    private fun showHoldToolbar(
+        anchor: View,
+        buttons: List<HoldToolbarButton>,
+        insideAnchor: Boolean = false
+    ) {
+        val root = popup as? FrameLayout ?: return
+        if (buttons.isEmpty() || !anchor.isAttachedToWindow) return
+        dismissHoldToolbar()
+        val rootLocation = IntArray(2)
+        val anchorLocation = IntArray(2)
+        root.getLocationOnScreen(rootLocation)
+        anchor.getLocationOnScreen(anchorLocation)
+        val buttonSize = dp(40)
+        val gap = dp(4)
+        val pad = dp(6)
+        val barWidth = pad * 2 + buttons.size * buttonSize + (buttons.size - 1) * gap
+        val barHeight = pad * 2 + buttonSize
+        val anchorLeft = anchorLocation[0] - rootLocation[0] - root.paddingLeft
+        val anchorTop = anchorLocation[1] - rootLocation[1] - root.paddingTop
+        val centerX = anchorLeft + anchor.width / 2
+        val contentWidth = (root.width - root.paddingLeft - root.paddingRight).coerceAtLeast(0)
+        val contentHeight = (root.height - root.paddingTop - root.paddingBottom).coerceAtLeast(0)
+        val left = (centerX - barWidth / 2).coerceIn(0, (contentWidth - barWidth).coerceAtLeast(0))
+        val top = if (insideAnchor) {
+            (anchorTop + (anchor.height - barHeight) / 2)
+                .coerceIn(0, (contentHeight - barHeight).coerceAtLeast(0))
+        } else {
+            val above = anchorTop - barHeight - dp(6)
+            if (above >= 0) above else (anchorTop + anchor.height + dp(6))
+                .coerceIn(0, (contentHeight - barHeight).coerceAtLeast(0))
+        }
+        val bar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(pad, pad, pad, pad)
+            background = roundedBackground(Color.argb(235, 9, 20, 34), dp(24))
+            elevation = dp(16).toFloat()
+        }
+        buttons.forEachIndexed { index, button ->
+            val cell = FrameLayout(this).apply {
+                background = roundedBackground(Color.argb(48, 255, 255, 255), dp(20))
+                isClickable = true
+                isFocusable = true
+                contentDescription = button.description
+                addView(
+                    LucideGlyphView(this@FloatBallService, button.glyph, Color.WHITE),
+                    FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER)
+                )
+                setOnClickListener {
+                    dismissHoldToolbar()
+                    button.action()
+                }
+            }
+            bar.addView(cell, LinearLayout.LayoutParams(buttonSize, buttonSize).apply {
+                if (index > 0) marginStart = gap
+            })
+        }
+        val scrim = FrameLayout(this).apply {
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { dismissHoldToolbar() }
+        }
+        val container = FrameLayout(this)
+        container.addView(scrim, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT,
+            FrameLayout.LayoutParams.MATCH_PARENT
+        ))
+        container.addView(bar, FrameLayout.LayoutParams(barWidth, barHeight).apply {
+            leftMargin = left
+            topMargin = top
         })
+        holdToolbarOverlay = container
+        root.addView(container, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT,
+            FrameLayout.LayoutParams.MATCH_PARENT
+        ))
     }
 
     private fun showPopupAddOptions(position: Int) {
@@ -4957,15 +5129,21 @@ class FloatBallService : Service() {
             launchPanelItem(item)
             scheduleCloseAfterTap()
         }
-        // Long press only matters to panels that ask for it: "…, long-press
-        // freeform/fullscreen" launch policies.
-        if ((item.type == PanelItemType.APP || item.type == PanelItemType.SHORTCUT) &&
-            FloatingApps.longPressLaunchEnabled(this)
-        ) {
-            cell.setOnLongClickListener {
-                launchPanelItem(item, longPress = true)
-                scheduleCloseAfterTap()
-                true
+        // Long press shows the hold toolbox. When that is off, panels that ask
+        // for it keep the "…, long-press freeform/fullscreen" launch policy.
+        cell.setOnLongClickListener {
+            when {
+                AppPrefs.holdToolbox(this@FloatBallService) && !popupEditMode && popup != null -> {
+                    showItemHoldToolbar(cell, item)
+                    true
+                }
+                (item.type == PanelItemType.APP || item.type == PanelItemType.SHORTCUT) &&
+                    FloatingApps.longPressLaunchEnabled(this) -> {
+                    launchPanelItem(item, longPress = true)
+                    scheduleCloseAfterTap()
+                    true
+                }
+                else -> false
             }
         }
         cell.setOnTouchListener { view, event ->

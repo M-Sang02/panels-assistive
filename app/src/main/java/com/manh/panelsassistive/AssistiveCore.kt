@@ -350,6 +350,7 @@ object AppPrefs {
     private const val KEY_PANEL_LABELS = "panel_labels"
     private const val KEY_PANEL_MOVE_STEP = "panel_move_step"
     private const val KEY_CLOSE_PANEL_AFTER_TAP = "close_panel_after_tap"
+    private const val KEY_HOLD_TOOLBOX = "panel_hold_toolbox"
     private const val KEY_FLOAT_BALL_ICON_URI = "float_ball_icon_uri"
     private const val KEY_FLOAT_BALL_ICON_MODE = "float_ball_icon_mode"
     private const val KEY_FLOAT_BALL_USE_DEFAULT = "float_ball_use_default"
@@ -2960,6 +2961,17 @@ object AppPrefs {
 
     fun setClosePanelAfterTap(context: Context, enabled: Boolean) {
         store(context).edit().putBoolean(KEY_CLOSE_PANEL_AFTER_TAP, enabled).apply()
+    }
+
+    /**
+     * Long-press on an app, shortcut or widget shows a small button row above
+     * it instead of opening the app in a floating window. On by default.
+     */
+    fun holdToolbox(context: Context) =
+        store(context).getBoolean(KEY_HOLD_TOOLBOX, true)
+
+    fun setHoldToolbox(context: Context, enabled: Boolean) {
+        store(context).edit().putBoolean(KEY_HOLD_TOOLBOX, enabled).apply()
     }
 
     /** Expansion panel: close after a shortcut? A few feature actions always close. */
