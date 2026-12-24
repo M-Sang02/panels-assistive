@@ -1461,15 +1461,16 @@ class WidgetPickerActivity : Activity() {
         val page = AppPrefs.panelPages(this, landscapeLayout, sidePanel)
             .firstOrNull { it.id == panelId }
         if (info == null || page == null) {
-            addPendingWidget(info, 1, 1)
+            addPendingWidget(info, 2, 2)
             return
         }
-        // Auto size stays within 2..6 cells; manual resize in the panel editor
-        // can still go beyond that.
+        // A new widget starts small. The cap follows the panel size; the panel
+        // editor can still resize it larger later.
+        val cap = defaultWidgetSpanCap(page.columns, page.rows)
         val autoX = kotlin.math.ceil(info.minWidth.toDouble() / page.cellWidthDp).toInt()
-            .coerceIn(2, 6)
+            .coerceIn(2, cap)
         val autoY = kotlin.math.ceil(info.minHeight.toDouble() / page.rowHeightDp).toInt()
-            .coerceIn(2, 6)
+            .coerceIn(2, cap)
         val column = if (targetPosition >= 0) targetPosition % page.columns else 0
         val spanX = autoX.coerceAtMost((page.columns - column).coerceAtLeast(1))
         if (spanX < 2) {
@@ -1488,6 +1489,23 @@ class WidgetPickerActivity : Activity() {
             return
         }
         addPendingWidget(info, spanX, autoY)
+    }
+
+    /**
+     * Largest default size for a new widget on a panel of this size.
+     * Square panels: 2..4 cells start at 2x2, 5..6 at 3x3, 7..8 at 4x4,
+     * 9 cells and more at 5x5. Uneven panels use their smaller side.
+     */
+    private fun defaultWidgetSpanCap(columns: Int, rows: Int): Int {
+        val columnsNow = columns.coerceAtLeast(1)
+        val rowsNow = rows.coerceAtLeast(1)
+        val smallest = minOf(columnsNow, rowsNow)
+        val cap = if (columnsNow == rowsNow) {
+            2 + (smallest - 3).coerceAtLeast(0) / 2
+        } else {
+            smallest
+        }
+        return cap.coerceIn(2, 5)
     }
 
     private fun addPendingWidget(info: android.appwidget.AppWidgetProviderInfo?, spanX: Int, spanY: Int) {

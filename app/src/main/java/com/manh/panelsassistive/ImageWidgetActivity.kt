@@ -1459,19 +1459,19 @@ class ImageFloatingViewerActivity : Activity() {
         prevButton = roundButton("chevron-left", "Ảnh trước") { step(-1) }
         nextButton = roundButton("chevron-right", "Ảnh sau") { step(1) }
         row.addView(prevButton, LinearLayout.LayoutParams(dp(52), dp(44)))
-        row.addView(
-            roundButton("share-2", "Chia sẻ ảnh đang xem") { shareCurrent() },
-            LinearLayout.LayoutParams(dp(52), dp(44)).apply {
-                marginStart = dp(10)
-                marginEnd = dp(10)
-            }
-        )
-        row.addView(nextButton, LinearLayout.LayoutParams(dp(52), dp(44)))
-        // Fourth button: leave the card and zoom the same picture full screen.
+        // Second button: leave the card and zoom the same picture full screen.
         row.addView(
             roundButton("fullscreen", "Chuyển sang phóng to toàn màn hình") {
                 openFullScreen()
             },
+            LinearLayout.LayoutParams(dp(52), dp(44)).apply { marginStart = dp(10) }
+        )
+        row.addView(
+            roundButton("share-2", "Chia sẻ ảnh đang xem") { shareCurrent() },
+            LinearLayout.LayoutParams(dp(52), dp(44)).apply { marginStart = dp(10) }
+        )
+        row.addView(
+            nextButton,
             LinearLayout.LayoutParams(dp(52), dp(44)).apply { marginStart = dp(10) }
         )
         card.addView(row, LinearLayout.LayoutParams(

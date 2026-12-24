@@ -1,5 +1,10 @@
 # Panels Assistive v0.3.0
 
+## 2026-12-24 (8) — Thứ tự nút cửa sổ ảnh nổi và tỉ lệ mặc định của widget mới
+
+- `ImageFloatingViewerActivity`: hàng nút dưới ảnh đổi thành trái, **toàn màn hình**, chia sẻ, phải.
+- `WidgetPickerActivity.savePendingWidget()`: thêm `defaultWidgetSpanCap(columns, rows)` tính cỡ tối đa khi thêm widget mới. Bảng vuông: 2x2–4x4 tối đa 2x2, 5x5–6x6 tối đa 3x3, 7x7–8x8 tối đa 4x4, 9x9 trở lên tối đa 5x5. Bảng lệch dùng cạnh nhỏ hơn (4x6 hoặc 6x4 tối đa 4x4), giới hạn 2..5. Cỡ thật vẫn theo kích thước nhà cung cấp nhưng không vượt mức trên; sửa tỉ lệ trong bảng vẫn phóng to được. Trường hợp thiếu thông tin widget dùng 2x2.
+
 ## 2026-12-24 (7) — Widget ảnh trên bảng: bảng tự ẩn khi mở hộp chọn ảnh
 
 - Nguyên nhân: cửa sổ bảng là overlay nên nằm **trên** `ImageWidgetActivity` và hộp chọn ảnh của hệ thống, phải đóng bảng mới bấm được.
