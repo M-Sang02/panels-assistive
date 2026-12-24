@@ -288,6 +288,36 @@ class WidgetPickerActivity : Activity() {
         renderSelection("")
     }
 
+    /** Panel kind of the list that is being filled: widget, side or expansion. */
+    private fun panelScope(): String = when {
+        expansionSlot >= 0 -> PANEL_SCOPE_EXPANSION
+        sidePanel -> PANEL_SCOPE_SIDE
+        else -> PANEL_SCOPE_WIDGET
+    }
+
+    /**
+     * Long press on an app, shortcut or action row opens the small icon + name
+     * sheet for that panel kind, so the same app can look different per panel.
+     */
+    private fun attachIconLongPress(
+        row: View,
+        type: String,
+        value: String,
+        label: String
+    ) {
+        if (actionPickerTarget != null || currentType == PanelItemType.WIDGET) return
+        row.isLongClickable = true
+        row.setOnLongClickListener {
+            startActivity(Intent(this, ItemIconActivity::class.java).apply {
+                putExtra(ItemIconActivity.EXTRA_SCOPE, panelScope())
+                putExtra(ItemIconActivity.EXTRA_TYPE, type)
+                putExtra(ItemIconActivity.EXTRA_VALUE, value)
+                putExtra(ItemIconActivity.EXTRA_LABEL, label)
+            })
+            true
+        }
+    }
+
     private fun renderSelection(query: String) {
         list.removeAllViews()
         when (currentType) {
@@ -352,6 +382,7 @@ class WidgetPickerActivity : Activity() {
                     }
                 }
             }
+            attachIconLongPress(row, PanelItemType.ACTION, action.id, action.label)
             row.layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
@@ -712,11 +743,17 @@ class WidgetPickerActivity : Activity() {
         matches.forEach { resolveInfo ->
             val activityInfo = resolveInfo.activityInfo ?: return@forEach
             val component = ComponentName(activityInfo.packageName, activityInfo.name)
-            list.addView(selectableRow(
-                resolveInfo.loadLabel(packageManager).toString(),
-                IconPacks.resolve(
-                    this, PanelItemType.APP, component.flattenToString(),
-                    resolveInfo.loadIcon(packageManager), dp(36)
+            val appLabel = resolveInfo.loadLabel(packageManager).toString()
+            val appRow = selectableRow(
+                appLabel,
+                IconPacks.resolvePanel(
+                    this,
+                    panelScope(),
+                    null,
+                    PanelItemType.APP,
+                    component.flattenToString(),
+                    resolveInfo.loadIcon(packageManager),
+                    dp(36)
                 ) ?: resolveInfo.loadIcon(packageManager)
             ) {
                 val label = resolveInfo.loadLabel(packageManager).toString()
@@ -745,7 +782,14 @@ class WidgetPickerActivity : Activity() {
                     )
                 }
                 finishPicking()
-            })
+            }
+            attachIconLongPress(
+                appRow,
+                PanelItemType.APP,
+                component.flattenToString(),
+                appLabel
+            )
+            list.addView(appRow)
         }
     }
 

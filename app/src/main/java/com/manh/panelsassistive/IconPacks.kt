@@ -9,6 +9,7 @@ import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
 import android.graphics.RectF
@@ -83,6 +84,111 @@ object IconPacks {
         packData(context, packageName)?.drawables.orEmpty()
 
     fun overrideKey(type: String, value: String): String = "$type|$value"
+
+    /** Override value that keeps the item's own icon and only rounds it. */
+    const val OVERRIDE_ROUND_PREFIX = "ROUND|"
+
+    /** Override value for a styled default icon: radius 0..100 and pack frame flag. */
+    fun roundOverride(radiusPercent: Int, packStyled: Boolean): String =
+        OVERRIDE_ROUND_PREFIX + radiusPercent.coerceIn(0, 100) + "|" + if (packStyled) "1" else "0"
+
+    /** True when the chosen pack ships iconback / iconmask / iconupon shapes. */
+    fun packHasStyle(context: Context, packageName: String = AppPrefs.iconPackPackage(context)): Boolean {
+        val pack = packData(context, packageName) ?: return false
+        return pack.back != null || pack.mask != null || pack.upon != null
+    }
+
+    /**
+     * Applies the corner slider and the pack frame to any square source image:
+     * a photo, the generated shortcut plate or an app icon. With [packStyled]
+     * and a pack that has a frame the pack mask wins; otherwise the corners are
+     * rounded by [radiusPercent] of the icon size (100 = full circle).
+     */
+    fun styleBitmap(
+        context: Context,
+        source: Bitmap,
+        radiusPercent: Int,
+        packStyled: Boolean,
+        sizePx: Int
+    ): Bitmap {
+        val square = square(source, sizePx)
+        if (packStyled) {
+            val pack = packData(context, AppPrefs.iconPackPackage(context))
+            if (pack != null && (pack.back != null || pack.mask != null || pack.upon != null)) {
+                return masked(context, pack, BitmapDrawable(context.resources, square), sizePx)
+            }
+        }
+        val radius = sizePx * (radiusPercent.coerceIn(0, 100) / 200f)
+        if (radius <= 0f) return square
+        val out = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(out)
+        canvas.clipPath(Path().apply {
+            addRoundRect(
+                RectF(0f, 0f, sizePx.toFloat(), sizePx.toFloat()),
+                radius,
+                radius,
+                Path.Direction.CW
+            )
+        })
+        canvas.drawBitmap(
+            square,
+            0f,
+            0f,
+            Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        )
+        return out
+    }
+
+    /**
+     * Icon for a panel tile: per-item override first, then the panel-scoped
+     * default, then the shared icon pack / original icon.
+     */
+    fun resolvePanel(
+        context: Context,
+        scope: String?,
+        overrideValue: String?,
+        type: String,
+        value: String,
+        original: Drawable?,
+        sizePx: Int = 128
+    ): Drawable? {
+        if (overrideValue != null) return resolveFor(context, overrideValue, type, value, original, sizePx)
+        if (scope != null) {
+            val scoped = AppPrefs.scopedIconOverride(context, scope, type, value)
+            if (scoped != null) return resolveFor(context, scoped, type, value, original, sizePx)
+        }
+        return resolve(context, type, value, original, sizePx)
+    }
+
+    /** Applies one override value; falls back to the normal resolution when it is empty. */
+    fun resolveFor(
+        context: Context,
+        overrideValue: String?,
+        type: String,
+        value: String,
+        original: Drawable?,
+        sizePx: Int = 128
+    ): Drawable? {
+        if (overrideValue != null) {
+            if (overrideValue.startsWith(OVERRIDE_ROUND_PREFIX)) {
+                val parts = overrideValue.split('|')
+                val radius = parts.getOrNull(1)?.toIntOrNull() ?: 0
+                val styled = parts.getOrNull(2) == "1"
+                if (original != null) {
+                    val base = drawableBitmap(original, sizePx)
+                    return BitmapDrawable(
+                        context.resources,
+                        styleBitmap(context, base, radius, styled, sizePx)
+                    )
+                }
+            } else {
+                decodeOverride(context, overrideValue, sizePx)?.let {
+                    return BitmapDrawable(context.resources, it)
+                }
+            }
+        }
+        return resolve(context, type, value, original, sizePx)
+    }
 
     /** Final icon for a panel item: user override > icon pack entry > mask composite. */
     fun resolve(
@@ -308,8 +414,14 @@ object IconPacks {
     private fun decodeOverride(context: Context, value: String, sizePx: Int): Bitmap? = try {
         when {
             value.startsWith("IMG|") -> {
-                val path = value.removePrefix("IMG|")
-                BitmapFactory.decodeFile(path)?.let { square(it, sizePx) }
+                // IMG|path or IMG|path|radiusPercent|packStyled
+                val parts = value.split('|', limit = 4)
+                val path = parts.getOrNull(1).orEmpty()
+                val radius = parts.getOrNull(2)?.toIntOrNull() ?: 0
+                val styled = parts.getOrNull(3) == "1"
+                if (path.isEmpty()) null else BitmapFactory.decodeFile(path)?.let {
+                    styleBitmap(context, it, radius, styled, sizePx)
+                }
             }
             value.startsWith("PACK|") -> {
                 val parts = value.split('|', limit = 3)

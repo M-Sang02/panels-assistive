@@ -1481,7 +1481,10 @@ class WidgetPanelSettingsActivity : Activity() {
             val iconDp = (minOf(page.cellWidthDp * spanX, page.rowHeightDp * spanY) - pad * 2f)
                 .coerceIn(18f, 320f).toInt()
             val iconSize = dp(iconDp)
-            if (item.type == PanelItemType.ACTION) {
+            val artworkOverride = item.iconOverride?.let {
+                it.startsWith("IMG|") || it.startsWith("PACK|")
+            } == true
+            if (item.type == PanelItemType.ACTION && !artworkOverride) {
                 cell.addView(
                     ActionGlyphView(this, item.value, GlassUi.ACCENT),
                     LinearLayout.LayoutParams(iconSize, iconSize)
@@ -1499,7 +1502,17 @@ class WidgetPanelSettingsActivity : Activity() {
                             )
                             else -> null
                         }
-                        setImageDrawable(IconPacks.resolve(this@WidgetPanelSettingsActivity, item.type, item.value, drawable ?: packageManager.getDefaultActivityIcon(), iconSize))
+                        setImageDrawable(
+                            IconPacks.resolvePanel(
+                                this@WidgetPanelSettingsActivity,
+                                if (side) PANEL_SCOPE_SIDE else PANEL_SCOPE_WIDGET,
+                                item.iconOverride,
+                                item.type,
+                                item.value,
+                                drawable ?: packageManager.getDefaultActivityIcon(),
+                                iconSize
+                            )
+                        )
                     } catch (error: Exception) {
                         Log.w(TAG, "Unable to load preview icon", error)
                         setImageResource(android.R.drawable.sym_def_app_icon)

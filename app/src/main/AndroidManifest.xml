@@ -217,8 +217,10 @@
             android:name=".ThemeSettingsActivity"
             android:exported="false" />
         <activity
-            android:name=".IconOverrideActivity"
-            android:exported="false" />
+            android:name=".ItemIconActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
         <activity
             android:name=".ExpansionSettingsActivity"
             android:exported="false" />

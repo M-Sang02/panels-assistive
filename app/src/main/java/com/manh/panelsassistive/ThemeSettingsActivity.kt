@@ -364,15 +364,9 @@ class ThemeSettingsActivity : Activity() {
                 render()
             })
         })
-        addView(GlassUi.actionButton(
-            this@ThemeSettingsActivity,
-            "Icon riêng cho app / lối tắt"
-        ) {
-            startActivity(Intent(this@ThemeSettingsActivity, IconOverrideActivity::class.java))
-        })
         addView(hint(
-            "Icon riêng được lưu trong máy. Nhấn vào một app hoặc lối tắt để thay bằng ảnh " +
-                "hoặc một icon trong gói."
+            "Icon riêng không còn quản lý chung ở đây. Nhấn giữ một app, lối tắt hoặc hành " +
+                "động trong bảng để đổi icon và tên riêng cho đúng mục đó."
         ))
     }
 

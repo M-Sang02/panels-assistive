@@ -150,6 +150,12 @@ class FloatBallService : Service() {
     private var popupViewport: ScrollView? = null
     /** True while the popup shows the side panel set and docks to one edge. */
     private var sidePanelOpen = false
+    /** Panel kind of the tiles currently drawn (widget / side / expansion). */
+    private var popupItemScope: String = PANEL_SCOPE_WIDGET
+    /** Page that owns the current tiles; null when the expansion panel is up. */
+    private var popupPageId: String? = null
+    /** Expansion slot of the current tile, or -1. */
+    private var popupExpansionSlot: Int = -1
     /** True while an edge drag is building the side panel window off screen. */
     private var sideDragOpening = false
     /** True once the side panel is built off screen by a touch down. */
@@ -1902,6 +1908,9 @@ class FloatBallService : Service() {
         val page = pages.firstOrNull {
             it.id == AppPrefs.currentPanelId(this, usesLandscapeLayout(), sidePanelOpen)
         } ?: pages.first()
+        popupPageId = page.id
+        popupExpansionSlot = -1
+        popupItemScope = if (sidePanelOpen) PANEL_SCOPE_SIDE else PANEL_SCOPE_WIDGET
         grid.background = if (popupEditMode) {
             PanelEditDialogs.guideBackground(
                 this,
@@ -1970,7 +1979,14 @@ class FloatBallService : Service() {
                 if (labelRows > 0 && showLabels) {
                     val labelView = PanelEditDialogs.panelLabelView(
                         this@FloatBallService,
-                        item.label
+                        AppPrefs.panelItemDisplayLabel(
+                            this@FloatBallService,
+                            popupItemScope,
+                            item.type,
+                            item.value,
+                            item.label,
+                            item.labelOverride
+                        )
                     )
                     if (!popupEditMode) {
                         labelView.setOnClickListener {
@@ -2287,10 +2303,19 @@ class FloatBallService : Service() {
                     gravity = Gravity.CENTER
                     if (rowIndex > 0) setPadding(0, dp(3), 0, 0)
                 }
-                rowShortcuts.forEach { (_, shortcut) ->
+                rowShortcuts.forEach { (slotIndex, shortcut) ->
                     val cell = FrameLayout(this).apply {
                         background = sliderTileBackground()
-                        val panelItem = PanelItem(shortcut.type, shortcut.value, shortcut.label)
+                        val panelItem = PanelItem(
+                            shortcut.type,
+                            shortcut.value,
+                            shortcut.label,
+                            iconOverride = shortcut.iconOverride,
+                            labelOverride = shortcut.labelOverride
+                        )
+                        popupItemScope = PANEL_SCOPE_EXPANSION
+                        popupPageId = null
+                        popupExpansionSlot = slotIndex
                         val shortcutView = createPanelShortcut(
                             panelItem,
                             tileWidthDp = 44,
@@ -2299,7 +2324,14 @@ class FloatBallService : Service() {
                         addView(shortcutView, FrameLayout.LayoutParams(
                             FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT
                         ))
-                        contentDescription = shortcut.label
+                        contentDescription = AppPrefs.panelItemDisplayLabel(
+                            this@FloatBallService,
+                            PANEL_SCOPE_EXPANSION,
+                            shortcut.type,
+                            shortcut.value,
+                            shortcut.label,
+                            shortcut.labelOverride
+                        )
                         // Expansion taps follow the auto-close preference; the
                         // block below replaces the panel-shortcut default tap.
                         shortcutView.setOnClickListener {
@@ -4893,13 +4925,20 @@ class FloatBallService : Service() {
      */
     private fun showItemHoldToolbar(anchor: View, item: PanelItem) {
         val buttons = mutableListOf<HoldToolbarButton>()
-        buttons += HoldToolbarButton("pencil", getString(R.string.edit_panel_items)) {
-            enterPanelEditMode(item.position)
-            popupSelectedItemId = item.id
-            refreshPopupItemControls()
+        // The expansion panel has no edit mode, so it only gets the icon button.
+        if (popupItemScope != PANEL_SCOPE_EXPANSION) {
+            buttons += HoldToolbarButton("pencil", getString(R.string.edit_panel_items)) {
+                enterPanelEditMode(item.position)
+                popupSelectedItemId = item.id
+                refreshPopupItemControls()
+            }
         }
-        if (item.type == PanelItemType.APP || item.type == PanelItemType.SHORTCUT) {
-            buttons += HoldToolbarButton("image", "Đổi hình cho mục này") {
+        // Apps, launcher shortcuts and action shortcuts all keep their own icon
+        // and name, so each one can be changed on its own.
+        if (item.type == PanelItemType.APP || item.type == PanelItemType.SHORTCUT ||
+            item.type == PanelItemType.ACTION
+        ) {
+            buttons += HoldToolbarButton("image", "Đổi icon và tên cho mục này") {
                 if (!openItemIconOverride(item)) {
                     Toast.makeText(this, R.string.panel_item_launch_failed, Toast.LENGTH_SHORT)
                         .show()
@@ -4921,14 +4960,31 @@ class FloatBallService : Service() {
         showHoldToolbar(anchor, buttons)
     }
 
-    /** Opens the shared icon editor on one panel item; true when it started. */
+    /** Opens the small icon + name sheet on one tile; true when it started. */
     private fun openItemIconOverride(item: PanelItem): Boolean = try {
-        startActivity(
-            Intent(this, IconOverrideActivity::class.java)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                .putExtra(IconOverrideActivity.EXTRA_TYPE, item.type)
-                .putExtra(IconOverrideActivity.EXTRA_VALUE, item.value)
-        )
+        val intent = Intent(this, ItemIconActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            .putExtra(ItemIconActivity.EXTRA_SCOPE, popupItemScope)
+            .putExtra(ItemIconActivity.EXTRA_LANDSCAPE, usesLandscapeLayout())
+            .putExtra(ItemIconActivity.EXTRA_SIDE_PANEL, sidePanelOpen)
+            .putExtra(ItemIconActivity.EXTRA_TYPE, item.type)
+            .putExtra(ItemIconActivity.EXTRA_VALUE, item.value)
+            .putExtra(ItemIconActivity.EXTRA_LABEL, item.label)
+            .putExtra(ItemIconActivity.EXTRA_EXPANSION_SLOT, popupExpansionSlot)
+        popupPageId?.let { intent.putExtra(ItemIconActivity.EXTRA_PANEL_ID, it) }
+        if (popupExpansionSlot < 0) {
+            intent.putExtra(ItemIconActivity.EXTRA_INSTANCE_ID, item.instanceId)
+        }
+        // The sheet is a dialog window; the panel steps aside so it is not covered.
+        if (popupDialog?.isShowing == true) {
+            popupTemporarilyHidden = true
+            screenBlurBackdrop?.detach()
+            screenBlurBackdrop = null
+            screenBlurBackdropPanel = null
+            popupDialog?.hide()
+            dismissHoldToolbar()
+        }
+        startActivity(intent)
         true
     } catch (error: Exception) {
         Log.w(TAG, "Unable to open the icon editor", error)
@@ -5116,7 +5172,8 @@ class FloatBallService : Service() {
         // The icon grows with the slot: a 2x3 slot gets a 2x2 icon, a 1x1 slot a 1x1 icon.
         val iconDp = (minOf(tileWidthDp, tileHeightDp) - pad * 2).coerceIn(18, 320)
         val iconSize = dp(iconDp)
-        if (item.type == PanelItemType.ACTION) {
+        // An action keeps its glyph unless a real picture or pack icon was chosen.
+        if (item.type == PanelItemType.ACTION && !hasArtworkOverride(item.iconOverride)) {
             cell.addView(ActionGlyphView(this, item.value, GlassUi.ACCENT), LinearLayout.LayoutParams(iconSize, iconSize))
         } else {
             cell.addView(ImageView(this).apply {
@@ -5154,6 +5211,9 @@ class FloatBallService : Service() {
         return cell
     }
 
+    private fun hasArtworkOverride(override: String?): Boolean =
+        override != null && (override.startsWith("IMG|") || override.startsWith("PACK|"))
+
     private fun panelItemIconDrawable(item: PanelItem, sizePx: Int): Drawable {
         return try {
             val icon = when (item.type) {
@@ -5163,7 +5223,15 @@ class FloatBallService : Service() {
                 else -> null
             }
             val fallback = icon ?: packageManager.getDefaultActivityIcon()
-            IconPacks.resolve(this, item.type, item.value, fallback, sizePx) ?: fallback
+            IconPacks.resolvePanel(
+                this,
+                popupItemScope,
+                item.iconOverride,
+                item.type,
+                item.value,
+                fallback,
+                sizePx
+            ) ?: fallback
         } catch (error: Exception) {
             Log.w(TAG, "Unable to load panel item icon", error)
             packageManager.getDefaultActivityIcon()

@@ -1,5 +1,20 @@
 # Panels Assistive v0.3.0
 
+## 2026-12-24 (2) — Icon và tên riêng cho từng mục, sửa lại hộp "Tạo lối tắt"
+
+- Hộp **Tạo lối tắt** (`GestureSettingsActivity.showShortcutSheet()`): bỏ công tắc "Áp dụng mặt nạ và lớp phủ" và bỏ lớp sáng (sheen). Thay bằng **thanh trượt độ bo góc** 0–100%, **mặc định 25%**. Thứ tự nguồn icon đổi thành **Icon mặc định → Thư viện ảnh → Lấy từ gói icon**.
+- Công tắc **"Áp dụng kiểu của gói icon"** chỉ hiện khi gói icon đang chọn có khung (`iconback`/`iconmask`/`iconupon`, xem `IconPacks.packHasStyle()`). Bật thì icon mặc định hoặc ảnh dùng khung của gói thay cho bo góc.
+- Chọn **Lấy từ gói icon** thì cả thanh trượt và công tắc kiểu gói đều ẩn, icon lấy nguyên từ gói.
+- `IconPacks`: thêm `styleBitmap()` (bo góc hoặc ghép khung gói), `roundOverride()`, `resolveFor()`, `resolvePanel()`, `packHasStyle()`. Định dạng lưu ảnh giờ là `IMG|đường_dẫn|bo_góc|kiểu_gói`; định dạng cũ `IMG|đường_dẫn` và `PACK|gói|tên` vẫn đọc được. Icon mặc định có bo góc lưu bằng `ROUND|bo_góc|kiểu_gói`.
+- `PanelItem` có thêm `iconOverride` và `labelOverride`; `ExpansionShortcut` cũng vậy. Cả hai được ghi/đọc trong `savePanelPages()` / `panelPages()` và `setExpansionShortcut()` / `expansionShortcuts()`. Nhờ vậy hai lối tắt cùng hành động có thể có icon và tên khác nhau.
+- Hộp nhỏ mới **`ItemIconActivity`** (khai báo trong `AndroidManifest.xml`, theme trong suốt): xem trước icon, sửa tên, chọn nguồn icon, thanh trượt bo góc, công tắc kiểu gói, nút "Khôi phục mặc định". Dùng cho: một mục của bảng tiện ích, một mục của bảng thanh bên, một ô lối tắt của bảng mở rộng, hoặc mức mặc định của một app / lối tắt / hành động trong từng loại bảng.
+- Mức mặc định theo bảng lưu bằng `AppPrefs.setScopedIconOverride()` / `setScopedLabelOverride()` với ba phạm vi `widget`, `side`, `expansion` (`PANEL_SCOPE_*`). Thứ tự hiển thị: icon riêng của mục → mặc định của bảng → gói icon / icon gốc.
+- Nhấn giữ app / lối tắt / **lối tắt hành động** trong bảng tiện ích và bảng thanh bên: hộp công cụ có nút đổi icon mở `ItemIconActivity` cho đúng mục đó. Bảng mở rộng không có hộp công cụ.
+- **Bảng mở rộng**: thẻ "Lối tắt bảng" có **nút bút** ở góc phải tiêu đề. Bấm bút để vào chế độ sửa icon; chạm một ô lối tắt sẽ mở hộp đổi icon và tên; bấm lại bút để xong.
+- **Danh sách chọn** (app và hành động trong `WidgetPickerActivity`): nhấn giữ một dòng để mở hộp đổi icon và tên cho loại bảng đang chọn (bảng tiện ích / bảng thanh bên / bảng mở rộng).
+- Bỏ hẳn mục **"Icon riêng cho app / lối tắt"** trong Giao diện và xoá `IconOverrideActivity`. Icon override cũ (`APP|...`) vẫn được đọc làm mặc định chung nên cài đặt cũ không mất.
+- Bảng xem trước trong `WidgetPanelSettingsActivity` dùng `resolvePanel()` nên hiện đúng icon riêng của từng mục.
+
 ## 2026-12-24 (1) — Nhấn giữ app / lối tắt / widget hiện hộp công cụ ngay trên mục đó
 
 - `AppPrefs`: thêm `holdToolbox()` / `setHoldToolbox()` (khoá `panel_hold_toolbox`, **mặc định bật**). Bật: nhấn giữ hiện hộp công cụ. Tắt: giữ nguyên cách cũ (nhấn giữ mở app theo chính sách cửa sổ nổi).

@@ -69,6 +69,12 @@ import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.roundToInt
 
+// One icon / name default per panel kind, so the same app never looks the same
+// in the widget panel, the side panel and the expansion panel.
+const val PANEL_SCOPE_WIDGET = "widget"
+const val PANEL_SCOPE_SIDE = "side"
+const val PANEL_SCOPE_EXPANSION = "expansion"
+
 data class PanelItem(
     val type: String,
     val value: String,
@@ -82,7 +88,11 @@ data class PanelItem(
     /** Fraction (0..1) of a cell the tile is shifted right, set by half-cell moves. */
     val offsetX: Float = 0f,
     /** Fraction (0..1) of a row the tile is shifted down. */
-    val offsetY: Float = 0f
+    val offsetY: Float = 0f,
+    /** Per-tile icon override ("IMG|…", "PACK|…", "ROUND|…"); null = default. */
+    val iconOverride: String? = null,
+    /** Per-tile name; null = the item's own label. */
+    val labelOverride: String? = null
 ) {
     val id: String get() = instanceId
 
@@ -100,7 +110,11 @@ enum class PanelMoveResult { MOVED, BLOCKED, UNCHANGED }
 data class ExpansionShortcut(
     val type: String,
     val value: String,
-    val label: String
+    val label: String,
+    /** Per-slot icon override; null = default. */
+    val iconOverride: String? = null,
+    /** Per-slot name; null = the item's own label. */
+    val labelOverride: String? = null
 )
 
 data class RadialMenuItem(
@@ -774,7 +788,9 @@ object AppPrefs {
                         ExpansionShortcut(
                             item.getString("type"),
                             item.getString("value"),
-                            item.getString("label")
+                            item.getString("label"),
+                            item.optString("iconOverride", "").ifEmpty { null },
+                            item.optString("labelOverride", "").ifEmpty { null }
                         )
                     }
                 }
@@ -796,6 +812,8 @@ object AppPrefs {
                     .put("type", it.type)
                     .put("value", it.value)
                     .put("label", it.label)
+                    .put("iconOverride", it.iconOverride.orEmpty())
+                    .put("labelOverride", it.labelOverride.orEmpty())
             })
         }
         store(context).edit().putString(KEY_EXPANSION_SHORTCUTS, array.toString()).apply()
@@ -2095,7 +2113,9 @@ object AppPrefs {
                                     jsonItem.optDouble("offsetX", 0.0).toFloat()
                                         .coerceIn(0f, 0.95f),
                                     jsonItem.optDouble("offsetY", 0.0).toFloat()
-                                        .coerceIn(0f, 0.95f)
+                                        .coerceIn(0f, 0.95f),
+                                    jsonItem.optString("iconOverride", "").ifEmpty { null },
+                                    jsonItem.optString("labelOverride", "").ifEmpty { null }
                                 )
                             )
                         }
@@ -2175,6 +2195,8 @@ object AppPrefs {
                         .put("offsetX", item.offsetX.coerceIn(0f, 0.95f).toDouble())
                         .put("offsetY", item.offsetY.coerceIn(0f, 0.95f).toDouble())
                         .put("id", item.id)
+                        .put("iconOverride", item.iconOverride.orEmpty())
+                        .put("labelOverride", item.labelOverride.orEmpty())
                 )
             }
             json.put(
@@ -3574,6 +3596,8 @@ object AppPrefs {
         store(context).edit().remove(KEY_BOARD_BIND_IN_FLIGHT).apply()
     }
 
+    private const val KEY_SCOPED_LABELS = "panel_scoped_labels"
+
     private fun iconOverrideStore(context: Context) =
         store(context).getString(KEY_ICON_OVERRIDES, null)?.let {
             try { JSONObject(it) } catch (_: Exception) { JSONObject() }
@@ -3596,6 +3620,116 @@ object AppPrefs {
 
     fun iconOverridesSignature(context: Context): String =
         store(context).getString(KEY_ICON_OVERRIDES, "").orEmpty()
+
+    // --- Panel-scoped overrides: one default icon / name per panel kind ----
+    // Slots: "widget" (bảng tiện ích), "side" (bảng thanh bên), "expansion".
+
+    private fun scopedIconKey(scope: String, type: String, value: String) =
+        "scope|$scope|$type|$value"
+
+    private fun scopedLabelKey(scope: String, type: String, value: String) =
+        "scope|$scope|$type|$value"
+
+    fun scopedIconOverride(context: Context, scope: String, type: String, value: String): String? =
+        iconOverrideStore(context).optString(scopedIconKey(scope, type, value), "").ifEmpty { null }
+
+    fun setScopedIconOverride(
+        context: Context,
+        scope: String,
+        type: String,
+        value: String,
+        override: String?
+    ) {
+        val json = iconOverrideStore(context)
+        val key = scopedIconKey(scope, type, value)
+        try {
+            if (override == null) json.remove(key) else json.put(key, override)
+        } catch (_: Exception) {
+            return
+        }
+        store(context).edit().putString(KEY_ICON_OVERRIDES, json.toString()).apply()
+    }
+
+    private fun scopedLabelStore(context: Context) =
+        store(context).getString(KEY_SCOPED_LABELS, null)?.let {
+            try { JSONObject(it) } catch (_: Exception) { JSONObject() }
+        } ?: JSONObject()
+
+    fun scopedLabelOverride(context: Context, scope: String, type: String, value: String): String? =
+        scopedLabelStore(context).optString(scopedLabelKey(scope, type, value), "").ifEmpty { null }
+
+    fun setScopedLabelOverride(
+        context: Context,
+        scope: String,
+        type: String,
+        value: String,
+        label: String?
+    ) {
+        val json = scopedLabelStore(context)
+        val key = scopedLabelKey(scope, type, value)
+        try {
+            if (label == null) json.remove(key) else json.put(key, label)
+        } catch (_: Exception) {
+            return
+        }
+        store(context).edit().putString(KEY_SCOPED_LABELS, json.toString()).apply()
+    }
+
+    /** Name shown for a panel tile: tile override, then panel-scoped name, then own label. */
+    fun panelItemDisplayLabel(
+        context: Context,
+        scope: String?,
+        type: String,
+        value: String,
+        label: String,
+        labelOverride: String?
+    ): String {
+        if (!labelOverride.isNullOrBlank()) return labelOverride
+        if (scope != null) {
+            scopedLabelOverride(context, scope, type, value)?.let { return it }
+        }
+        return label
+    }
+
+    /** Rewrites one tile of one panel page with a new icon / name override. */
+    fun updatePanelItemOverride(
+        context: Context,
+        landscape: Boolean,
+        side: Boolean,
+        panelId: String,
+        instanceId: String,
+        iconOverride: String?,
+        labelOverride: String?
+    ) {
+        val pages = panelPages(context, landscape, side)
+        var changed = false
+        val updated = pages.map { page ->
+            if (page.id != panelId) page else page.copy(items = page.items.map { item ->
+                if (item.instanceId != instanceId) {
+                    item
+                } else {
+                    changed = true
+                    item.copy(iconOverride = iconOverride, labelOverride = labelOverride)
+                }
+            })
+        }
+        if (changed) savePanelPages(context, landscape, updated, side = side)
+    }
+
+    /** Rewrites one shortcut slot of the expansion panel. */
+    fun updateExpansionShortcutOverride(
+        context: Context,
+        index: Int,
+        iconOverride: String?,
+        labelOverride: String?
+    ) {
+        val shortcut = expansionShortcuts(context).getOrNull(index) ?: return
+        setExpansionShortcut(
+            context,
+            index,
+            shortcut.copy(iconOverride = iconOverride, labelOverride = labelOverride)
+        )
+    }
 
     private fun launcherIconOverrideStore(context: Context) =
         store(context).getString(KEY_LAUNCHER_ICON_OVERRIDES, null)?.let {
