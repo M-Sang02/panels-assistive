@@ -7,8 +7,6 @@ import android.graphics.Paint
 import android.graphics.Typeface
 import android.view.View
 import androidx.core.content.res.ResourcesCompat
-import kotlin.math.cos
-import kotlin.math.sin
 
 /** Lucide icon-font renderer, using the same icon font catalog shipped by XGesture. */
 open class LucideGlyphView(
@@ -50,9 +48,10 @@ open class LucideGlyphView(
 }
 
 /**
- * The arc-menu mark: one ring with three dots around it (top, left, bottom).
- * The font has no matching glyph, so it is drawn here and used everywhere the
- * menu appears: long-press shortcut rows, settings rows and action pickers.
+ * The arc-menu mark: one rounded plate with a lens ring and three dots on its
+ * left side. The font has no matching glyph, so it is drawn here and used
+ * everywhere the menu appears: settings rows, action pickers, shortcut plates,
+ * widgets and the launcher shortcut icon.
  */
 internal object ArcMenuGlyph {
     /** The icon name that stands for the arc menu in every glyph lookup. */
@@ -62,19 +61,23 @@ internal object ArcMenuGlyph {
 
     fun draw(canvas: Canvas, cx: Float, cy: Float, size: Float, color: Int) {
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color }
-        // Centre ring: the ball the menu opens around.
+        // Plate: a thick outline, so the ring hole stays visible at small sizes.
         paint.style = Paint.Style.STROKE
+        paint.strokeWidth = size * 0.13f
+        val plateX = cx + size * 0.09f
+        val half = size * 0.25f
+        val corner = size * 0.09f
+        canvas.drawRoundRect(
+            plateX - half, cy - half, plateX + half, cy + half, corner, corner, paint
+        )
+        // Lens ring inside the plate.
         paint.strokeWidth = size * 0.075f
-        canvas.drawCircle(cx, cy, size * 0.19f, paint)
-        // Three dots on the open side of the arc.
+        canvas.drawCircle(plateX, cy, size * 0.115f, paint)
+        // Three dots down the open side; the middle one is the centre of the arc.
         paint.style = Paint.Style.FILL
-        val orbit = size * 0.35f
-        val dot = size * 0.068f
-        for (angle in intArrayOf(90, 180, 270)) {
-            val radians = Math.toRadians(angle.toDouble())
-            val x = cx + (orbit * cos(radians)).toFloat()
-            val y = cy - (orbit * sin(radians)).toFloat()
-            canvas.drawCircle(x, y, dot, paint)
+        val dotX = cx - size * 0.32f
+        for (step in -1..1) {
+            canvas.drawCircle(dotX, cy + step * size * 0.19f, size * 0.065f, paint)
         }
     }
 }
