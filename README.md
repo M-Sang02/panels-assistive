@@ -4,8 +4,6 @@
 
 ## Screenshots
 
-Ảnh chụp màn hình ứng dụng · Application screenshots
-
 ![screen-01.jpg](screenshots/screen-01.jpg)
 
 ![screen-02.jpg](screenshots/screen-02.jpg)
