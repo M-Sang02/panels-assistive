@@ -116,6 +116,8 @@
     <string name="edit_landscape_panels">Chỉnh sửa bảng tiện ích ngang</string>
     <string name="show_panel_labels">Hiện tên ứng dụng và lối tắt</string>
     <string name="show_panel_labels_description">Hiện tên bên dưới biểu tượng trong bảng tiện ích.</string>
+    <string name="hold_toolbox">Hộp công cụ khi nhấn giữ</string>
+    <string name="hold_toolbox_description">Nhấn giữ ứng dụng, lối tắt hoặc tiện ích để hiện nút thao tác ngay trên mục đó. Tắt để giữ cách nhấn giữ cũ.</string>
     <string name="close_panel_after_tap">Đóng bảng sau khi chạm mục</string>
     <string name="close_panel_after_tap_description">Đóng bảng sau khi mở ứng dụng/lối tắt hoặc chạm vào tiện ích.</string>
     <string name="panel_preview">Xem trước bảng</string>
@@ -168,6 +170,9 @@
     <string name="panel_kind_widget_caption">Lưới 10×10, ô 30dp — giữ nguyên tỷ lệ hiện tại</string>
     <string name="panel_kind_app">Bảng cho app</string>
     <string name="panel_kind_app_caption">Lưới 5×5, ô 70dp cho biểu tượng ứng dụng</string>
+    <string name="side_panel_add_panel_subtitle">Gợi ý: đặt tên cho bảng. Bạn đổi được mọi thông số sau khi tạo.</string>
+    <string name="side_panel_kind_widget_caption">Gợi ý: dành cho tiện ích. Bảng mới bắt đầu với lưới 5 × 8, ô 80dp.</string>
+    <string name="side_panel_kind_app_caption">Gợi ý: dành cho biểu tượng app. Bảng mới cũng bắt đầu với lưới 5 × 8, ô 80dp.</string>
     <string name="create_panel">Tạo bảng</string>
     <string name="panel_name_required">Nhập tên bảng</string>
     <string name="rename_panel">Đổi tên bảng</string>
@@ -255,7 +260,6 @@
     <string name="back_previous_section">Đã quay về phần trước.</string>
     <string name="back_press_again_to_exit">Nhấn Back lần nữa để thoát.</string>
     <string name="action_widget_popup">Bảng tiện ích</string>
-    <string name="action_edge_panel">Bảng thanh bên</string>
     <string name="action_expansion_panel">Mở bảng mở rộng</string>
     <string name="action_radial_menu">Menu vòng cung</string>
     <string name="radial_menu_title">Menu vòng cung</string>
@@ -313,6 +317,7 @@
     <string name="action_flashlight">Bật/tắt đèn pin</string>
     <string name="action_background_recording">Ghi âm nền nhanh</string>
     <string name="action_toggle_float_ball">Bật/tắt bóng nổi</string>
+    <string name="action_toggle_sidebar">Bật/tắt thanh bên</string>
     <string name="shortcut_toggle_float_ball">Bật/tắt bóng nổi</string>
     <string name="shortcut_toggle_float_ball_long">Bật hoặc tắt bóng nổi trên màn hình</string>
     <string name="shortcut_media_volume">Âm lượng media</string>
@@ -358,6 +363,7 @@
     <string name="panel_edit_toolbar_collapse">Thu gọn công cụ chỉnh sửa</string>
     <string name="panel_edit_mode_enabled">Đã bật chế độ chỉnh sửa bảng</string>
     <string name="panel_edit_mode_disabled">Đã tắt chế độ chỉnh sửa bảng</string>
+    <string name="panel_edit_tap_outside_hint">Chạm 2 lần ra ngoài để thoát chế độ sửa</string>
     <string name="brightness_slider">Độ sáng màn hình</string>
     <string name="brightness_short_label">Độ sáng</string>
     <string name="alarm_volume">Báo thức</string>
@@ -473,6 +479,7 @@
     <string name="panel_area_invalid">Nhập 1–30 cột, 1–30 hàng và lề 0–100 dp.</string>
     <string name="resize_panel_item">Đổi kích thước mục</string>
     <string name="move_panel_item">Di chuyển mục</string>
+    <string name="panel_icon_tool">Thay icon và tên</string>
     <string name="panel_edit_off">Đã tắt chỉnh sửa bảng</string>
     <string name="panel_edit_all">Chế độ sửa: di chuyển, đổi kích thước và xoá</string>
     <string name="panel_edit_move">Chế độ chỉ di chuyển</string>

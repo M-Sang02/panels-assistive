@@ -1,7 +1,19 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
 }
+
+// Fixed signing key so local builds and GitHub Actions builds share one signature.
+// Settings live in keystore.properties at the project root (committed on purpose).
+val keystorePropsFile = rootProject.file("keystore.properties")
+val keystoreProps = Properties().apply {
+    if (keystorePropsFile.exists()) {
+        keystorePropsFile.inputStream().use { load(it) }
+    }
+}
+val hasSigningKey = keystorePropsFile.exists() && keystoreProps.getProperty("storeFile") != null
 
 android {
     namespace = "com.manh.panelsassistive"
@@ -20,8 +32,29 @@ android {
         applicationId = "com.manh.panelsassistive"
         minSdk = 23
         targetSdk = 34
-        versionCode = 30
-        versionName = "0.3.0"
+        versionCode = 40
+        versionName = "0.4.0"
+    }
+
+    signingConfigs {
+        if (hasSigningKey) {
+            create("fixed") {
+                storeFile = rootProject.file(keystoreProps.getProperty("storeFile"))
+                storeType = keystoreProps.getProperty("storeType", "PKCS12")
+                storePassword = keystoreProps.getProperty("storePassword")
+                keyAlias = keystoreProps.getProperty("keyAlias")
+                keyPassword = keystoreProps.getProperty("keyPassword")
+            }
+        }
+    }
+
+    buildTypes {
+        getByName("debug") {
+            if (hasSigningKey) signingConfig = signingConfigs.getByName("fixed")
+        }
+        getByName("release") {
+            if (hasSigningKey) signingConfig = signingConfigs.getByName("fixed")
+        }
     }
 }
 

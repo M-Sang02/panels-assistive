@@ -23,15 +23,8 @@ import android.os.SystemClock
 import android.provider.MediaStore
 import android.provider.Settings
 import android.util.Log
-import android.view.Gravity
-import android.view.MotionEvent
 import android.view.View
-import android.view.WindowManager
 import android.graphics.Color
-import android.graphics.PixelFormat
-import android.graphics.drawable.GradientDrawable
-import android.widget.LinearLayout
-import android.widget.TextView
 import android.widget.Toast
 import java.io.File
 import java.io.IOException
@@ -47,11 +40,6 @@ class BackgroundRecordingService : Service() {
     private var recordingUri: Uri? = null
     private var recordingFile: File? = null
     private var outputDescriptor: ParcelFileDescriptor? = null
-    private var windowManager: WindowManager? = null
-    private var controlBar: LinearLayout? = null
-    private var pauseButton: LucideGlyphView? = null
-    private var pauseLabel: TextView? = null
-    private var controlDragHandle: View? = null
     private var paused = false
     private var isFinalizing = false
     private var foregroundStarted = false
@@ -70,7 +58,6 @@ class BackgroundRecordingService : Service() {
 
     override fun onCreate() {
         super.onCreate()
-        windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
         NotificationChannels.ensure(this)
     }
 
@@ -109,9 +96,7 @@ class BackgroundRecordingService : Service() {
             }
             ACTION_REFRESH_CONTROLS -> {
                 if (isActive) {
-                    removeControlBar()
-                    showControlBar()
-                    updatePauseButton()
+                    FloatBallService.setRecordingControlsPaused(this, paused)
                 } else {
                     stopForeground(true)
                     foregroundStarted = false
@@ -128,7 +113,6 @@ class BackgroundRecordingService : Service() {
     override fun onDestroy() {
         handler.removeCallbacksAndMessages(null)
         if (recorder != null) stopRecording()
-        removeControlBar()
         super.onDestroy()
     }
 
@@ -161,9 +145,7 @@ class BackgroundRecordingService : Service() {
             startedAt = SystemClock.elapsedRealtime()
             accumulatedPauseTime = 0L
             isActive = true
-            FloatBallService.setRecordingControlsVisible(this, true)
-            showControlBar()
-            updatePauseButton()
+            FloatBallService.setRecordingControlsVisible(this, true, paused)
             updateNotification()
             handler.postDelayed(notificationTicker, ONE_SECOND)
             Toast.makeText(this, R.string.recording_started, Toast.LENGTH_SHORT).show()
@@ -216,7 +198,6 @@ class BackgroundRecordingService : Service() {
         deleteIncompleteOutput()
         isActive = false
         FloatBallService.setRecordingControlsVisible(this, false)
-        removeControlBar()
         val message = (error as? RecordingSourceException)?.messageResource
             ?: R.string.recording_start_failed
         Toast.makeText(this, message, Toast.LENGTH_LONG).show()
@@ -270,7 +251,7 @@ class BackgroundRecordingService : Service() {
                 pausedAt = SystemClock.elapsedRealtime()
                 paused = true
             }
-            updatePauseButton()
+            FloatBallService.setRecordingControlsPaused(this, paused)
             updateNotification()
         } catch (error: IllegalStateException) {
             Log.e(TAG, "Unable to pause or resume recording", error)
@@ -322,7 +303,6 @@ class BackgroundRecordingService : Service() {
             isActive = false
             paused = false
             handler.removeCallbacks(notificationTicker)
-            removeControlBar()
             FloatBallService.setRecordingControlsVisible(this, false)
         }
     }
@@ -357,177 +337,6 @@ class BackgroundRecordingService : Service() {
         if (startedAt == 0L) return 0L
         val end = if (paused) pausedAt else SystemClock.elapsedRealtime()
         return (end - startedAt - accumulatedPauseTime).coerceAtLeast(0L)
-    }
-
-    private fun showControlBar() {
-        if (!Settings.canDrawOverlays(this) || controlBar != null) return
-        val labelsVisible = AppPrefs.recordingControlLabels(this)
-        val bar = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            setPadding(dp(6), dp(8), dp(6), dp(8))
-            background = GradientDrawable().apply {
-                setColor(Color.argb(240, 10, 22, 38))
-                cornerRadius = dp(22).toFloat()
-                setStroke(dp(1), Color.argb(150, 124, 190, 255))
-            }
-        }
-        controlDragHandle = android.widget.FrameLayout(this).apply {
-            contentDescription = getString(R.string.recording_drag_controls)
-            addView(
-                LucideGlyphView(this@BackgroundRecordingService, "grip-vertical", GlassUi.TEXT_SECONDARY),
-                android.widget.FrameLayout.LayoutParams(dp(18), dp(18), Gravity.CENTER)
-            )
-        }.also {
-            bar.addView(it, LinearLayout.LayoutParams(dp(44), dp(24)))
-        }
-        val pauseCell = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-        }
-        val pauseGlyph = LucideGlyphView(this, "pause", Color.WHITE)
-        pauseButton = pauseGlyph
-        pauseCell.addView(controlButton(pauseGlyph, getString(R.string.recording_pause)) {
-            ActionDispatcher.performHapticFeedback(this@BackgroundRecordingService)
-            togglePause()
-        }, LinearLayout.LayoutParams(dp(48), dp(48)).apply { topMargin = dp(4) })
-        pauseLabel = if (labelsVisible) {
-            TextView(this).apply {
-                text = getString(R.string.recording_pause)
-                textSize = 11f
-                setTextColor(GlassUi.TEXT_SECONDARY)
-                gravity = Gravity.CENTER
-                setPadding(0, dp(2), 0, 0)
-            }.also { pauseCell.addView(it) }
-        } else {
-            null
-        }
-        bar.addView(pauseCell)
-
-        val stopCell = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-        }
-        stopCell.addView(controlButton(
-            LucideGlyphView(this@BackgroundRecordingService, "square", STOP_COLOR),
-            getString(R.string.recording_stop)
-        ) {
-            ActionDispatcher.performHapticFeedback(this@BackgroundRecordingService)
-            stopRecording()
-        }, LinearLayout.LayoutParams(dp(48), dp(48)).apply { topMargin = dp(4) })
-        if (labelsVisible) {
-            stopCell.addView(TextView(this).apply {
-                text = getString(R.string.recording_stop)
-                textSize = 11f
-                setTextColor(GlassUi.TEXT_SECONDARY)
-                gravity = Gravity.CENTER
-                setPadding(0, dp(2), 0, 0)
-            })
-        }
-        bar.addView(stopCell)
-
-        val params = WindowManager.LayoutParams(
-            dp(68),
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-            } else {
-                @Suppress("DEPRECATION")
-                WindowManager.LayoutParams.TYPE_PHONE
-            },
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-            PixelFormat.TRANSLUCENT
-        ).apply {
-            gravity = Gravity.TOP or Gravity.START
-            x = (resources.displayMetrics.widthPixels - dp(80)).coerceAtLeast(0)
-            y = (resources.displayMetrics.heightPixels - dp(160)).coerceAtLeast(0) / 2
-        }
-        var dragDownX = 0f
-        var dragDownY = 0f
-        var dragStartX = 0
-        var dragStartY = 0
-        try {
-            windowManager?.addView(bar, params)
-            controlBar = bar
-            controlDragHandle?.setOnTouchListener { _, event ->
-                when (event.actionMasked) {
-                    MotionEvent.ACTION_DOWN -> {
-                        dragDownX = event.rawX
-                        dragDownY = event.rawY
-                        dragStartX = params.x
-                        dragStartY = params.y
-                        true
-                    }
-                    MotionEvent.ACTION_MOVE -> {
-                        params.x = (dragStartX + (event.rawX - dragDownX).toInt())
-                            .coerceIn(0, (resources.displayMetrics.widthPixels - bar.width).coerceAtLeast(0))
-                        params.y = (dragStartY + (event.rawY - dragDownY).toInt())
-                            .coerceIn(0, (resources.displayMetrics.heightPixels - bar.height).coerceAtLeast(0))
-                        try {
-                            windowManager?.updateViewLayout(bar, params)
-                        } catch (error: IllegalArgumentException) {
-                            Log.w(TAG, "Recording controls were removed while moving", error)
-                        }
-                        true
-                    }
-                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> true
-                    else -> false
-                }
-            }
-            bar.post {
-                if (controlBar !== bar) return@post
-                params.x = (resources.displayMetrics.widthPixels - bar.width - dp(12)).coerceAtLeast(0)
-                params.y = (resources.displayMetrics.heightPixels - bar.height).coerceAtLeast(0) / 2
-                try {
-                    windowManager?.updateViewLayout(bar, params)
-                } catch (error: IllegalArgumentException) {
-                    Log.w(TAG, "Unable to position recording controls", error)
-                }
-            }
-        } catch (error: WindowManager.BadTokenException) {
-            Log.e(TAG, "Unable to show recording controls", error)
-        } catch (error: SecurityException) {
-            Log.e(TAG, "Overlay permission is required for recording controls", error)
-        }
-    }
-
-    private fun updatePauseButton() {
-        pauseButton?.setIconName(if (paused) "play" else "pause")
-        val label = getString(if (paused) R.string.recording_resume else R.string.recording_pause)
-        (pauseButton?.parent as? View)?.contentDescription = label
-        pauseLabel?.text = label
-    }
-
-    private fun removeControlBar() {
-        controlBar?.let { view ->
-            try {
-                windowManager?.removeView(view)
-            } catch (error: IllegalArgumentException) {
-                Log.w(TAG, "Recording controls were already removed", error)
-            }
-        }
-        controlBar = null
-        pauseButton = null
-        pauseLabel = null
-        controlDragHandle = null
-    }
-
-    private fun controlButton(
-        glyph: LucideGlyphView,
-        description: String,
-        onClick: () -> Unit
-    ): android.widget.FrameLayout = android.widget.FrameLayout(this).apply {
-        background = GradientDrawable().apply {
-            shape = GradientDrawable.OVAL
-            setColor(Color.argb(30, 224, 236, 255))
-        }
-        contentDescription = description
-        isClickable = true
-        isFocusable = true
-        addView(glyph, android.widget.FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER))
-        setOnClickListener { onClick() }
     }
 
     private fun updateNotification() {

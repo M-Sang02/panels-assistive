@@ -99,22 +99,15 @@ object QuickSettingsTiles {
 
     fun actionIcon(context: Context, action: String, sizePx: Int = 96): Icon {
         val bitmap = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            typeface = LucideGlyphs.typeface(context)
-            textAlign = Paint.Align.CENTER
-            color = Color.WHITE
-            textSize = sizePx * 0.82f
-        }
-        val glyph = LucideGlyphs.glyph(context, ActionGlyphView.iconFor(action))
-        if (glyph.isNotEmpty()) {
-            val metrics = paint.fontMetrics
-            Canvas(bitmap).drawText(
-                glyph,
-                sizePx / 2f,
-                sizePx / 2f - (metrics.ascent + metrics.descent) / 2f,
-                paint
-            )
-        }
+        LucideGlyphs.drawActionIcon(
+            Canvas(bitmap),
+            context,
+            action,
+            sizePx / 2f,
+            sizePx / 2f,
+            sizePx * 0.82f,
+            Color.WHITE
+        )
         return Icon.createWithBitmap(bitmap)
     }
 
@@ -132,6 +125,7 @@ object QuickSettingsTiles {
             ActionDispatcher.FLASHLIGHT -> AppPrefs.flashlightEnabled(context)
             ActionDispatcher.KEEP_SCREEN_ON -> AppPrefs.keepScreenOn(context)
             ActionDispatcher.TOGGLE_FLOAT_BALL -> AppPrefs.floatBallEnabled(context) && FloatBallService.running
+            ActionDispatcher.TOGGLE_SIDEBAR -> EdgeSidebarPrefs.enabled(context)
             ActionDispatcher.BACKGROUND_RECORDING -> BackgroundRecordingService.isActive
             ActionDispatcher.PAUSE_ACCESSIBILITY -> AccessibilityActionService.isConnected()
             ActionDispatcher.ROTATION_360 -> {
@@ -149,7 +143,8 @@ object QuickSettingsTiles {
             ActionDispatcher.RADIAL_MENU,
             ActionDispatcher.BRIGHTNESS_SLIDER,
             ActionDispatcher.MEDIA_VOLUME,
-            ActionDispatcher.TOGGLE_FLOAT_BALL
+            ActionDispatcher.TOGGLE_FLOAT_BALL,
+            ActionDispatcher.TOGGLE_SIDEBAR
         )
 }
 

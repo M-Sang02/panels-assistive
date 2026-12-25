@@ -51,11 +51,14 @@ object PanelColorPicker {
         onOpacityChanged: ((Int) -> Unit)? = null,
         onColor: (Int) -> Unit
     ) {
+        // Same rule as the side panel: the picker lifts in and never darkens
+        // the screen behind it, so the colour stays true while you choose.
         val sheet = GlassDialogs.sheet(
             activity,
             title,
             "Kéo trên bảng, kéo thanh sắc độ hoặc nhập mã màu bằng tay.",
-            cancelLabel = null
+            cancelLabel = null,
+            dimAmount = 0f
         )
         val picker = PickerUi(
             activity, initial, palette, opacityPercent, opacityMinimum,

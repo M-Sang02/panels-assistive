@@ -1,5 +1,183 @@
 # Panels Assistive v0.3.0
 
+## 2026-12-25 (b) — Chữ kí cố định cho mọi bản build
+
+- Thêm `keystore/panels-release.p12` (PKCS12, alias `panels`, hạn 30 năm) và `keystore.properties` ở gốc dự án. Vân tay SHA-256: `D1:FF:2E:5A:6E:2E:5F:90:CA:F9:AA:BB:AA:BA:19:9A:62:E0:39:08:67:BC:61:DF:DD:B1:42:FC:41:51:41:33`.
+- `app/build.gradle.kts`: thêm `signingConfigs.create("fixed")` đọc `keystore.properties`, gán cho cả `debug` và `release`. Nhờ vậy APK tải từ GitHub Actions luôn cùng một chữ kí, cài đè lên bản cũ được.
+- `.github/workflows/android.yml`: thêm bước `Check signing key` chạy `keytool -list` trước khi assemble; lỗi khoá hiện sớm và in vân tay ra log.
+- Lưu ý: bản cài cũ (chữ kí debug của runner cũ) phải gỡ một lần trước khi cài bản mới.
+
+## 2026-12-25 — Nền chỉ cho icon mặc định, thanh trượt chung, trình xem ảnh kiểu ColorOS, icon menu vòng cung, bỏ dòng đóng bằng bóng nổi
+
+- `ItemLookEditor`: hàng **Nền** và bảng màu nền chỉ hiện khi nguồn icon là **Icon mặc định**. Chọn ảnh từ thư viện (kể cả trong hộp **Tạo lối tắt**) thì hai hàng này ẩn đi. Thanh trượt bo góc dùng chung một kiểu mảnh (rãnh 6dp, núm tròn 18dp) nên sửa trong bảng và thêm lối tắt trông giống nhau.
+- `AppPrefs.imageWidgetViewMode()`: mặc định đổi sang `IMAGE_VIEW_FLOATING` — chạm widget ảnh mở **Phóng to trong cửa sổ nổi**. Hộp chọn trong `WidgetSettingsActivity` ghi chú lại chữ "Mặc định".
+- `ImageViewerActivity` (xem ảnh toàn màn hình): bỏ dòng gợi ý dưới đáy. Chạm một lần vào ảnh ẩn thanh trên và hộp công cụ, chạm lần nữa hiện lại. Hộp công cụ là một khung kính ở đáy, bốn nút chỉ có icon: `<`, sửa (`pencil`), chia sẻ (`share-2`), `>`. Giữ nhấn vẫn mở hộp cũ (sao chép thông tin ở trang thông tin).
+- Icon **Menu vòng cung**: font Lucide không có ký tự giống thực tế, nên `ArcMenuGlyph` tự vẽ một vòng tròn ở giữa và ba chấm ở trên, trái, dưới. Dùng chung cho `LucideGlyphView` (dòng cài đặt, hộp chọn hành động, nhấn giữ app) và mọi chỗ vẽ icon ra bitmap (`IconPacks.actionPlateBitmap`, `GlassUi.shortcutIcon`, ô xem trước lối tắt, ô Quick Settings, widget).
+- Cài đặt **Khi chạm ngoài bảng**: bỏ lựa chọn "Đóng bằng nút bóng nổi" ở bảng tiện ích, bảng mở rộng/thanh trượt sáng và menu vòng cung, nên tắt bóng nổi vẫn đóng được bảng. Bảng thanh bên giữ lựa chọn thứ ba nhưng đổi tên thành **"Trượt bảng vào mép để đóng"**. `AppPrefs.outsidePanelAction(context, target)` tự trả về "Đóng bảng trước" nếu bảng khác thanh bên còn lưu giá trị cũ.
+
+## 2026-12-24 (10) — Chọn màu icon khi bật nền và sửa kiểu gói khi có nền
+
+- `ItemLookEditor`: dưới hàng chọn màu nền có thêm hàng **Màu icon** với hai ô tròn trắng và đen. Chạm ô để chọn, chạm lại để về tự động. Chỉ hiện khi bật Nền.
+- Chuỗi `ROUND|bo_góc|kiểu_gói|màu_ARGB` thêm trường thứ năm: `0` tự động, `1` trắng, `2` đen. Chuỗi ba và bốn trường cũ vẫn đọc được. Thêm `IconPacks.glyphTintOf()`, `tintOn()`, `packStyledOf()`.
+- Lỗi cũ: khi bật nền, `previewBitmap()` truyền `packStyled = false` nên kiểu gói mất tác dụng. Giờ nền được vẽ trước rồi mới áp kiểu gói lên trên, giống lúc không có nền. Ô xem trước của bảng cũng làm như vậy.
+- Icon hành động: `actionPlateBitmap()` nhận thêm màu glyph; ô xem trước của bảng cũng áp kiểu gói cho nền hành động.
+- Icon thường và ảnh có nền: `plateWithIcon()` tô icon theo màu đã chọn (giữ hình dạng bằng `SRC_IN`), còn tự động thì giữ màu gốc.
+
+## 2026-12-24 (9) — Tỉ lệ mặc định của app, lối tắt hành động và shortcut mới
+
+- `AssistiveCore.addPanelItem()`: thêm `PanelItem.withDefaultSpan(columns, rows)` nên mọi đường thêm mục đều được cỡ mới. Bảng 1x1–5x5 tạo 1x1, 6x6–9x9 tạo 2x2, 10x10–12x12 tạo 3x3, 13x13 trở lên tạo 4x4 (không lớn hơn). Bảng lệch dùng cạnh nhỏ hơn (5x8 → 1x1, 10x14 → 3x3).
+- Mục đã có cỡ riêng, widget và mục khôi phục sau khi xoá thì giữ nguyên cỡ. Nếu bảng chật, không tìm được chỗ cho cỡ mới thì mục vẫn được thêm ở 1x1 để không đè lên ô khác.
+
+## 2026-12-24 (8) — Thứ tự nút cửa sổ ảnh nổi và tỉ lệ mặc định của widget mới
+
+- `ImageFloatingViewerActivity`: hàng nút dưới ảnh đổi thành trái, **toàn màn hình**, chia sẻ, phải.
+- `WidgetPickerActivity.savePendingWidget()`: thêm `defaultWidgetSpanCap(columns, rows)` tính cỡ tối đa khi thêm widget mới. Bảng vuông: 2x2–4x4 tối đa 2x2, 5x5–6x6 tối đa 3x3, 7x7–8x8 tối đa 4x4, 9x9 trở lên tối đa 5x5. Bảng lệch dùng cạnh nhỏ hơn (4x6 hoặc 6x4 tối đa 4x4), giới hạn 2..5. Cỡ thật vẫn theo kích thước nhà cung cấp nhưng không vượt mức trên; sửa tỉ lệ trong bảng vẫn phóng to được. Trường hợp thiếu thông tin widget dùng 2x2.
+
+## 2026-12-24 (7) — Widget ảnh trên bảng: bảng tự ẩn khi mở hộp chọn ảnh
+
+- Nguyên nhân: cửa sổ bảng là overlay nên nằm **trên** `ImageWidgetActivity` và hộp chọn ảnh của hệ thống, phải đóng bảng mới bấm được.
+- `FloatBallService`: thêm `ACTION_HIDE_POPUP_TEMPORARY` + `hidePopupForActivity()` — ẩn cửa sổ bảng, bỏ lớp mờ, gỡ hộp công cụ và đặt `popupTemporarilyHidden = true`, nên **không xoá** bảng.
+- `ImageWidgetActivity`: lúc mở gọi `hidePanelBehind()` (sau 120 ms, chỉ khi đã có quyền nổi và service đang chạy); lúc `onDestroy()` gửi `ACTION_REFRESH_WIDGETS` để bảng hiện lại kèm ảnh vừa thêm.
+- Nhờ vậy: thêm ảnh từ widget ảnh trên bảng thanh bên / bảng tiện ích thì bảng tạm ẩn, chọn ảnh và cắt xong đóng hộp là bảng trở lại.
+
+## 2026-12-24 (6) — Cửa sổ ảnh nổi có nút đổi sang phóng to toàn màn hình
+
+- `ImageFloatingViewerActivity` ("Phóng to trong cửa sổ nổi"): hàng nút dưới ảnh giờ có **4 nút**: ảnh trước, chia sẻ ảnh, ảnh sau, **đổi trình xem** (`fullscreen`). Bấm nút đổi thì mở `ImageViewerActivity` cho đúng widget rồi đóng cửa sổ nổi; ảnh đang xem đã được ghi làm ảnh bìa nên trình xem toàn màn hình mở đúng ảnh đó.
+- Sửa luôn tên glyph cho các nút toàn màn hình: `maximize` **không có trong font** `lucide_icons.tsv` nên nút bị trống. Đổi sang `fullscreen` ở `ImageFloatingViewerActivity`, `FloatBallService.showItemHoldToolbar()` và hộp chọn kiểu phóng to trong `WidgetSettingsActivity`.
+
+## 2026-12-24 (5) — Cài đặt bảng (tiện ích + thanh bên) có công cụ thay icon
+
+- `WidgetPanelSettingsActivity`: `EditMode` thêm `ICON`. Hàng nút dưới khi bật sửa giờ chia **4 ô**: di chuyển, tỉ lệ, xoá và **thay icon** (glyph `image`, `R.string.panel_icon_tool`). Áp dụng cho cả bảng tiện ích và bảng thanh bên vì hai bên dùng chung màn hình này (`side`).
+- Bấm thay icon: `refreshButtons()` **ẩn ba nút kia**, chỉ còn nút thay icon; bấm lần nữa quay về `EditMode.ALL` để lấy lại đủ nút.
+- Trong chế độ này mỗi ô xem trước có một lớp chạm trong suốt để **chọn ô** (`selectedItemId`); chỉ ô đang chọn có **viền sáng**.
+- Ô đang chọn **không vẽ nút x / tỉ lệ / di chuyển**; chỗ nút x (góc trên phải) đổi thành **nút thay icon** mở `ItemIconActivity` cho đúng mục đó (`openItemIconEditor()`), nên sửa xong quay lại là thấy ngay. Widget không có nút này vì nó dùng ảnh riêng.
+
+## 2026-12-24 (4) — Đổi icon chuyển vào hộp công cụ của chế độ sửa
+
+- `showItemHoldToolbar()`: bảng tiện ích và bảng thanh bên **bỏ nút đổi icon** trong hộp khi nhấn giữ (chỉ còn bút và nút cửa sổ). Bảng mở rộng không có chế độ sửa nên vẫn giữ nút đó.
+- Chế độ sửa có thêm công cụ **`PopupEditMode.ICON`** (glyph `image`, chuỗi mới `panel_icon_tool` = "Thay icon và tên"). Nó nằm **dưới bốn công cụ sửa / xoá / tỉ lệ / di chuyển** và trên nút thêm.
+- Chọn công cụ này thì hộp công cụ **thu lại còn hai nút**: thay icon và thêm (`refreshPanelEditToolbar()` ẩn bốn nút kia, chiều cao hộp tính lại theo một nút). Bấm mũi tên để mở hộp thì tự thoát công cụ icon về `ALL`, nên không bị kẹt.
+- Trong công cụ icon, chạm một app / lối tắt / lối tắt hành động để **chọn** ô đó: ô sáng viền như khi chọn để sửa, **ba nút ở ba góc ẩn hết**, và chỗ nút x (góc trên phải) đổi thành **nút thay icon** (`popupIconEditControl()`, tag `popup_icon`) mở đúng `ItemIconActivity` cho mục đó. Widget không có nút này vì nó dùng ảnh riêng.
+- `applyPopupItemControls()`: thêm nhánh `iconTool` để ẩn ba handle và chỉ vẽ viền cho ô đang chọn.
+
+## 2026-12-24 (3) — Nhấn giữ hỏi "sửa trước khi gán?", thêm nền màu cho icon
+
+- `WidgetPickerActivity.attachIconLongPress()`: nhấn giữ một dòng app / lối tắt / lối tắt hành động giờ hỏi một câu nhỏ: **"Sửa trước khi gán?"** với hai nút tròn — **✕** bỏ qua, **✓** mở nhóm **Icon và tên** (`ItemLookEditor`) ngay trong danh sách chọn. **✓** trong hộp đó ghi icon/tên rồi **gán luôn** mục vào bảng tiện ích / bảng thanh bên / ô bảng mở rộng (hoặc vào đích của bộ chọn hành động) và đóng danh sách. Chạm thường vẫn gán ngay như trước, không hỏi.
+- Mức ghi khi gán là mức mặc định theo bảng: `AppPrefs.setScopedIconOverride()` / `setScopedLabelOverride()` với `panelScope()`. Tên sửa xong được truyền vào chính lệnh gán, nên mục mới hiện đúng tên vừa đặt.
+- Lối tắt hệ thống (tab Lối tắt) không có giá trị trước khi tạo, nên nhấn giữ đặt cờ `editNextAssign`, chạy đúng luồng tạo lối tắt rồi mới hỏi sửa ở `saveShortcut()` / danh sách lối tắt ứng dụng / dòng tối ưu pin.
+- `ItemLookEditor` thêm hàng **"Nền"**: một công tắc, bật thì hiện ô chọn màu của app (`GlassUi.paletteRow`) kèm thanh **Độ trong suốt**. Nguồn là gói icon thì ẩn cả hàng nền. Mặc định **tắt**; riêng hộp Tạo lối tắt màn hình chính thì **bật sẵn** với màu nhấn của app.
+- Màu nền lưu ngay trong chuỗi `ROUND|bo_góc|kiểu_gói|màu_ARGB`; giá trị ba trường cũ vẫn đọc được. Thêm `IconPacks.plateColorOf()`, `radiusOf()`, `contrastOn()`, `actionPlateBitmap()`, `plateWithIcon()`.
+- Icon hành động có nền: nền lấy màu đã chọn, **glyph chuyển trắng, nền sáng thì chuyển đen** (`contrastOn()`). `FloatBallService.createPanelShortcut()` vẽ nền này cho mục hành động trong bảng; `IconPacks.resolveFor()` ghép nền cho app / lối tắt có nền riêng.
+
+## 2026-12-24 (2) — Icon và tên riêng cho từng mục, sửa lại hộp "Tạo lối tắt"
+
+- Hộp **Tạo lối tắt** (`GestureSettingsActivity.showShortcutSheet()`): bỏ công tắc "Áp dụng mặt nạ và lớp phủ" và bỏ lớp sáng (sheen). Thay bằng **thanh trượt độ bo góc** 0–100%, **mặc định 25%**. Thứ tự nguồn icon đổi thành **Icon mặc định → Thư viện ảnh → Lấy từ gói icon**.
+- Công tắc **"Áp dụng kiểu của gói icon"** chỉ hiện khi gói icon đang chọn có khung (`iconback`/`iconmask`/`iconupon`, xem `IconPacks.packHasStyle()`). Bật thì icon mặc định hoặc ảnh dùng khung của gói thay cho bo góc.
+- Chọn **Lấy từ gói icon** thì cả thanh trượt và công tắc kiểu gói đều ẩn, icon lấy nguyên từ gói.
+- `IconPacks`: thêm `styleBitmap()` (bo góc hoặc ghép khung gói), `roundOverride()`, `resolveFor()`, `resolvePanel()`, `packHasStyle()`. Định dạng lưu ảnh giờ là `IMG|đường_dẫn|bo_góc|kiểu_gói`; định dạng cũ `IMG|đường_dẫn` và `PACK|gói|tên` vẫn đọc được. Icon mặc định có bo góc lưu bằng `ROUND|bo_góc|kiểu_gói`.
+- `PanelItem` có thêm `iconOverride` và `labelOverride`; `ExpansionShortcut` cũng vậy. Cả hai được ghi/đọc trong `savePanelPages()` / `panelPages()` và `setExpansionShortcut()` / `expansionShortcuts()`. Nhờ vậy hai lối tắt cùng hành động có thể có icon và tên khác nhau.
+- Hộp nhỏ mới **`ItemIconActivity`** (khai báo trong `AndroidManifest.xml`, theme trong suốt): xem trước icon, sửa tên, chọn nguồn icon, thanh trượt bo góc, công tắc kiểu gói, nút "Khôi phục mặc định". Dùng cho: một mục của bảng tiện ích, một mục của bảng thanh bên, một ô lối tắt của bảng mở rộng, hoặc mức mặc định của một app / lối tắt / hành động trong từng loại bảng.
+- Mức mặc định theo bảng lưu bằng `AppPrefs.setScopedIconOverride()` / `setScopedLabelOverride()` với ba phạm vi `widget`, `side`, `expansion` (`PANEL_SCOPE_*`). Thứ tự hiển thị: icon riêng của mục → mặc định của bảng → gói icon / icon gốc.
+- Nhấn giữ app / lối tắt / **lối tắt hành động** trong bảng tiện ích và bảng thanh bên: hộp công cụ có nút đổi icon mở `ItemIconActivity` cho đúng mục đó. Bảng mở rộng không có hộp công cụ.
+- **Bảng mở rộng**: thẻ "Lối tắt bảng" có **nút bút** ở góc phải tiêu đề. Bấm bút để vào chế độ sửa icon; chạm một ô lối tắt sẽ mở hộp đổi icon và tên; bấm lại bút để xong.
+- **Danh sách chọn** (app và hành động trong `WidgetPickerActivity`): nhấn giữ một dòng để mở hộp đổi icon và tên cho loại bảng đang chọn (bảng tiện ích / bảng thanh bên / bảng mở rộng).
+- Bỏ hẳn mục **"Icon riêng cho app / lối tắt"** trong Giao diện và xoá `IconOverrideActivity`. Icon override cũ (`APP|...`) vẫn được đọc làm mặc định chung nên cài đặt cũ không mất.
+- Bảng xem trước trong `WidgetPanelSettingsActivity` dùng `resolvePanel()` nên hiện đúng icon riêng của từng mục.
+
+## 2026-12-24 (1) — Nhấn giữ app / lối tắt / widget hiện hộp công cụ ngay trên mục đó
+
+- `AppPrefs`: thêm `holdToolbox()` / `setHoldToolbox()` (khoá `panel_hold_toolbox`, **mặc định bật**). Bật: nhấn giữ hiện hộp công cụ. Tắt: giữ nguyên cách cũ (nhấn giữ mở app theo chính sách cửa sổ nổi).
+- Cài đặt `WidgetPanelSettingsActivity.settingsCard()`: thêm công tắc "Hộp công cụ khi nhấn giữ" kèm dòng mô tả; dùng chung cho cả bảng tiện ích và bảng thanh bên (một khoá).
+- `FloatBallService.showHoldToolbar()`: hộp công cụ là một hàng ngang các nút tròn 40dp, canh **giữa theo mục**, đặt **ngay phía trên** mục (nếu sát mép trên thì đặt dưới mục), luôn nằm trong khung bảng. Có một lớp chạm trong suốt phủ cả bảng: chạm ra ngoài hộp thì **đóng hộp và nuốt luôn cú chạm đó**, nên mục bên dưới không bị mở.
+- `showItemHoldToolbar()` chọn nút theo loại mục:
+  - widget: bút (vào chế độ sửa, chọn sẵn mục).
+  - lối tắt: bút + đổi hình.
+  - app: bút + đổi hình + nút cửa sổ. Nút cửa sổ **ẩn khi tắt cửa sổ nổi**; icon theo đúng hành động nhấn giữ hiện tại — mở cửa sổ nổi thì icon cửa sổ nổi, mở toàn màn hình thì icon toàn màn hình (bấm nút cũng mở đúng kiểu đó).
+- Nút đổi hình mở `IconOverrideActivity` với đúng mục (`EXTRA_TYPE` + `EXTRA_VALUE`) — cùng cửa sổ chọn ảnh / gói biểu tượng đang dùng cho icon riêng. `buildEntries()` của activity giờ đọc cả bảng tiện ích lẫn bảng thanh bên nên tìm được lối tắt của bảng thanh bên.
+- `createPanelShortcut()`: nhấn giữ không còn tự mở app khi công tắc bật; khi tắt thì vẫn theo `FloatingApps.longPressLaunchEnabled()` như trước. Áp dụng cho cả hai bảng vì dùng chung hàm này.
+- Widget: nội dung widget tự xử lý chạm nên thêm `attachHoldWatch()` gắn bộ theo dõi nhấn giữ lên **mọi view bên trong** widget; không ăn cú chạm thường, chỉ nuốt cú thả kết thúc nhấn giữ để widget không chạy thêm hành động.
+- Ô trống: `showInlineEditButton()` giờ đặt nút bút **đúng giữa ô** (không còn theo điểm chạm), đi theo ô khi bảng di chuyển, và chạm ra ngoài để đóng — cùng cơ chế với hộp công cụ.
+- `populateWidgetList()` gọi `dismissHoldToolbar()` trước khi vẽ lại, nên hộp không còn treo lại sau khi đổi bảng/mục.
+
+## 2026-12-23 (8) — Bảng thanh bên dùng được "mờ toàn màn hình", blur đi theo bảng khi đóng
+
+- `FloatBallService.applyPopupBlur()`: bỏ việc ép bảng thanh bên luôn dùng background blur (`sidePanelSurface ||`). Giờ bảng theo đúng mục đã chọn trong cài đặt: "mờ toàn màn hình" (`FLAG_BLUR_BEHIND` + `blurBehindRadius`) hoặc "mờ riêng bảng" (`setBackgroundBlurRadius`).
+- `FloatBallService.applySideSlide()`: quay lại cách **dời cả cửa sổ** (`attributes.x = sideDockGap() - hiddenPx`) thay vì chỉ dịch nội dung. Blur bám theo cửa sổ nên đi cùng bảng khi kéo đóng, và bị cắt ở mép trái/phải của màn hình — không còn vệt mờ nằm lại chỗ dock.
+- `popupSlideView.translationX` luôn = 0 (kính là view con của cửa sổ, đi cùng cửa sổ).
+- Giữ nguyên: kéo từ nút mép hiện bảng sẵn cách mép 10dp (`dockSidePanelAtOnce()`), lò xo chậm mềm (`SIDE_SPRING_*` mục (6)), blur bo đúng bốn góc + nền cửa sổ bo góc (mục (5)).
+
+## 2026-12-23 (7) — Widget ảnh/QR có nút bánh răng chọn kiểu phóng to, thêm cửa sổ nổi
+
+- `AppPrefs`: thêm `imageWidgetViewMode()` / `setImageWidgetViewMode()` với `IMAGE_VIEW_FULLSCREEN = 0` (mặc định, như cũ) và `IMAGE_VIEW_FLOATING = 1`; một lựa chọn dùng chung cho mọi widget ảnh/QR.
+- `WidgetSettingsActivity`: nút bánh răng (`glyphBadge("settings")`, sáng màu khi đang là cửa sổ nổi) cạnh tên thẻ "Ảnh / mã QR"; mở hộp thoại kính `showImageViewModeDialog()` với hai lựa chọn "Phóng to ảnh toàn màn hình" và "Phóng to trong cửa sổ nổi" (có dấu chọn). Đổi xong gọi `GlassWidgets.refreshAll()` để intent chạm của widget đổi theo.
+- `GlassImageWidget.tapPending()`: chọn activity theo chế độ — toàn màn hình như cũ (`ImageViewerActivity`), hoặc `ImageFloatingViewerActivity`; mã request PendingIntent thêm slot 33 cho chế độ nổi.
+- Mới `ImageFloatingViewerActivity` (trong `ImageWidgetActivity.kt`, khai báo ở `AndroidManifest.xml`): cửa sổ trong suốt giữa màn hình, nền tối nhẹ (`dimAmount = 0.45`), thẻ kính chứa khung ảnh vuông bo góc (cắt theo outline), chạm hai lần hoặc hai ngón để thu phóng (tới 8×), kéo để di ảnh khi đã phóng; dưới khung là `1 / n` và ba nút tròn: mũi tên trái, chia sẻ (ảnh đang xem), mũi tên phải. Chạm ra ngoài thẻ để đóng.
+- Mở từ bảng: nếu quyền nổi đang bật và service đang chạy, activity gọi `FloatBallService.ACTION_HIDE_POPUP` sau 140 ms để đóng bảng thanh bên / bảng tiện ích trước, rồi cửa sổ ảnh mới hiện trên cùng.
+- Ảnh xem cuối cùng vẫn được ghi làm ảnh bìa của widget (như trình xem toàn màn hình).
+
+## 2026-12-23 (6) — Lò xo bảng thanh bên chậm và mượt, kéo ra là hiện sẵn cách mép 10dp
+
+- Bảng thanh bên vẫn **giữ cơ chế lò xo** (`SpringAnimation` + `SpringForce`), nhưng hằng số đổi sang bản mềm: `SIDE_SPRING_DAMPING = 1f` (không nảy), `SIDE_SPRING_STIFFNESS_OPEN = 170f`, `SIDE_SPRING_STIFFNESS_CLOSE = 220f` (trước là 0.86 / 1000 / 1400) ⇒ bảng đi một mạch chậm, đều, không khựng.
+- Hạ `MAX_SLIDE_SPEED` từ 12 xuống 6 (panel width/giây) ⇒ vuốt mạnh cũng không lao đi rồi hãm gấp.
+- Kéo từ nút mép: bảng **hiện ngay tại chỗ, cách mép 10dp**, không có đoạn lò xo nảy ở khúc mở (`dockSidePanelAtOnce()` — giữ như mục (5), không đổi).
+- Cách đóng giữ nguyên: kéo bảng vào mép bằng ngón tay, thả ra thì lò xo đưa về 0 rồi `removePopup()`.
+
+## 2026-12-23 (5) — Bảng thanh bên có lại blur, blur bo theo đúng bốn góc
+
+- Android lấy **viền bo của nền cửa sổ** (`Window` background drawable) để cắt vùng blur. Trước đây nền cửa sổ của bảng là `ColorDrawable` trong suốt không bo ⇒ vùng blur là hình chữ nhật, lộ vệt ở bốn góc.
+- `showOverlayPanel()`: nền cửa sổ của bảng thanh bên giờ là `GradientDrawable` trong suốt **có `cornerRadius = dp(cornerDp)`** ⇒ blur chỉ vẽ trong đúng hình bo của bảng.
+- `applyPopupBlur()`: bỏ điều kiện `!sidePanelSurface` ⇒ bảng thanh bên **bật lại blur cửa sổ**; kính trở lại alpha 168 khi có blur (255 khi không có).
+- Bảng thanh bên luôn dùng **background blur** (`setBackgroundBlurRadius`, không dùng `blurBehindRadius`) vì chỉ kiểu này theo viền bo; nhờ vậy blur giữ nguyên khi bảng trượt về mép để đóng.
+- Ghi chú cũ: mục (4) bên dưới là hướng đã bỏ (tắt hẳn blur).
+
+## 2026-12-23 (4) — Bảng thanh bên bỏ hẳn blur cửa sổ: hết vệt mờ bốn góc, hết nháy khi đóng
+
+- Nguyên nhân vệt mờ ở bốn góc: blur của Android là **một hình chữ nhật** phủ cả cửa sổ, còn bảng là hình bo góc. Bốn góc bo trong suốt nên blur lộ ra ngoài bảng, và mỗi lần bảng rời chỗ (lúc đóng) hệ thống phải tắt blur ⇒ thấy nháy.
+- `FloatBallService.applyPopupBlur()`: thêm `sidePanelSurface` và cho bảng thanh bên **không bật blur cửa sổ** (`FLAG_BLUR_BEHIND`, `setBackgroundBlurRadius`, `blurBehindRadius` đều 0). Kính dùng bản đậm (`glass.alpha = 255` thay vì 168) nên bảng đỡ trong suốt hơn, bù lại phần blur mất đi.
+- `showOverlayPanel()`: `fallbackRadius = 0` khi là bảng thanh bên ⇒ không chụp màn hình làm nền mờ (chế độ Trợ năng) cho bảng, tránh vệt mờ tràn ở góc bo.
+- Bỏ hẳn cờ `sidePanelBlurDocked` và `syncSidePanelBlurToDock()`: trước đây blur bật khi vào chỗ và **tắt khi bảng rời chỗ**, chính là cái nháy khi đóng. Giờ kính giữ nguyên độ đậm suốt lúc mở, kéo và đóng.
+- Cách đóng giữ như bản cũ: nội dung bảng trượt về mép rồi cửa sổ đóng; không còn trạng thái blur nào đổi giữa đường nên đóng mượt, không chớp.
+
+## 2026-12-23 (3) — Bảng thanh bên hiện sẵn ở đúng chỗ, hết tràn mờ
+
+- `FloatBallService.beginEdgePanelDragInternal()`: kéo từ nút mép giờ **hiện bảng ngay tại chỗ** cách mép phải 10dp, có blur, không trượt dần từ mép ra. Hàm mới `dockSidePanelAtOnce()` đặt thẳng `applySideSlide(1f)`.
+- `dragEdgePanelInternal()`: bỏ qua khi bảng vừa hiện sẵn (`sidePanelDockedFromEdge`) — ngón tay chỉ đẩy nút mép, bảng đứng yên nên blur luôn nằm đúng dưới bảng, không còn vệt mờ tràn ra ngoài.
+- `endEdgePanelDragInternal()` / `cancelEdgePanelDragInternal()`: thả tay thì giữ bảng đang mở (`finishSidePanelOpen()`), huỷ thì đóng luôn, không chạy lò xo.
+- `prepareEdgePanelInternal()`: `sidePanelBlurDocked = false` để lần đặt vào chỗ sau đó thật sự bật blur. Kéo bảng vào để đóng vẫn giữ nguyên như cũ.
+
+## 2026-12-23 (2) — Bảng thanh bên bám tay 100%, thả snap bằng lò xo
+
+- `FloatBallService.applySideSlide()`: bỏ hẳn việc dời cửa sổ (`WindowManager.LayoutParams.x`). Giờ chỉ ghi **một** thuộc tính vẽ — `popupSlideView.translationX` — nên mỗi lần di tay không có relayout cửa sổ, không tính lại blur: đây là chỗ trước đây gây khựng.
+- `applySideSlide()` thêm rubber-band: kéo vượt biên chỉ đi 15% quãng vượt, cửa sổ đứng yên ở chỗ gắn mép.
+- `animateSideSlide()`: lò xo `SpringForce` damping 0,86; độ cứng 1000 khi mở và 1400 khi đóng; nhận vận tốc thả tay (chặn ±12 bề rộng bảng/giây), chốt đúng giá trị đích khi kết thúc.
+- `handleSideSlideTouch()`: thêm `VelocityTracker` (`sideSlideVelocity()`), huỷ lò xo đang chạy khi ngón tay bắt đầu kéo, truyền vận tốc vào lò xo khi thả.
+- `showOverlayPanel()`: nền kính của bảng thanh bên chuyển thành **view con** của `freeformContainer` (`sideGlassDrawable`), nền cửa sổ để trong suốt — kính đi theo nội dung nên không còn vệt mờ đọng ở chỗ gắn mép.
+- `applyPopupBlur()`: `blurEnabled` chỉ bật khi bảng đã vào chỗ (`sideSlideProgress >= 0.99`), `syncSidePanelBlurToDock()` bật/tắt đúng một lần mỗi lần mở; alpha kính đọc từ `sideGlassDrawable`.
+
+## 2026-12-23 (1) — Bảng thanh bên mờ suốt lúc kéo, không tự làm tối, đồng bộ hiệu ứng hộp chọn màu
+
+- `FloatBallService.applySideSlide()`: cửa sổ bảng tự dời theo ngón tay, và **blur bật luôn** trong lúc kéo lẫn lúc thả — bảng đọc ra như kính ngay từ lần di tay đầu, không đợi vào chỗ. Bỏ hẳn `suspendSidePanelBlur()` / `resumeSidePanelBlur()` và cờ `sidePanelBlurSuspended`; `applyPopupBlur()` không còn nhánh chờ blur.
+- Bỏ tự làm tối khi mở bảng thanh bên: `dimAmount = 0` cho bảng thanh bên ở cả `showOverlayPanel()` và `applyPopupBlur()`, nên nền phía sau sáng nguyên, không tối dần rồi sáng lại.
+- `GlassDialogs`: thêm tham số `dimAmount` (mặc định 0.6f như cũ) cho `sheet()` và `build()`, và hàm `revealSheet()` dùng chung — mọi hộp kính vào bằng hiệu ứng mờ dần + phóng nhẹ từ 0.96 lên 1 trong 180ms (giống bảng), tôn trọng việc tắt hoạt ảnh của hệ thống.
+- `PanelColorPicker`: mở bằng `GlassDialogs.sheet(..., dimAmount = 0f)` — cùng cách với bảng thanh bên, không tự làm tối và có cùng hiệu ứng vào, nên nút chọn màu đồng bộ với bảng.
+
+## 2026-12-21 (2) — Thoát sửa bảng, bỏ chạm 3 lần ở thanh bên, hộp thoại vị trí mới
+
+- Bỏ dòng "Chạm 3 lần mở nhanh cài đặt bảng" trong màn sửa bảng thanh bên (`settingsCard()` chỉ thêm khi `!side`). `openPanelSettingsFromPopup()` trả về sớm khi `sidePanelOpen`, nên chạm 3 lần bóng nổi không mở cài đặt bảng thanh bên.
+- Thoát sửa bảng (bảng tiện ích và bảng thanh bên): chạm 1 lần ngoài bảng hiện gợi ý, chạm 2 lần nhanh hoặc **nhấn giữ** ngoài bảng thì `exitPanelEditMode()`; nhấn giữ ô đen/ô đang chọn và nhấn giữ nút thanh bên vẫn thoát như cũ; chạm hoặc giữ bóng nổi vẫn thoát.
+- Nhấn giữ ngoài bảng được bắt trong `Dialog.dispatchTouchEvent` (bảng ở chế độ sửa là focusable nên view con không nhận `ACTION_OUTSIDE`): theo dõi `ACTION_DOWN` ngoài cửa sổ, hẹn giờ `getLongPressTimeout()`, huỷ khi ngón tay di chuyển quá `scaledTouchSlop`, và xử lý chạm đơn/đúp ở `ACTION_UP`.
+- Hộp thoại "Di chuyển vị trí" (`EdgeSidebarSettingsActivity.showPositionPanel`) làm lại: nền đặc tối `rgb(15,23,35)`, hai cột — bên trái tên hộp, ghi chú, ô nhập phần trăm (gõ bàn phím, tự kéo thanh bên theo), bên phải thanh trượt dọc; dưới cùng nút ✓ xác nhận và đóng. Dùng chung cho vị trí dọc và vị trí khi ngang.
+- `VerticalPositionBar`: bỏ các vạch mốc và bỏ hãm bước 10%, thêm `setPercentOutside()` để ô nhập điều khiển con trượt.
+
+## 2026-12-21 (1) — Bóng nổi khi sửa bảng thanh bên, nhấn 2 lần ngoài bảng, chế độ ngang đầy đủ
+
+- `FloatBallService.showFloatBall()`: khi `sidePanelToolsBallBorrowed()` thì đặt bóng ngay vào nửa màn hình đối diện bảng bằng `borrowedBallX()` / `borrowedBallY()`. Mọi lần dựng lại bóng (mở chế độ sửa, `bringFloatBallToFront()`) đều đậu đúng chỗ, không bị cửa sổ bảng che, và hộp công cụ nằm cạnh bóng trong nửa tự do.
+- Nhấn 2 lần ngoài bảng khi sửa: thêm `Dialog.dispatchTouchEvent` riêng cho bảng tiện ích trong `showOverlayPanel()`. Nó nhận cả `ACTION_OUTSIDE` và `ACTION_DOWN` nằm ngoài cửa sổ bảng (bảng focusable chặn ngoài nên view con không nhận được), rồi gọi `handlePanelOutsideTouch()`: lần đầu hiện gợi ý, lần hai trong `getDoubleTapTimeout()` thì `exitPanelEditMode()`.
+- `EdgeSidebarPrefs`: thêm khoá riêng cho chế độ ngang `edge_sidebar_landscape_thickness` và `edge_sidebar_landscape_position`; `config()` dùng độ dày và vị trí riêng khi xoay ngang; `panelGapDp()` cũng theo độ dày khi ngang.
+- `EdgeSidebarSettingsActivity`: thứ tự cài đặt là (1) Bảng thanh bên, (2) Màu và viền, (3) Kích thước và vị trí, (4) Chế độ ngang. Bật chế độ ngang thì hiện bên dưới đầy đủ như mục 3 nhưng riêng cho màn ngang: di chuyển vị trí, chiều dài nút, độ dày nút, độ dày vùng bắt chạm, và nút "Mở cài đặt bảng khi ngang".
+- `WidgetPanelSettingsActivity`: tab dọc/ngang hiện cho bảng thanh bên khi bật chế độ ngang; sửa bảng ngang của thanh bên không cần bật tuỳ chọn bảng ngang chung; giữ `EXTRA_SIDE_PANEL` khi đổi tab; tiêu đề "Bảng thanh bên khi ngang".
+- `FloatBallService.usesLandscapeLayout()`: khi bảng thanh bên đang mở, chế độ ngang của thanh bên đủ để dùng bộ bảng thanh bên dạng ngang thay cho bộ dọc.
+
 ## 2026-12-20 (6) — Thanh bên tách hẳn bóng nổi, vùng chạm theo nút, kiểu thanh giống ảnh
 
 - Màn hình ngang: nút luôn căn giữa mép (`positionPercent = 50` khi `landscape`), không dùng vị trí dọc của màn dọc. Chế độ ngang mặc định bật (`KEY_LANDSCAPE` mặc định `true`).
@@ -1448,3 +1626,233 @@
 ### Kiểm chứng
 - Ngoặc `{`/`}` cân bằng ở `FloatBallService.kt` (1110/1110), ngoặc tròn 3827/3827.
 - Trên máy: mở menu vòng cung đủ 12 ô, xem cả 12 nút cùng độ mờ; thử thêm/bớt ô; thử khi tắt Trợ năng (nút hiện nền tối, không mờ); kéo bóng nổi khi menu mở xem menu đi theo.
+
+## v44 — Nhấn giữ ô trống hiện bút + chọn ô tạm bôi đen + nút sửa chỉ hiện khi chọn
+
+### Yêu cầu (đã làm)
+- Nhấn giữ ô trống trong bảng tiện ích và bảng thanh bên: nút nổi là icon bút của chế độ sửa, không còn là dấu cộng.
+- Nhấn nút bút: vào chế độ sửa, ô trống đó được tạm tô đen (bo góc nhẹ, viền trắng).
+- Trong chế độ sửa, chạm ô trống khác thì ô đen chuyển sang ô đó.
+- Mở chế độ sửa từ nhấn giữ bóng nổi hoặc vuốt mép thanh bên: chưa có ô đen, thêm mới vào ô trống đầu tiên như cũ; chạm ô trống nào thì ô đó tô đen.
+- Có ô đen mà nhấn "+" trong hộp công cụ: mục mới thay vào đúng ô đó, ô đen biến mất.
+- Có ô đen mà chạm vào widget/app đã có: ô đen bỏ đi, mục đó được chọn.
+- Chế độ bút mặc định: chỉ mục được chạm mới hiện nút xoá / tỉ lệ / di chuyển. Chế độ chỉ xoá, chỉ tỉ lệ, chỉ di chuyển: mọi mục hiện nút tương ứng.
+- Nút của mục được chọn nổi trên các mục khác.
+- Nhấn nút di chuyển ở chế độ bút: mọi mục hiện nút di chuyển để đổi nhanh mục cần di chuyển; đóng hộp di chuyển (hoặc nhấn lại nút của mục đang di chuyển) thì về chế độ cũ.
+
+### Thay đổi trong mã
+- `FloatBallService`: thêm `popupEditCellPosition`, `popupSelectedItemId`, `popupMoveAll`, `popupBlankCells`, `popupItemHolders`, `popupItemData`.
+- `populateWidgetList`: ghi nhớ ô trống và holder từng mục; ô đã có mục thì bỏ chọn; ô trống nhận chạm để `selectPopupEditCell`.
+- `enterPanelEditMode(cell)` nhận ô cần chọn; `exitPanelEditMode` đặt lại mọi trạng thái chọn.
+- `createPopupItem`: thêm lớp trong suốt bắt chạm để chọn mục (`onPopupItemTapped`) thay cho việc hiện nút ngay.
+- `applyPopupItemControls` thay `showPopupItemControls`: chọn nút theo chế độ, nâng `elevation` cho mục được chọn và cho holder.
+- `onPopupMoveTap` + `openPopupMoveDialog`: đổi nhanh mục cần di chuyển.
+- `showInlineEditButton` (trước là `showInlineAddButton`): icon `pencil`, mở chế độ sửa tại ô.
+- Nút "+" trong hộp công cụ dùng `popupEditCellPosition` nếu có.
+- `PanelEditDialogs.isMoveShowing()`.
+
+### Chưa làm
+- Chưa biên dịch trên máy này (không có JDK/Android SDK).
+
+### Kiểm chứng
+- Ngoặc `{`/`}` cân bằng ở `FloatBallService.kt` (1210/1210) và `PanelEditDialogs.kt` (98/98).
+- Trên máy: nhấn giữ ô trống xem nút bút; chạm bút rồi chạm ô trống khác; nhấn "+" khi có ô đen; chạm widget khi có ô đen; xem nút chỉ hiện ở mục được chạm; nhấn nút di chuyển để đổi mục.
+
+## v45 — Xem trước bảng kéo được trong phạm vi + đổi tab/kéo dài mép của bảng thanh bên
+
+### Yêu cầu (đã làm)
+- Xem trước bảng trong cài đặt vẫn vẽ theo tỉ lệ đã chọn, nhưng kéo được lên/xuống/trái/phải bên trong phạm vi bảng, nên mục nằm ngoài phạm vi vẫn sửa/xoá được như lúc mở bảng thật.
+- Kéo từ mép vào khi bảng thanh bên đang mở: đổi sang tab kế tiếp nếu có từ 2 bảng trở lên; nếu chỉ 1 bảng thì không làm gì.
+- Nhấn giữ vùng mép ngoài của nút thanh bên: vào chế độ sửa; nhấn giữ lần nữa để thoát. Nhấn bóng nổi tạm thời cũng thoát chế độ sửa.
+
+### Thay đổi trong mã
+- `WidgetPanelSettingsActivity`: `renderPreview` thay hai `ScrollView` lồng nhau bằng `previewViewport` (khung nhìn đúng phạm vi bảng) và `previewContent` (lưới giữ tỉ lệ). Thêm `applyPreviewPan()`, `previewPanX/Y`, `previewPanCenter`, `previewPanPage`.
+- Viewport đo nội dung không giới hạn chiều cao, chặn cha cuộn khi đang kéo, kéo để dịch nội dung và kẹp trong biên; đổi bảng thì về giữa/trên.
+- `FloatBallService`: `beginEdgePanelDragInternal` gọi `switchToNextSidePanel()` thay cho vào chế độ sửa; `switchToNextSidePanel()` dựng lại bảng vẫn bám mép, giữ `sidePanelOpen`.
+- Thêm `toggleSidePanelEditMode()` / `toggleSidePanelEditModeInternal()`.
+- `EdgeSidebar`: thêm `longPressRunnable`, `longPressFired`, `isOuterEdge()`; nhấn giữ ở dải ngoài của thanh mới kích hoạt, kéo hoặc nhấc tay thì huỷ.
+
+### Chưa làm
+- Chưa biên dịch và chưa chạy trên máy (không có JDK/Android SDK).
+
+### Kiểm chứng
+- Ngoặc `{`/`}` cân bằng: `WidgetPanelSettingsActivity.kt` 349/349, `EdgeSidebar.kt` 205/205, `FloatBallService.kt` 1215/1215.
+- Trên máy: đặt phạm vi bảng nhỏ hơn nội dung rồi kéo phần xem trước; mở bảng thanh bên có 2 bảng rồi kéo mép lần hai; thử với 1 bảng; nhấn giữ mép ngoài thanh để vào/thoát sửa; nhấn bóng nổi để thoát sửa.
+
+## v46 — Bóng nổi thành nút "+" khi sửa + thoát sửa bằng nhấn giữ/chạm ngoài 2 lần
+
+### Yêu cầu (đã làm)
+- Vào chế độ sửa từ bảng thanh bên (nhấn giữ mép ngoài thanh) phải hiện đủ bóng nổi và hộp công cụ.
+- Trong chế độ sửa, bóng nổi tạm ẩn, thay bằng nút "+" nền xanh bo tròn.
+- Nhấn nút "+": thêm widget/app/lối tắt/hành động. Kéo nút "+": di chuyển nút, hộp công cụ đi theo ở trên. Nhấn giữ nút "+": thoát chế độ sửa.
+- Nhấn giữ ô đen đang chọn hoặc widget/app/lối tắt đang chọn: thoát chế độ sửa.
+- Chạm 2 lần liên tiếp ra ngoài bảng khi đang sửa: lưu và thoát (một lần chạm chỉ hiện nhắc).
+- Bỏ nút "+" trong hộp công cụ (đã chuyển xuống nút bóng nổi).
+- Áp dụng cho cả bảng tiện ích và bảng thanh bên.
+
+### Thay đổi trong mã
+- `FloatBallIconView`: thêm `addState`, `setAddState()`, `drawAddGlyph()`; `showFloatBall` đặt trạng thái theo `popupEditMode`.
+- `handleTap`: khi đang sửa thì mở `showPopupAddOptions` (ô đen nếu có, không thì ô trống đầu tiên) thay vì thoát sửa.
+- `enterPanelEditMode`: tạo bóng nếu thiếu, đưa lên trước, bật nút "+", rồi mới đồng bộ hộp công cụ; `exitPanelEditMode` tắt nút "+".
+- `enterSidePanelEditMode`: tạo bóng sau khi vào chế độ sửa, đưa lên trước, đặt vị trí, đồng bộ hộp công cụ.
+- `panelSwipeListener` ACTION_OUTSIDE: trong chế độ sửa, chạm lần hai trong thời gian double-tap thì `exitPanelEditMode()`; lần đầu hiện `panel_edit_tap_outside_hint`.
+- Nhấn giữ ô đen đang chọn hoặc mục đang chọn: `exitPanelEditMode()`.
+- `showPanelEditToolbar` / `refreshPanelEditToolbar` / `removePanelEditToolbar`: bỏ nút "+", bỏ `popupEditToolbarAdd`, `popupEditToolbarAddGlyph`.
+- `strings.xml`, `values-vi/strings.xml`: thêm `panel_edit_tap_outside_hint`.
+
+### Chưa làm
+- Chưa biên dịch và chưa chạy trên máy (không có JDK/Android SDK).
+
+### Kiểm chứng
+- Ngoặc `{`/`}` cân bằng: `FloatBallService.kt` 1222/1222, `EdgeSidebar.kt` 205/205.
+- Trên máy: nhấn giữ mép ngoài thanh khi bảng thanh bên mở; xem nút "+" và hộp công cụ; nhấn "+" để thêm; kéo "+" xem hộp đi theo; nhấn giữ "+" và nhấn giữ ô đen để thoát; chạm ngoài 1 lần rồi 2 lần.
+
+## v47 — Trả bóng nổi về như cũ, nút "+" trong hộp công cụ, sửa vị trí hộp ở bảng thanh bên
+
+### Yêu cầu (đã làm)
+- Bóng nổi trở lại là bóng bình thường (không đổi thành nút "+"). Nhấn bóng khi đang sửa: lưu và thoát sửa như bản cũ.
+- Hộp công cụ thu gọn có 2 nút: trên là nút chế độ sửa đang chọn, dưới là nút "+" thêm widget/app/lối tắt/hành động. Mở rộng thì nút "+" nằm dưới cùng.
+- Lỗi: vào sửa rồi nhấn cử chỉ quay lại (back) để đóng bảng thì bóng nổi bị kẹt ở trạng thái cũ. Nay đóng bảng sẽ đặt lại trạng thái sửa và tạo lại bóng ở vị trí đã lưu với icon bình thường.
+- Bảng thanh bên: hộp công cụ đứng cạnh bóng, ở nửa màn hình đối diện bảng, không bị bảng che.
+- Ô đen được chọn: đen trong suốt 50% (`argb(128,0,0,0)`), viền trắng cũng trong suốt 50% (`argb(128,255,255,255)`).
+
+### Thay đổi trong mã
+- Xoá `FloatBallIconView.addState`, `setAddState()`, `drawAddGlyph()`, nhánh vẽ nút "+"; xoá mọi lời gọi `setAddState`.
+- `handleTap`: khi đang sửa thì gọi `exitPanelEditMode()`.
+- `showPanelEditToolbar`: tạo `popupEditToolbarAdd` (nút tròn xanh, glyph `plus`), mở `showPopupAddOptions` với ô đen hoặc ô trống đầu tiên; `refreshPanelEditToolbar` thêm nút "+" dưới các nút chế độ và tính lại chiều cao; `removePanelEditToolbar` xoá tham chiếu.
+- `updatePanelEditToolbarPosition`: khi `sidePanelToolsBallBorrowed()` thì đặt hộp cạnh bóng về phía nửa màn hình tự do, giữa theo chiều dọc.
+- `enterSidePanelEditMode`: đặt bóng vào nửa đối diện trước khi đồng bộ hộp công cụ; thử tạo lại bóng nếu vẫn thiếu.
+- `dialog.setOnDismissListener` (bảng): nhớ `wasEditing`, đặt lại ô/mục đã chọn và `editOutsideTapAt`; nếu đang sửa thì `removeFloatBall()` trước `keepFloatBallAvailable()` để bóng trở về vị trí lưu với icon thường.
+- `editCellBackground`: đổi màu nền và viền sang alpha 128.
+
+### Chưa làm
+- Chưa biên dịch và chưa chạy trên máy (không có JDK/Android SDK).
+
+### Kiểm chứng
+- Ngoặc `{`/`}` cân bằng: `FloatBallService.kt` 1232/1232; không còn tham chiếu `addState`/`setAddState`/`drawAddGlyph`.
+- Trên máy: vào sửa rồi nhấn back; xem bóng nổi về icon cũ; xem hộp công cụ có bút đang chọn và nút "+" bên dưới; nhấn bóng để thoát sửa; nhấn giữ mép ngoài thanh xem hộp công cụ nằm đối diện.
+
+## 2026-12-21 (3)
+
+### Yêu cầu
+- Kiểm tra sao lưu có lưu hết không.
+- "Khi chạm ngoài bảng" có thêm lựa chọn riêng cho bảng thanh bên; thanh trượt sáng hơn.
+- Cài mới giống ảnh: màu sắc, độ trong suốt, bật/tắt, cài đặt; lần đầu có sẵn widget nhạc của app, các bảng tạo sau để trống trừ khi nhấn copy.
+
+### Thay đổi trong mã
+- `AssistiveCore.kt`: thêm target `side` (`outside_panel_side`, `outside_side_action`) cho "Khi chạm ngoài bảng".
+- `AssistiveCore.kt`: mặc định mới `showPanelLabels = true`, `panelFreeMode = true`, `landscapeWidgetLayoutEnabled = true`.
+- `AssistiveCore.kt`: mặc định bảng thanh bên: 2 cột × 8 hàng, ô 80dp, phạm vi 2×6, bo góc 40dp, viền 0.5dp/25%, bật làm mờ trong phạm vi bảng.
+- `AssistiveCore.kt`: `seedFirstPanelWidget()` gắn widget nhạc của app (`GlassMusicWidget`, 2×2) vào bảng tiện ích đầu tiên đúng một lần lúc cài mới; `handleRestoreResult()` xử lý `REQUEST_SEED_BOARD`.
+- `MainActivity.kt`: gọi `AppPrefs.seedFirstPanelWidget(this)` trong `onResume`.
+- `FloatBallService.kt`: `outsidePanelMode()` dùng cài đặt riêng `side` khi bảng thanh bên đang mở.
+- `AdvancedSettingsActivity.kt`: thêm dòng "Bảng thanh bên" vào trang "Khi chạm ngoài bảng".
+- `EdgeSidebar.kt`: mặc định mới cho thanh bên (bật, màu 21/36/56, viền bật màu 124/190/255, dài 55dp, dày 5dp, vùng chạm 15dp; ngang: dài 50dp, dày 5dp, chạm 15dp, vị trí 30%); thanh trượt vị trí có rãnh trắng sáng và núm viền trắng.
+- `GlassUi.kt`: rãnh thanh trượt sáng hơn (alpha 72).
+
+### Chưa làm
+- Chưa biên dịch, chưa chạy máy (không có JDK/Android SDK).
+- Widget nhạc lần đầu cần hệ thống xác nhận bind một lần; nếu máy chặn thì bảng vẫn trống.
+
+## 2026-12-21 (4)
+
+### Yêu cầu
+- Cài mới KHÔNG tự bật bóng nổi, KHÔNG tự bật thanh bên; người mới bật thủ công.
+- Bảng đầu tiên lúc cài mới có cả Widget nhạc (2×2) và widget Âm lượng ngang (2×1) như ảnh.
+- Thêm hành động "Bật/tắt thanh bên" vào danh sách hành động.
+- Nâng phiên bản 0.3.0 → 0.4.0.
+
+### Thay đổi trong mã
+- `EdgeSidebarPrefs.enabled`: mặc định lại `false` (bóng nổi vốn đã mặc định `false`).
+- `AppPrefs.FIRST_PANEL_SEED`: danh sách 2 widget của app (`GlassMusicWidget` 2×2, `GlassVolumeHorizontalWidget` 2×1); `seedFirstPanelWidget()` gắn lần lượt, đếm bằng `first_panel_seeded_count`; người dùng cũ (đã có `portrait_panels` mà chưa seed) được bỏ qua.
+- `ActionDispatcher.TOGGLE_SIDEBAR = "toggle_sidebar"`: thêm vào `SELECTABLE_ACTION_IDS` và thứ tự hành động; bật khi chưa có quyền hiển thị trên ứng dụng khác thì báo lỗi, ngược lại bật/tắt và `EdgeSidebarHost.sync`.
+- `ActionGlyphView`: glyph `panel-right`; `QuickSettingsTiles`: trạng thái hoạt động + cần quyền overlay; `FloatBallService.launchExpansionShortcut`: đóng bảng trước khi đổi thanh bên.
+- Chuỗi `action_toggle_sidebar` cho cả `values` và `values-vi`.
+- `app/build.gradle.kts`: `versionCode 40`, `versionName "0.4.0"`.
+
+### Chưa làm
+- Chưa biên dịch, chưa chạy máy (không có JDK/Android SDK).
+- Lần cài mới có thể hiện hộp thoại xác nhận bind widget của hệ thống một lần.
+
+## 2026-12-22 (1)
+
+### Yêu cầu
+- Widget lần cài mới phải nằm trong bảng thanh bên (bảng riêng), không phải bảng tiện ích; tỉ lệ 2×2 cho widget nhạc (khung bìa tròn) và 2×1 cho widget âm lượng.
+- Bảng thanh bên lúc cài mới phải tồn tại (không bị dùng chung với bảng tiện ích).
+- Hoạt ảnh kéo từ mép để mở bảng thanh bên mượt hơn: bảng bám tay ngay, thả tay không giật, chuyển động chậm và nhẹ hơn một chút.
+- Thêm hiệu ứng khi kéo bảng thu về mép để đóng: bảng mờ dần khi về mép.
+
+### Thay đổi trong mã
+- `AppPrefs.savedSidePanelPages()`: lần cài mới lưu sẵn trang mặc định của bảng thanh bên (`portrait_side_panels`), nên bảng thanh bên có trang riêng.
+- `seedFirstPanelWidget()` / `addSeedWidget()` / `handleRestoreResult()`: gắn widget nhạc 2×2 và âm lượng 2×1 vào **bảng thanh bên** (`side = true`) thay vì bảng tiện ích.
+- `FloatBallService.prepareEdgePanelInternal()` + `EdgeSidebar`: lúc chạm xuống dải mép, bảng thanh bên được dựng sẵn ngoài mép (ẩn), nên lần di tay đầu tiên đã kéo được bảng; chạm không kéo thì bảng được bỏ.
+- `applySideSlide()`: thêm alpha cửa sổ `0.15 + 0.85 × tiến độ`, nên bảng mờ dần khi trượt về mép.
+- `animateSideSlide()`: dùng `ValueAnimator` có thể huỷ, thời lượng 240–280ms co theo quãng đường, `DecelerateInterpolator(1.5f)` khi mở và `1.1f` khi đóng.
+- `EdgeSidebar.nudgeStrip()`: dời dải bằng `translationX` thay vì `updateViewLayout` mỗi lần di tay; `releaseStrip()` cho dải trượt về chỗ cũ trong 180ms.
+- `FloatBallService.hideFloatBallForSidePanel()`: bóng nổi tạm rời chỗ khi bảng kéo ra đã mở xong (bảng dựng lúc chạm xuống không giấu bóng ngay).
+
+### Chưa làm
+- Chưa biên dịch, chưa chạy máy (không có JDK/Android SDK trên máy này).
+- Người dùng cũ đã có dữ liệu bảng sẽ không được gắn lại widget; cần xoá dữ liệu ứng dụng để thử lần cài mới.
+
+## 2026-12-22 (2)
+
+### Yêu cầu
+- Chế độ chỉnh nút riêng cho màn hình ngang không được đổi bảng: vẫn dùng bảng dọc, chỉ dùng bảng ngang khi bật "Bố cục riêng cho chế độ ngang" trong cài đặt bảng.
+- Thanh điều khiển: tắt một thanh không được đẩy nó xuống cuối hàng; bật lại phải về đúng chỗ; chỉ nhấn giữ di chuyển mới đổi thứ tự.
+- "Khi chạm ngoài bảng": gộp "Bảng mở rộng" với thanh trượt sáng thành một mục "Bảng mở rộng và thanh trượt sáng", dùng chung.
+- Màu nền: chạm bảng màu đề cử phải đổi tất cả (màu nhấn, thanh trượt, chữ, icon), rồi vẫn đổi riêng được; chọn bảng màu khác thì áp dụng lại cả bộ.
+- Đổi chữ "Khôi phục" thành "Khôi phục chủ đề đã chọn" (về màu của chủ đề đang chọn, không phải màu gốc lúc cài).
+- Thêm bảng màu "Đen trắng"; màu mặc định lúc cài vẫn là Aurora.
+
+### Thay đổi trong mã
+- `AppPrefs.panelUsesLandscape()`: dọc/ngang chỉ theo `landscapeWidgetLayoutEnabled`; `FloatBallService.usesLandscapeLayout()` dùng hàm này, bỏ phụ thuộc `EdgeSidebarPrefs.landscapeEnabled`.
+- `EdgeSidebarSettingsActivity`: tóm tắt bảng, danh sách chọn bảng, "Mở cài đặt bảng" dùng `panelUsesLandscape`; chú thích chế độ ngang ghi rõ bảng vẫn dùng chung.
+- `WidgetPanelSettingsActivity`: tab dọc/ngang và gạt "Bố cục riêng cho chế độ ngang" hiện cho cả bảng thanh bên.
+- `AppPrefs.expansionSliderOrder()` / `setExpansionSliderOrder()` + khóa `expansion_slider_order`: giữ thứ tự đủ 5 thanh, kể cả thanh đang tắt; `expansionSliders()` xếp theo thứ tự này, tự lưu thứ tự cũ lần đầu.
+- `ExpansionSettingsActivity`: hiển thị và kéo thả theo `expansionSliderOrder`.
+- `FloatBallService.outsidePanelMode()`: thêm `OverlaySurface.BRIGHTNESS` dùng chung lựa chọn với `"expansion"`; nhãn trong `AdvancedSettingsActivity` thành "Bảng mở rộng và thanh trượt sáng".
+- `AppThemes.apply()`: xóa màu đã đổi riêng (`resetThemeColors`) rồi áp cả bảng màu đề cử; thêm `AppTheme(key = "mono", label = "Đen trắng")`.
+- `AppPrefs.resetThemeDetails()`: bỏ màu nhấn/thanh trượt/chữ/icon đã đổi, giữ chủ đề và nền; `ThemeSettingsActivity` đổi tiêu đề và nút thành "Khôi phục chủ đề đã chọn".
+
+### Chưa làm
+- Chưa biên dịch, chưa chạy máy (không có JDK/Android SDK).
+
+## 2026-12-22 (3)
+
+### Yêu cầu
+- Hoạt ảnh mở/đóng bảng thanh bên khi kéo từ mép vẫn khựng; làm lại toàn bộ hoạt ảnh giống Smart Edge (vuốt từ mép, bảng bám tay, thả tay thì lò xo mềm).
+
+### Thay đổi trong mã
+- `FloatBallService.applySideSlide()`: bỏ việc dời cửa sổ (`WindowManager.LayoutParams.x`) và đổi `alpha`/`dimAmount` cửa sổ mỗi khung hình; giờ chỉ đặt `translationX` cho **nội dung** bảng (`popupSlideView`). Cửa sổ luôn đứng yên ở chỗ gắn mép, nên mỗi lần di tay chỉ là một phép dời khi vẽ, không relayout cửa sổ và không tính lại blur.
+- `showOverlayPanel()`: với bảng thanh bên, nền kính (`windowBackground`) được gắn vào `freeformContainer` (đi theo nội dung), nền cửa sổ để trong suốt; `popupSlideView` trỏ tới `freeformContainer`.
+- `sidePanelBlurSuspended`: blur nền và làm tối màn hình chờ đến khi bảng vào chỗ (`suspendSidePanelBlur()` / `resumeSidePanelBlur()` / `finishSidePanelOpen()`); khi đang trượt thì `dimAmount = 0` và blur = 0.
+- `animateSideSlide()`: đổi sang `androidx.dynamicanimation.SpringAnimation` (đã có trong `app/build.gradle.kts`) trên thuộc tính `sideSlideProgress`; mở dùng `STIFFNESS_LOW`, đóng dùng `STIFFNESS_MEDIUM`, `DAMPING_RATIO_NO_BOUNCY`; nhận vận tốc thả tay.
+- `endEdgePanelDragInternal(inwardPx, velocityPx)`: vuốt nhanh (|v| > 1,8 lần bề rộng bảng mỗi giây) quyết định mở/đóng, vuốt chậm thì theo vị trí (≥ 28 % thì mở).
+- `EdgeSidebar`: thêm `VelocityTracker` cho dải mép (`inwardVelocity()`), truyền vận tốc khi thả; `nudgeStrip()` chỉ ghi `translationX`, không tạo animator mỗi lần di tay.
+- `cancelEdgePanelDrag()`, `handleSideSlideTouch()` và danh sách đóng bảng dùng `sideSlideSpring`/`popupSlideView`/`sidePanelBlurSuspended` mới.
+
+### Chưa làm
+- Chưa biên dịch, chưa chạy máy (không có JDK/Android SDK).
+
+## 2026-12-22 (4)
+
+### Yêu cầu
+- Xoá toàn bộ phần quay màn hình và chụp màn hình: bỏ file, hành động, chuỗi, mã liên quan; chỉ còn ghi âm nền nhanh như trước; số file trở lại như cũ.
+- Nút tạm dừng/tiếp tục và đóng khi ghi âm nền đổi sang bóng nổi + hộp 2 nút giống hộp công cụ của chế độ sửa bảng tiện ích (cùng kích thước, màu, bo góc; không có mũi tên mở rộng). Bóng chạm để ẩn/hiện hộp, kéo để di chuyển, giữ cũng ẩn/hiện hộp. Khi bóng đang tắt/ẩn mà bắt đầu ghi âm thì bóng tạm hiện lên, ghi âm xong trả lại trạng thái cũ.
+- Bảng thanh bên: vùng mờ bị tràn ra ngoài bảng (ảnh người dùng), kéo đóng thì phần mờ còn lại; cần mượt nhưng không tràn mờ.
+
+### Thay đổi trong mã
+- Xoá `ScreenshotCapture.kt`, `QuickScreenRecordActivity.kt`; trả `BackgroundRecordingService.kt` và `RecordingSettingsActivity.kt` về bản trước khi thêm quay màn hình.
+- `AndroidManifest.xml`: bỏ `QuickScreenRecordActivity`, quyền `FOREGROUND_SERVICE_MEDIA_PROJECTION`, `foregroundServiceType` trở lại `microphone`.
+- `AssistiveCore.kt`: bỏ `SCREENSHOT`, `SCREEN_RECORDING`, các hàm `screenRecording*`, chuỗi `action_screenshot`/`screen_record*`; `ActionGlyphView`, `QuickSettingsTiles`, `SettingsScreen`, `FloatBallService` bỏ các nhánh tương ứng.
+- `BackgroundRecordingService`: bỏ thanh điều khiển riêng (`showControlBar`, `updatePauseButton`, `removeControlBar`, `controlButton` và các field). Trạng thái đi qua `FloatBallService.setRecordingControlsVisible(context, true, paused)` / `setRecordingControlsPaused()`.
+- `FloatBallService`: thêm `enterRecordingControls()`, `exitRecordingControls()`, `showRecordingToolbar()` (2 nút tròn: tạm dừng/tiếp tục, dừng), `updateRecordingPauseState()`, `updateRecordingToolbarPosition()` (luôn trên bóng, dưới bóng nếu sát mép trên), `toggleRecordingToolbar()`. Bóng chạm/giữ để ẩn/hiện hộp; kéo bóng thì hộp bám theo.
+- `showFloatBall()`: bỏ chặn khi đang ghi âm; khi `recordingControlsVisible` thì bỏ qua ẩn tạm, ẩn fullscreen và trạng thái tắt bóng.
+- `ACTION_RECORDING_STARTED` / `ACTION_RECORDING_PAUSED` (mới) / `ACTION_RECORDING_STOPPED`; `setRecordingControlsVisible()` tự bật service khi bóng đang tắt (có quyền overlay), nên bóng tạm vẫn hiện.
+- `applySideSlide()`: dời chính cửa sổ bảng (`WindowManager.LayoutParams.x`) thay vì `translationX` của nội dung. Kính, bo góc và blur luôn nằm đúng hình chữ nhật của bảng nên không tràn mờ; blur và làm tối vẫn tắt trong lúc trượt (`sidePanelBlurSuspended`) rồi bật lại khi bảng vào chỗ.
+- `showOverlayPanel()`: bỏ việc gắn nền kính vào `freeformContainer` và để nền cửa sổ trong suốt; nền kính trở lại cửa sổ như bản cũ.
+- `EdgeSidebar`: bỏ `setCovered()` (chỉ dùng cho chụp màn hình).
+
+### Chưa làm
+- Chưa biên dịch, chưa chạy máy (không có JDK/Android SDK trên máy này).

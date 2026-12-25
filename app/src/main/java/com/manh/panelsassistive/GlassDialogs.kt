@@ -53,15 +53,39 @@ object GlassDialogs {
         /** [windowType] is only set for service overlay sheets, never for activities. */
         fun show(windowType: Int? = null) {
             if (windowType != null) dialog.window?.setType(windowType)
-            val dismissAction = onDismiss
-            if (dismissAction != null) dialog.setOnDismissListener { dismissAction() }
+            // Read [onDismiss] when the sheet closes, not now: a caller that
+            // clears it before a rebuild must not get the old action.
+            dialog.setOnDismissListener { onDismiss?.invoke() }
             dialog.show()
             val metrics = dialog.context.resources.displayMetrics
             val width = minOf((metrics.widthPixels * widthFraction).toInt(), dp(dialog.context, 560))
             dialog.window?.setLayout(width, ViewGroup.LayoutParams.WRAP_CONTENT)
+            revealSheet(dialog)
         }
 
         fun dismiss() = dialog.dismiss()
+    }
+
+    /**
+     * Entry motion shared by every glass sheet, the same soft lift the panels
+     * use: fade in while easing out of a slight zoom, so a sheet never pops.
+     */
+    private fun revealSheet(dialog: Dialog) {
+        val root = dialog.window?.decorView ?: return
+        val animatorsOn = android.os.Build.VERSION.SDK_INT <
+            android.os.Build.VERSION_CODES.O ||
+            android.animation.ValueAnimator.areAnimatorsEnabled()
+        if (!animatorsOn) return
+        root.alpha = 0f
+        root.scaleX = 0.96f
+        root.scaleY = 0.96f
+        root.animate()
+            .alpha(1f)
+            .scaleX(1f)
+            .scaleY(1f)
+            .setDuration(180L)
+            .setInterpolator(android.view.animation.DecelerateInterpolator())
+            .start()
     }
 
     /** Opens an empty sheet; callers append their own controls to [Sheet.content]. */
@@ -71,8 +95,11 @@ object GlassDialogs {
         subtitle: String? = null,
         cancelLabel: String? = "Huỷ",
         closeButton: Boolean = false,
-        glyph: String? = null
-    ): Sheet = build(context, title, subtitle, Dialog(context), cancelLabel, closeButton, glyph)
+        glyph: String? = null,
+        dimAmount: Float = 0.6f
+    ): Sheet = build(
+        context, title, subtitle, Dialog(context), cancelLabel, closeButton, glyph, dimAmount
+    )
 
     /** Sheet hosted by a floating-panel overlay window instead of an activity. */
     fun sheetOverlay(
@@ -99,14 +126,15 @@ object GlassDialogs {
         dialog: Dialog,
         cancelLabel: String?,
         closeButton: Boolean,
-        glyph: String?
+        glyph: String?,
+        dimAmount: Float = 0.6f
     ): Sheet {
         dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
         dialog.window?.apply {
             setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
             addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
             val params = attributes
-            params.dimAmount = 0.6f
+            params.dimAmount = dimAmount
             attributes = params
             setGravity(Gravity.CENTER)
         }

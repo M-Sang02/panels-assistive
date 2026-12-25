@@ -225,7 +225,7 @@ class AdvancedSettingsActivity : Activity() {
     private fun outsideTouchEntryCard(): LinearLayout = GlassUi.glassCard(this).apply {
         val activity = this@AdvancedSettingsActivity
         addView(cardHeader("pointer", "Khi chạm ngoài bảng"))
-        addView(label("Cài cách đóng và thao tác ngoài cho từng bảng.", 13, GlassUi.TEXT_SECONDARY)
+        addView(label("Cài cách đóng và thao tác ngoài cho từng bảng, gồm bảng thanh bên.", 13, GlassUi.TEXT_SECONDARY)
             .apply { setPadding(0, dp(8), 0, dp(4)) })
         addView(LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -243,26 +243,28 @@ class AdvancedSettingsActivity : Activity() {
 
     private fun outsideTouchCard(): LinearLayout = GlassUi.glassCard(this).apply {
         val activity = this@AdvancedSettingsActivity
-        val choices = listOf(
-            Triple(
-                AppPrefs.OUTSIDE_PANEL_CLOSE_FIRST,
-                "Đóng bảng trước",
-                "Lần chạm hoặc vuốt ngoài chỉ đóng bảng. Cần chạm lần nữa để thao tác với ứng dụng."
-            ),
-            Triple(
-                AppPrefs.OUTSIDE_PANEL_DIRECT,
-                "Chạm ngoài để thao tác ngay",
-                "Bảng đóng và thao tác được chuyển xuống ứng dụng bên dưới."
-            ),
-            Triple(
-                AppPrefs.OUTSIDE_PANEL_CLOSE_ON_BALL,
-                "Đóng bằng nút bóng nổi",
-                "Chạm ngoài không đóng bảng; nhấn nút O/X trên bóng nổi để đóng."
-            )
+        val closeFirst = Triple(
+            AppPrefs.OUTSIDE_PANEL_CLOSE_FIRST,
+            "Đóng bảng trước",
+            "Lần chạm hoặc vuốt ngoài chỉ đóng bảng. Cần chạm lần nữa để thao tác với ứng dụng."
+        )
+        val direct = Triple(
+            AppPrefs.OUTSIDE_PANEL_DIRECT,
+            "Chạm ngoài để thao tác ngay",
+            "Bảng đóng và thao tác được chuyển xuống ứng dụng bên dưới."
+        )
+        // The side panel closes by sliding it into the screen edge, so it keeps
+        // a third choice. The other panels have only the two tap choices.
+        val slideToEdge = Triple(
+            AppPrefs.OUTSIDE_PANEL_CLOSE_ON_BALL,
+            "Trượt bảng vào mép để đóng",
+            "Chạm ngoài không đóng bảng; trượt bảng vào mép màn hình để đóng."
         )
         listOf(
             "widgets" to "Bảng tiện ích",
-            "expansion" to "Bảng mở rộng",
+            "side" to "Bảng thanh bên",
+            // The light slider shares the expansion panel choice.
+            "expansion" to "Bảng mở rộng và thanh trượt sáng",
             "radial" to "Menu vòng cung"
         ).forEach { (target, title) ->
             val enabled = AppPrefs.outsidePanelAppliesTo(activity, target)
@@ -272,6 +274,11 @@ class AdvancedSettingsActivity : Activity() {
             }.apply { text = title; setTextColor(GlassUi.TEXT_PRIMARY) })
             if (enabled) {
                 val selected = AppPrefs.outsidePanelAction(activity, target)
+                val choices = if (target == "side") {
+                    listOf(closeFirst, direct, slideToEdge)
+                } else {
+                    listOf(closeFirst, direct)
+                }
                 choices.forEach { (value, choiceTitle, description) ->
                     val active = selected == value
                     addView(LinearLayout(activity).apply {

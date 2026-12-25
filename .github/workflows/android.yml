@@ -17,6 +17,8 @@ jobs:
           distribution: temurin
           java-version: "17"
       - uses: gradle/actions/setup-gradle@v4
+      - name: Check signing key
+        run: keytool -list -v -keystore keystore/panels-release.p12 -storetype PKCS12 -storepass PanelsAssist2026 | grep -E "Alias name|SHA256:"
       - name: Assemble debug APK
         run: bash gradlew --no-daemon assembleDebug
       - name: Upload debug APK

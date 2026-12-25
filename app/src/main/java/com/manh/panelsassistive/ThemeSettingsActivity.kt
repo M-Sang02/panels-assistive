@@ -45,7 +45,10 @@ class ThemeSettingsActivity : Activity() {
 
     private fun paletteCard(): LinearLayout = GlassUi.glassCard(this).apply {
         addView(cardHeader("mountain", "Màu nền"))
-        addView(hint("Đổi nền trang, nền bảng nổi và màu thanh trạng thái. Màu nhấn được chọn riêng bên dưới."))
+        addView(hint(
+            "Chạm một bảng màu đề cử để đổi tất cả: nền, màu nhấn, thanh trượt, chữ và icon. " +
+                "Sau đó vẫn đổi riêng từng màu ở dưới được; chạm bảng màu khác sẽ áp dụng lại cả bộ."
+        ))
 
         val current = AppThemes.current(this@ThemeSettingsActivity)
         AppThemes.ALL.forEach { theme ->
@@ -53,7 +56,7 @@ class ThemeSettingsActivity : Activity() {
         }
         addView(customBackgroundRow(current))
 
-        addView(hint("Bảng màu chỉ đổi nền; màu nhấn đã chọn sẽ được giữ nguyên."))
+        addView(hint("Màu khác chỉ đổi nền; các màu đang dùng được giữ nguyên."))
     }
 
     private fun customBackgroundRow(current: AppTheme): LinearLayout {
@@ -183,17 +186,25 @@ class ThemeSettingsActivity : Activity() {
     }
 
     private fun resetCard(): LinearLayout = GlassUi.glassCard(this).apply {
-        addView(cardHeader("rotate-ccw", "Khôi phục"))
-        addView(hint("Xoá màu nhấn tùy chỉnh cùng màu thanh trượt, chữ và icon đã chọn."))
+        addView(cardHeader("rotate-ccw", "Khôi phục chủ đề đã chọn"))
+        addView(hint(
+            "Bỏ các màu đã đổi riêng. Màu nhấn, thanh trượt, chữ và icon trở về đúng " +
+                "chủ đề bạn đang chọn, không phải màu lúc mới cài."
+        ))
         addView(GlassUi.actionButton(
             this@ThemeSettingsActivity,
-            "Đưa màu về mặc định"
+            "Khôi phục chủ đề đã chọn"
         ) {
-            AppPrefs.resetThemeColors(this@ThemeSettingsActivity)
+            AppPrefs.resetThemeDetails(this@ThemeSettingsActivity)
             GlassUi.applyTheme(this@ThemeSettingsActivity)
             refreshChrome()
+            GlassWidgets.refreshAll(this@ThemeSettingsActivity)
             render()
-            Toast.makeText(this@ThemeSettingsActivity, "Đã khôi phục màu mặc định", Toast.LENGTH_SHORT).show()
+            Toast.makeText(
+                this@ThemeSettingsActivity,
+                "Đã khôi phục chủ đề đã chọn",
+                Toast.LENGTH_SHORT
+            ).show()
         })
     }
 
@@ -353,15 +364,9 @@ class ThemeSettingsActivity : Activity() {
                 render()
             })
         })
-        addView(GlassUi.actionButton(
-            this@ThemeSettingsActivity,
-            "Icon riêng cho app / lối tắt"
-        ) {
-            startActivity(Intent(this@ThemeSettingsActivity, IconOverrideActivity::class.java))
-        })
         addView(hint(
-            "Icon riêng được lưu trong máy. Nhấn vào một app hoặc lối tắt để thay bằng ảnh " +
-                "hoặc một icon trong gói."
+            "Icon riêng không còn quản lý chung ở đây. Nhấn giữ một app, lối tắt hoặc hành " +
+                "động trong bảng để đổi icon và tên riêng cho đúng mục đó."
         ))
     }
 

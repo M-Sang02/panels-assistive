@@ -17,6 +17,8 @@ import android.widget.Toast
 
 class ExpansionSettingsActivity : Activity() {
     private var pageScrollY = 0
+    /** Pencil mode of the shortcut grid: a tap edits the icon instead of launching. */
+    private var iconEditMode = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -77,11 +79,11 @@ class ExpansionSettingsActivity : Activity() {
         addView(row)
     }
 
-    /** All five slider keys in saved order; missing keys go to the end. */
-    private fun sliderOrder(): List<String> {
-        val saved = AppPrefs.expansionSliders(this)
-        return (saved + AppPrefs.EXPANSION_SLIDER_KEYS).distinct()
-    }
+    /**
+     * All five slider keys in saved order, hidden ones included, so a bar keeps
+     * its place while it is switched off.
+     */
+    private fun sliderOrder(): List<String> = AppPrefs.expansionSliderOrder(this)
 
     /** One vertical bar cell: icon, name (up to two lines), switch, drag handle. */
     private fun sliderCell(key: String): View {
@@ -198,7 +200,7 @@ class ExpansionSettingsActivity : Activity() {
         if (fromIndex < 0 || toIndex < 0 || fromIndex == toIndex) return
         val moved = list.removeAt(fromIndex)
         list.add(toIndex, moved)
-        AppPrefs.setExpansionSliders(this, list)
+        AppPrefs.setExpansionSliderOrder(this, list)
         render()
     }
 
@@ -269,8 +271,24 @@ class ExpansionSettingsActivity : Activity() {
     }
 
     private fun shortcutCard(): LinearLayout = GlassUi.glassCard(this).apply {
-        addView(cardHeader("grid-2x2", "Lối tắt bảng"))
-        addView(hint("Lưới 8 ô (4 trên, 4 dưới). Nhấn ô trống để thêm. Nút x ở góc trên bên phải để xoá. Giữ ô để đổi chỗ."))
+        addView(LinearLayout(this@ExpansionSettingsActivity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(cardHeader("grid-2x2", "Lối tắt bảng"), LinearLayout.LayoutParams(
+                0,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                1f
+            ))
+            addView(iconEditToggle())
+        })
+        addView(hint(
+            if (iconEditMode) {
+                "Chạm vào một lối tắt để đổi icon và tên riêng. Chạm lại bút để xong."
+            } else {
+                "Lưới 8 ô (4 trên, 4 dưới). Nhấn ô trống để thêm. Nút x ở góc trên bên phải để xoá. " +
+                    "Giữ ô để đổi chỗ. Bấm bút để sửa icon và tên từng ô."
+            }
+        ))
         addView(LinearLayout(this@ExpansionSettingsActivity).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -323,6 +341,27 @@ class ExpansionSettingsActivity : Activity() {
         }
     }
 
+    /** Pencil that turns the shortcut grid into an icon editor. */
+    private fun iconEditToggle(): View = FrameLayout(this).apply {
+        isClickable = true
+        isFocusable = true
+        contentDescription = if (iconEditMode) "Xong sửa icon" else "Sửa icon lối tắt"
+        addView(
+            LucideGlyphView(
+                this@ExpansionSettingsActivity,
+                if (iconEditMode) "pencil-off" else "pencil",
+                if (iconEditMode) GlassUi.ACCENT else GlassUi.TEXT_MUTED
+            ),
+            FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER)
+        )
+        setOnClickListener {
+            iconEditMode = !iconEditMode
+            render()
+        }
+    }.also {
+        it.layoutParams = LinearLayout.LayoutParams(dp(36), dp(36))
+    }
+
     /** One shortcut cell: icon on top, name (up to three lines), X top-right, grip bottom-left. */
     private fun shortcutCell(index: Int, shortcut: ExpansionShortcut?): View {
         val cell = FrameLayout(this).apply {
@@ -330,8 +369,19 @@ class ExpansionSettingsActivity : Activity() {
             background = GlassUi.glassSurface(this@ExpansionSettingsActivity, 14)
             isClickable = true
             isFocusable = true
-            contentDescription = shortcut?.label ?: "Ô lối tắt trống ${index + 1}"
-            setOnClickListener { launchPicker(index) }
+            contentDescription = shortcut?.let {
+                AppPrefs.panelItemDisplayLabel(
+                    this@ExpansionSettingsActivity,
+                    PANEL_SCOPE_EXPANSION,
+                    it.type,
+                    it.value,
+                    it.label,
+                    it.labelOverride
+                )
+            } ?: "Ô lối tắt trống ${index + 1}"
+            setOnClickListener {
+                if (iconEditMode && shortcut != null) openItemIconDialog(index) else launchPicker(index)
+            }
         }
         val body = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -343,7 +393,14 @@ class ExpansionSettingsActivity : Activity() {
                     LinearLayout.LayoutParams(dp(24), dp(24))
                 )
                 addView(TextView(this@ExpansionSettingsActivity).apply {
-                    text = shortcut.label
+                    text = AppPrefs.panelItemDisplayLabel(
+                        this@ExpansionSettingsActivity,
+                        PANEL_SCOPE_EXPANSION,
+                        shortcut.type,
+                        shortcut.value,
+                        shortcut.label,
+                        shortcut.labelOverride
+                    )
                     textSize = 10f
                     maxLines = 3
                     ellipsize = android.text.TextUtils.TruncateAt.END
@@ -567,13 +624,13 @@ class ExpansionSettingsActivity : Activity() {
     }
 
     private fun moveSlider(key: String, delta: Int) {
-        val keys = AppPrefs.expansionSliders(this).toMutableList()
+        val keys = AppPrefs.expansionSliderOrder(this).toMutableList()
         val from = keys.indexOf(key)
         val to = from + delta
         if (from < 0 || to !in keys.indices) return
         val moved = keys.removeAt(from)
         keys.add(to, moved)
-        AppPrefs.setExpansionSliders(this, keys)
+        AppPrefs.setExpansionSliderOrder(this, keys)
         render()
     }
 
@@ -639,7 +696,10 @@ class ExpansionSettingsActivity : Activity() {
     }
 
     private fun shortcutIcon(shortcut: ExpansionShortcut): View {
-        if (shortcut.type == PanelItemType.ACTION) {
+        val artwork = shortcut.iconOverride?.let {
+            it.startsWith("IMG|") || it.startsWith("PACK|")
+        } == true
+        if (shortcut.type == PanelItemType.ACTION && !artwork) {
             return ActionGlyphView(this, shortcut.value, GlassUi.ACCENT)
         }
         return ImageView(this).apply {
@@ -654,11 +714,30 @@ class ExpansionSettingsActivity : Activity() {
                     )
                     else -> null
                 }
-                setImageDrawable(icon ?: packageManager.getDefaultActivityIcon())
+                val fallback = icon ?: packageManager.getDefaultActivityIcon()
+                setImageDrawable(
+                    IconPacks.resolvePanel(
+                        this@ExpansionSettingsActivity,
+                        PANEL_SCOPE_EXPANSION,
+                        shortcut.iconOverride,
+                        shortcut.type,
+                        shortcut.value,
+                        fallback,
+                        dp(24)
+                    ) ?: fallback
+                )
             } catch (error: Exception) {
                 setImageResource(android.R.drawable.sym_def_app_icon)
             }
         }
+    }
+
+    /** Opens the small icon + name sheet for one shortcut slot. */
+    private fun openItemIconDialog(slot: Int) {
+        startActivity(Intent(this, ItemIconActivity::class.java).apply {
+            putExtra(ItemIconActivity.EXTRA_SCOPE, PANEL_SCOPE_EXPANSION)
+            putExtra(ItemIconActivity.EXTRA_EXPANSION_SLOT, slot)
+        })
     }
 
     private fun glyphButton(icon: String, description: String, onClick: () -> Unit): FrameLayout =

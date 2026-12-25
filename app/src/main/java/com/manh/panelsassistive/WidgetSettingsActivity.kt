@@ -118,8 +118,11 @@ class WidgetSettingsActivity : Activity() {
                 "Khi đã có nội dung, chạm mở màn hình xem: phóng to tuỳ ý, kéo ngang để ảnh " +
                 "mờ dần rồi đổi khi đang 100%, thông tin QR là trang cuối; ảnh xem cuối cùng " +
                 "sẽ hiện ra widget; chạm giữ để chia sẻ, sửa hoặc sao chép thông tin. Ảnh nền " +
-                "trong suốt được nền kính bám theo hình ảnh.",
-            GlassImageWidget::class.java
+                "trong suốt được nền kính bám theo hình ảnh. Nút bánh răng cạnh tên widget " +
+                "chọn cách phóng to: toàn màn hình (mặc định) hoặc trong cửa sổ nổi.",
+            GlassImageWidget::class.java,
+            settingsHint = "Cách phóng to ảnh khi chạm widget",
+            onOpenSettings = { showImageViewModeDialog() }
         ))
         root.addView(musicCard())
         root.addView(widgetColorCard())
@@ -135,7 +138,9 @@ class WidgetSettingsActivity : Activity() {
         badgeGlyph: String = "smartphone",
         appHint: String = "Chọn ứng dụng",
         lunarBadge: Boolean = false,
-        onPickApp: (() -> Unit)? = null
+        onPickApp: (() -> Unit)? = null,
+        settingsHint: String? = null,
+        onOpenSettings: (() -> Unit)? = null
     ): LinearLayout = GlassUi.glassCard(this).apply {
         addView(LinearLayout(this@WidgetSettingsActivity).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -153,6 +158,14 @@ class WidgetSettingsActivity : Activity() {
             }
             if (onPickApp != null) {
                 addView(appBadge(assignedPackage, badgeGlyph, appHint, onPickApp))
+            }
+            if (onOpenSettings != null) {
+                addView(glyphBadge(
+                    "settings",
+                    settingsHint ?: "Cài đặt",
+                    AppPrefs.imageWidgetViewMode(this@WidgetSettingsActivity) ==
+                        AppPrefs.IMAGE_VIEW_FLOATING
+                ) { onOpenSettings() })
             }
         })
         addView(hint(description))
@@ -224,8 +237,47 @@ class WidgetSettingsActivity : Activity() {
         layoutParams = LinearLayout.LayoutParams(dp(42), dp(42)).apply { marginStart = dp(6) }
     }
 
-    /** The calendar button on the clock card: show or hide the lunar line. */
-    private fun showLunarDialog() {
+    /**
+     * The gear on the image card: how a tap on the widget enlarges the picture.
+     * Both choices apply to every image / QR card.
+     */
+    private fun showImageViewModeDialog() {
+        val floating = AppPrefs.imageWidgetViewMode(this) == AppPrefs.IMAGE_VIEW_FLOATING
+        GlassDialogs.show(
+            this,
+            "Phóng to ảnh",
+            listOf(
+                GlassDialogs.Item(
+                    id = "fullscreen",
+                    label = "Phóng to ảnh toàn màn hình",
+                    caption = "Chạm widget mở màn hình lớn, vuốt để đổi ảnh",
+                    glyph = "fullscreen",
+                    selected = !floating
+                ),
+                GlassDialogs.Item(
+                    id = "floating",
+                    label = "Phóng to trong cửa sổ nổi",
+                    caption = "Mặc định: khung ảnh ở giữa màn hình, kéo thả thu phóng, có " +
+                        "nút đổi ảnh và chia sẻ",
+                    glyph = "app-window",
+                    selected = floating
+                )
+            ),
+            "Chạm widget ảnh / mã QR sẽ mở ảnh theo cách này"
+        ) { item ->
+            val mode = if (item.id == "floating") {
+                AppPrefs.IMAGE_VIEW_FLOATING
+            } else {
+                AppPrefs.IMAGE_VIEW_FULLSCREEN
+            }
+            AppPrefs.setImageWidgetViewMode(this, mode)
+            // The widget's tap intent follows the mode, so repaint every card.
+            GlassWidgets.refreshAll(this)
+            render()
+        }
+    }
+
+    /** The calendar button on the clock card: show or hide the lunar line. */    private fun showLunarDialog() {
         val sheet = GlassDialogs.sheet(
             this,
             "Âm lịch",

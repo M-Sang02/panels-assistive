@@ -234,6 +234,9 @@ internal object PanelEditDialogs {
         moveDialog?.dismiss()
     }
 
+    /** True while the move card is on screen. */
+    fun isMoveShowing(): Boolean = moveDialog?.isShowing == true
+
     /**
      * Step used by the move dialog's arrows: half a cell, whole cells or any
      * custom fraction, so items can sit between grid lines.

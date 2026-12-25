@@ -15,6 +15,7 @@ import android.graphics.Outline
 import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Typeface
+import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
 import android.net.Uri
@@ -29,6 +30,7 @@ import android.view.ScaleGestureDetector
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewOutlineProvider
+import android.view.WindowManager
 import android.view.animation.DecelerateInterpolator
 import android.widget.EditText
 import android.widget.FrameLayout
@@ -85,6 +87,35 @@ class ImageWidgetActivity : Activity() {
             ImageWidgetMedia.deleteLegacyQr(this, widgetId)
         }
         render()
+        hidePanelBehind()
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        // The panel stepped aside for this editor, so it comes back now, with
+        // the pictures that were just added.
+        if (FloatBallService.running) {
+            runCatching {
+                startService(Intent(this, FloatBallService::class.java).apply {
+                    action = FloatBallService.ACTION_REFRESH_WIDGETS
+                })
+            }
+        }
+    }
+
+    /**
+     * The panel is an overlay window, so it sits above this editor and above
+     * the photo picker. It is hidden until the editor closes.
+     */
+    private fun hidePanelBehind() {
+        if (!AppPrefs.hasOverlayPermission(this) || !FloatBallService.running) return
+        window.decorView.postDelayed({
+            runCatching {
+                startService(Intent(this, FloatBallService::class.java).apply {
+                    action = FloatBallService.ACTION_HIDE_POPUP_TEMPORARY
+                })
+            }
+        }, 120L)
     }
 
     @Deprecated("Keeps the sheet in control of its own back steps")
@@ -187,8 +218,8 @@ class ImageWidgetActivity : Activity() {
     private fun imageSection(panel: LinearLayout, uris: List<String>) {
         val qr = AppPrefs.imageWidgetQr(this, widgetId)
         panel.addView(hint(
-            "Ảnh hiện trong widget theo đúng thứ tự này. Chạm widget để xem toàn màn " +
-                "hình, phóng to và vuốt đổi ảnh khi đã thu về 100%."
+            "Ảnh hiện trong widget theo đúng thứ tự này. Chạm widget để phóng to ảnh " +
+                "trong cửa sổ nổi, vuốt đổi ảnh khi đã thu về 100%."
         ))
         panel.addView(GlassUi.cardTitle(this, "Ảnh trong widget (${uris.size})"))
         uris.forEachIndexed { index, value ->
@@ -740,6 +771,10 @@ class ImageViewerActivity : Activity() {
     private lateinit var image: ImageView
     private lateinit var ghost: ImageView
     private lateinit var counter: TextView
+    private lateinit var topBar: LinearLayout
+    private lateinit var toolsBox: LinearLayout
+    /** Tools and top bar show at first; one tap on the picture hides them. */
+    private var chromeVisible = true
     private var bitmap: Bitmap? = null
     private var infoBitmap: Bitmap? = null
     private var fadeToken = 0
@@ -844,7 +879,7 @@ class ImageViewerActivity : Activity() {
             Gravity.CENTER
         ))
 
-        val topBar = LinearLayout(this).apply {
+        topBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(12), statusBarHeight() + dp(6), dp(12), dp(6))
@@ -871,25 +906,65 @@ class ImageViewerActivity : Activity() {
             Gravity.TOP
         ))
 
-        val tip = TextView(this).apply {
-            text = if (info != null) {
-                "Vuốt sang trái để xem thông tin · chạm giữ để chia sẻ hoặc sửa"
-            } else {
-                "Chạm giữ để chia sẻ hoặc sửa · kéo ngang để đổi ảnh khi đang 100%"
-            }
-            textSize = 11f
-            setTextColor(GlassUi.TEXT_MUTED)
-            includeFontPadding = false
-            gravity = Gravity.CENTER
-            setPadding(dp(16), dp(6), dp(16), dp(6))
-        }
-        root.addView(tip, FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT,
+        // One box of icon buttons, like the ColorOS viewer: arrows, edit, share.
+        toolsBox = buildToolsBox()
+        root.addView(toolsBox, FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT,
-            Gravity.BOTTOM
-        ).apply { bottomMargin = dp(18) })
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+        ).apply { bottomMargin = dp(34) })
 
         setContentView(root)
+    }
+
+    private fun buildToolsBox(): LinearLayout = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER
+        setPadding(dp(5), dp(5), dp(5), dp(5))
+        background = GlassUi.glassSurface(this@ImageViewerActivity, 22)
+        addView(toolButton("chevron-left", "Ảnh trước") { step(-1) })
+        addView(toolButton("pencil", "Sửa ảnh") { openEditor(qrForm = isInfoPage()) })
+        addView(toolButton("share-2", "Chia sẻ") {
+            if (isInfoPage()) shareInfo() else shareImage()
+        })
+        addView(toolButton("chevron-right", "Ảnh sau") { step(1) })
+    }
+
+    private fun toolButton(glyph: String, hint: String, onClick: () -> Unit): FrameLayout =
+        FrameLayout(this).apply {
+            background = GlassUi.glassSurface(this@ImageViewerActivity, 16)
+            isClickable = true
+            isFocusable = true
+            contentDescription = hint
+            addView(
+                LucideGlyphView(this@ImageViewerActivity, glyph, GlassUi.TEXT_PRIMARY),
+                FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER)
+            )
+            setOnClickListener { onClick() }
+            layoutParams = LinearLayout.LayoutParams(dp(46), dp(46)).apply {
+                marginStart = dp(3)
+                marginEnd = dp(3)
+            }
+        }
+
+    /** Shows or hides the top bar and the tool box with one tap on the picture. */
+    private fun toggleChrome() {
+        chromeVisible = !chromeVisible
+        val target = if (chromeVisible) 1f else 0f
+        listOf(topBar, toolsBox).forEach { view ->
+            view.animate().cancel()
+            if (chromeVisible && view.visibility != View.VISIBLE) {
+                view.alpha = 0f
+                view.visibility = View.VISIBLE
+            }
+            view.animate()
+                .alpha(target)
+                .setDuration(160L)
+                .withEndAction {
+                    if (!chromeVisible) view.visibility = View.INVISIBLE
+                }
+                .start()
+        }
     }
 
     private fun prepareGestureDetectors() {
@@ -950,6 +1025,11 @@ class ImageViewerActivity : Activity() {
                     zoomBy(DOUBLE_TAP_ZOOM, e.x, e.y)
                 }
                 applyMatrix()
+                return true
+            }
+
+            override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
+                toggleChrome()
                 return true
             }
 
@@ -1284,6 +1364,336 @@ class ImageViewerActivity : Activity() {
     private fun statusBarHeight(): Int {
         val id = resources.getIdentifier("status_bar_height", "dimen", "android")
         return if (id > 0) resources.getDimensionPixelSize(id) else dp(24)
+    }
+
+    private fun dp(value: Int): Int = GlassUi.dp(this, value)
+}
+
+/**
+ * "Phóng to trong cửa sổ nổi": the picture sits in a small glass card in the
+ * middle of the screen instead of the full-screen viewer. The frame clips the
+ * picture round, pinch or double tap zooms, a drag moves it while zoomed, the
+ * arrows change picture, the share button sends the one on screen and the
+ * viewer button switches to the full-screen view of the same picture. A tap
+ * outside the card closes it.
+ */
+class ImageFloatingViewerActivity : Activity() {
+    companion object {
+        const val EXTRA_WIDGET_ID = "com.manh.panelsassistive.extra.IMAGE_WIDGET_ID"
+        private const val MAX_ZOOM = 8f
+        private const val DOUBLE_TAP_ZOOM = 2.5f
+        /** Time for the panel behind to leave before the card owns the screen. */
+        private const val PANEL_CLOSE_DELAY_MS = 140L
+    }
+
+    private var widgetId = AppWidgetManager.INVALID_APPWIDGET_ID
+    private var uris: List<String> = emptyList()
+    private var index = 0
+    private var coverChanged = false
+
+    private lateinit var frame: FrameLayout
+    private lateinit var image: ImageView
+    private lateinit var counter: TextView
+    private lateinit var prevButton: View
+    private lateinit var nextButton: View
+    private var bitmap: Bitmap? = null
+
+    private var baseScale = 1f
+    private var userScale = 1f
+    private var tx = 0f
+    private var ty = 0f
+    private lateinit var scaleDetector: ScaleGestureDetector
+    private lateinit var gestures: GestureDetector
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        widgetId = intent.getIntExtra(EXTRA_WIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
+        uris = AppPrefs.imageWidgetUris(this, widgetId)
+        if (widgetId == AppWidgetManager.INVALID_APPWIDGET_ID || uris.isEmpty()) {
+            finish()
+            return
+        }
+        // Continue at the picture the widget is showing, i.e. the last one seen.
+        index = AppPrefs.imageWidgetCover(this, widgetId)
+            ?.let { uris.indexOf(it) }
+            ?.takeIf { it >= 0 } ?: 0
+        window.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        window.statusBarColor = Color.TRANSPARENT
+        window.navigationBarColor = Color.TRANSPARENT
+        window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+        window.attributes = window.attributes.apply { dimAmount = 0.45f }
+        buildUi()
+        prepareGestures()
+        load(index)
+        closePanelsBehind()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        // The widget shows the picture the window settled on last.
+        if (coverChanged) {
+            coverChanged = false
+            GlassWidgets.refreshAll(this)
+        }
+    }
+
+    /**
+     * A tap can come from a card inside the side panel or the widget panel.
+     * Those overlay windows sit above activities, so they close first and the
+     * floating card is the only thing left on screen.
+     */
+    private fun closePanelsBehind() {
+        if (!AppPrefs.hasOverlayPermission(this) || !FloatBallService.running) return
+        window.decorView.postDelayed({
+            runCatching { FloatBallService.start(this, FloatBallService.ACTION_HIDE_POPUP) }
+        }, PANEL_CLOSE_DELAY_MS)
+    }
+
+    private fun buildUi() {
+        val root = FrameLayout(this).apply {
+            // A tap outside the card closes the window.
+            setOnClickListener { finish() }
+        }
+        val cardWidth = minOf((resources.displayMetrics.widthPixels * 0.90f).toInt(), dp(420))
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = GlassUi.glassSurface(this@ImageFloatingViewerActivity, 24)
+            setPadding(dp(12), dp(12), dp(12), dp(10))
+            isClickable = true
+            setOnClickListener { }
+        }
+        // The frame is as wide as it is tall, so the picture is never squeezed
+        // and the buttons stay right under it.
+        val side = (cardWidth - dp(24)).coerceAtLeast(dp(160))
+        frame = FrameLayout(this).apply {
+            background = GradientDrawable().apply {
+                setColor(Color.argb(30, 255, 255, 255))
+                cornerRadius = dp(18).toFloat()
+            }
+            clipToOutline = true
+            outlineProvider = object : ViewOutlineProvider() {
+                override fun getOutline(view: View, outline: Outline) {
+                    outline.setRoundRect(0, 0, view.width, view.height, dp(18).toFloat())
+                }
+            }
+        }
+        image = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.MATRIX
+            setBackgroundColor(Color.TRANSPARENT)
+            contentDescription = "Ảnh đang xem"
+        }
+        frame.addView(image, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT
+        ))
+        card.addView(frame, LinearLayout.LayoutParams(side, side))
+
+        counter = TextView(this).apply {
+            textSize = 12f
+            setTextColor(GlassUi.TEXT_SECONDARY)
+            includeFontPadding = false
+            gravity = Gravity.CENTER
+            setPadding(0, dp(8), 0, 0)
+        }
+        card.addView(counter, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        ))
+
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding(0, dp(8), 0, 0)
+        }
+        prevButton = roundButton("chevron-left", "Ảnh trước") { step(-1) }
+        nextButton = roundButton("chevron-right", "Ảnh sau") { step(1) }
+        row.addView(prevButton, LinearLayout.LayoutParams(dp(52), dp(44)))
+        // Second button: leave the card and zoom the same picture full screen.
+        row.addView(
+            roundButton("fullscreen", "Chuyển sang phóng to toàn màn hình") {
+                openFullScreen()
+            },
+            LinearLayout.LayoutParams(dp(52), dp(44)).apply { marginStart = dp(10) }
+        )
+        row.addView(
+            roundButton("share-2", "Chia sẻ ảnh đang xem") { shareCurrent() },
+            LinearLayout.LayoutParams(dp(52), dp(44)).apply { marginStart = dp(10) }
+        )
+        row.addView(
+            nextButton,
+            LinearLayout.LayoutParams(dp(52), dp(44)).apply { marginStart = dp(10) }
+        )
+        card.addView(row, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        ))
+
+        root.addView(card, FrameLayout.LayoutParams(
+            cardWidth,
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            Gravity.CENTER
+        ))
+        setContentView(root)
+    }
+
+    /**
+     * Moves the same picture to the full-screen viewer. The cover was written
+     * already, so the other viewer opens on the picture that is on screen now.
+     */
+    private fun openFullScreen() {
+        startActivity(
+            Intent(this, ImageViewerActivity::class.java)
+                .putExtra(ImageViewerActivity.EXTRA_WIDGET_ID, widgetId)
+        )
+        finish()
+    }
+
+    /** Round glass button with one Lucide glyph, like the viewer's top bar. */
+    private fun roundButton(glyph: String, hint: String, onClick: () -> Unit): FrameLayout =
+        FrameLayout(this).apply {
+            background = GlassUi.glassSurface(this@ImageFloatingViewerActivity, 14)
+            isClickable = true
+            isFocusable = true
+            contentDescription = hint
+            addView(
+                LucideGlyphView(this@ImageFloatingViewerActivity, glyph, GlassUi.TEXT_PRIMARY),
+                FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER)
+            )
+            setOnClickListener { onClick() }
+        }
+
+    private fun prepareGestures() {
+        scaleDetector = ScaleGestureDetector(this, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+            override fun onScale(detector: ScaleGestureDetector): Boolean {
+                zoomBy(detector.scaleFactor, detector.focusX, detector.focusY)
+                return true
+            }
+        })
+        gestures = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
+            override fun onDown(e: MotionEvent): Boolean = true
+
+            override fun onScroll(
+                e1: MotionEvent?,
+                e2: MotionEvent,
+                distanceX: Float,
+                distanceY: Float
+            ): Boolean {
+                // A drag only moves a zoomed picture; otherwise it belongs to
+                // the card, which does not scroll.
+                if (scaleDetector.isInProgress || userScale <= 1.01f) return false
+                pan(-distanceX, -distanceY)
+                return true
+            }
+
+            override fun onDoubleTap(e: MotionEvent): Boolean {
+                if (userScale > 1.01f) {
+                    userScale = 1f
+                    tx = 0f
+                    ty = 0f
+                } else {
+                    zoomBy(DOUBLE_TAP_ZOOM, e.x, e.y)
+                }
+                applyMatrix()
+                return true
+            }
+        })
+        image.setOnTouchListener { _, event ->
+            scaleDetector.onTouchEvent(event)
+            gestures.onTouchEvent(event)
+            true
+        }
+    }
+
+    private fun load(position: Int) {
+        index = position.coerceIn(0, max(0, uris.size - 1))
+        val screen = max(resources.displayMetrics.widthPixels, resources.displayMetrics.heightPixels)
+        val next = ImageWidgetMedia.loadBitmap(this, uris.getOrNull(index).orEmpty(), screen)
+        if (next == null) {
+            Toast.makeText(this, "Không mở được ảnh này.", Toast.LENGTH_SHORT).show()
+            if (bitmap == null) finish()
+            return
+        }
+        bitmap = next
+        userScale = 1f
+        tx = 0f
+        ty = 0f
+        image.setImageBitmap(next)
+        counter.text = "${index + 1} / ${uris.size}"
+        image.post { applyMatrix() }
+        val many = uris.size > 1
+        prevButton.alpha = if (many) 1f else 0.35f
+        nextButton.alpha = if (many) 1f else 0.35f
+        val shown = uris.getOrNull(index)
+        if (!shown.isNullOrBlank() && shown != AppPrefs.imageWidgetCover(this, widgetId)) {
+            AppPrefs.setImageWidgetCover(this, widgetId, shown)
+            coverChanged = true
+        }
+    }
+
+    private fun step(delta: Int) {
+        if (uris.size < 2) return
+        load((index + delta + uris.size) % uris.size)
+    }
+
+    private fun applyMatrix() {
+        val bmp = bitmap ?: return
+        val viewWidth = frame.width.coerceAtLeast(1).toFloat()
+        val viewHeight = frame.height.coerceAtLeast(1).toFloat()
+        baseScale = min(viewWidth / bmp.width, viewHeight / bmp.height)
+        val total = baseScale * userScale
+        val scaledWidth = bmp.width * total
+        val scaledHeight = bmp.height * total
+        tx = if (scaledWidth <= viewWidth) {
+            (viewWidth - scaledWidth) / 2f
+        } else {
+            tx.coerceIn(viewWidth - scaledWidth, 0f)
+        }
+        ty = if (scaledHeight <= viewHeight) {
+            (viewHeight - scaledHeight) / 2f
+        } else {
+            ty.coerceIn(viewHeight - scaledHeight, 0f)
+        }
+        image.imageMatrix = Matrix().apply {
+            setScale(total, total)
+            postTranslate(tx, ty)
+        }
+    }
+
+    private fun zoomBy(factor: Float, focusX: Float, focusY: Float) {
+        if (bitmap == null) return
+        val next = (userScale * factor).coerceIn(1f, MAX_ZOOM)
+        if (next == userScale) return
+        val applied = next / userScale
+        userScale = next
+        tx = focusX - (focusX - tx) * applied
+        ty = focusY - (focusY - ty) * applied
+        if (userScale <= 1.001f) {
+            userScale = 1f
+            tx = 0f
+            ty = 0f
+        }
+        applyMatrix()
+    }
+
+    private fun pan(dx: Float, dy: Float) {
+        tx += dx
+        ty += dy
+        applyMatrix()
+    }
+
+    /** Sends the picture on screen; the arrows pick which one that is. */
+    private fun shareCurrent() {
+        val value = uris.getOrNull(index) ?: return
+        val uri = if (value.contains("://")) {
+            Uri.parse(value)
+        } else {
+            FileProvider.getUriForFile(this, "$packageName.files", File(value))
+        }
+        val intent = Intent(Intent.ACTION_SEND)
+            .setType(contentResolver.getType(uri) ?: "image/*")
+            .putExtra(Intent.EXTRA_STREAM, uri)
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        startActivity(Intent.createChooser(intent, "Chia sẻ ảnh"))
     }
 
     private fun dp(value: Int): Int = GlassUi.dp(this, value)

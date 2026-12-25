@@ -217,8 +217,10 @@
             android:name=".ThemeSettingsActivity"
             android:exported="false" />
         <activity
-            android:name=".IconOverrideActivity"
-            android:exported="false" />
+            android:name=".ItemIconActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
         <activity
             android:name=".ExpansionSettingsActivity"
             android:exported="false" />
@@ -242,6 +244,12 @@
             android:exported="false"
             android:taskAffinity="${applicationId}.imageviewer"
             android:theme="@android:style/Theme.Black.NoTitleBar" />
+        <activity
+            android:name=".ImageFloatingViewerActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:taskAffinity="${applicationId}.imageviewer"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.files"

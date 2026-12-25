@@ -60,10 +60,14 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import androidx.dynamicanimation.animation.FloatPropertyCompat
+import androidx.dynamicanimation.animation.SpringAnimation
+import androidx.dynamicanimation.animation.SpringForce
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.function.Consumer
+import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.roundToInt
 
@@ -106,6 +110,20 @@ class FloatBallService : Service() {
     private var radialButtonsSeparateBlur = false
     private var popupList: GridLayout? = null
     private var popupAddButton: View? = null
+
+    /** The hold toolbox (or the empty-cell pencil) shown over the panel content. */
+    private var holdToolbarOverlay: View? = null
+    /** Empty cell picked in edit mode, painted black until something fills it. */
+    private var popupEditCellPosition = -1
+    /** Item whose controls are open while editing; null means none is picked. */
+    private var popupSelectedItemId: String? = null
+    /** True while every item shows its move handle for a quick target swap. */
+    private var popupMoveAll = false
+    /** Uptime of the first tap outside the panel while editing. */
+    private var editOutsideTapAt = 0L
+    private val popupBlankCells = mutableMapOf<Int, View>()
+    private val popupItemHolders = mutableMapOf<String, FrameLayout>()
+    private val popupItemData = mutableMapOf<String, PanelItem>()
     private var popupTemporarilyHidden = false
     private var hideRestore: Runnable? = null
     private var popupEditMode = false
@@ -114,16 +132,57 @@ class FloatBallService : Service() {
     private var popupEditToolbarParams: WindowManager.LayoutParams? = null
     private var popupEditToolbarArrow: LucideGlyphView? = null
     private var popupEditToolbarChoices: LinearLayout? = null
+    private var popupEditToolbarAdd: View? = null
     private var popupEditToolbarExpanded = false
     private var popupEditToolbarAbove = true
     private val popupEditToolbarButtons = mutableMapOf<PopupEditMode, View>()
     private val popupEditToolbarGlyphs = mutableMapOf<PopupEditMode, View>()
-    private var popupEditToolbarAdd: View? = null
-    private var popupEditToolbarAddGlyph: LucideGlyphView? = null
+    /** True while a background recording borrows the ball and its 2-button box. */
+    private var recordingControlsVisible = false
+    private var recordingPaused = false
+    /** Tap on the ball hides the box; a second tap shows it again. */
+    private var recordingToolbarHidden = false
+    private var recordingToolbar: LinearLayout? = null
+    private var recordingToolbarParams: WindowManager.LayoutParams? = null
+    private var recordingPauseButton: FrameLayout? = null
+    private var recordingPauseGlyph: LucideGlyphView? = null
     private var popupScroller: android.widget.HorizontalScrollView? = null
     private var popupViewport: ScrollView? = null
     /** True while the popup shows the side panel set and docks to one edge. */
     private var sidePanelOpen = false
+    /** Panel kind of the tiles currently drawn (widget / side / expansion). */
+    private var popupItemScope: String = PANEL_SCOPE_WIDGET
+    /** Page that owns the current tiles; null when the expansion panel is up. */
+    private var popupPageId: String? = null
+    /** Expansion slot of the current tile, or -1. */
+    private var popupExpansionSlot: Int = -1
+    /** True while an edge drag is building the side panel window off screen. */
+    private var sideDragOpening = false
+    /** True once the side panel is built off screen by a touch down. */
+    private var edgePanelPrepared = false
+    /** True while the touch-down prepare builds the panel, not a real open. */
+    private var sidePanelPreparing = false
+    /** Eased slide of the side panel, cancelled when a new one starts. */
+    private var sideSlideSpring: SpringAnimation? = null
+    /** Content view that slides; the side panel window itself never moves. */
+    private var popupSlideView: View? = null
+    /**
+     * Glass drawable drawn behind the sliding side panel content. It is a
+     * child of the sliding view, not the window background, so it travels with
+     * the panel and leaves no haze at the dock.
+     */
+    private var sideGlassDrawable: Drawable? = null
+    /** Finger speed tracker for a drag that starts on the panel itself. */
+    private var sideDragVelocity: android.view.VelocityTracker? = null
+    /** How far the side panel is slid in, 0 = fully hidden, 1 = open. */
+    private var sideSlideProgress = 1f
+    private var sideTouchDownX = 0f
+    private var sideTouchDownY = 0f
+    private var sideTouchSliding = false
+    /** True when an edge drag shows the panel straight at its dock. */
+    private var sidePanelDockedFromEdge = false
+    /** Window width of the side panel, used as the slide travel distance. */
+    private var sidePanelWidthPx = 0
     /** Full-screen still for the screen blur scope in the Trợ năng mode. */
     private var screenBlurBackdrop: ScreenBlurBackdrop? = null
     /** Panel dialog the backdrop belongs to, so a late dismissal cannot remove a newer one. */
@@ -150,7 +209,8 @@ class FloatBallService : Service() {
 
     private enum class OverlaySurface { NONE, WIDGETS, EXPANSION, BRIGHTNESS, RADIAL }
     private enum class IdlePresentation { NORMAL, FADE, PEEK, EDGE_BAR }
-    private enum class PopupEditMode { ALL, DELETE, RESIZE, MOVE }
+    /** ICON is the icon tool: it shrinks the box to one tool and picks a tile. */
+    private enum class PopupEditMode { ALL, DELETE, RESIZE, MOVE, ICON }
 
     private val torchCallback = object : CameraManager.TorchCallback() {
         override fun onTorchModeChanged(cameraId: String, enabled: Boolean) {
@@ -204,7 +264,10 @@ class FloatBallService : Service() {
         longPressTriggered = true
         handler.removeCallbacks(tapSequenceRunnable)
         tapCount = 0
-        if (radialMenuRoot != null) {
+        if (recordingControlsVisible) {
+            // Holding the ball does the same as a tap: show or hide the box.
+            toggleRecordingToolbar()
+        } else if (radialMenuRoot != null) {
             // Holding the ball while the arc menu is open goes to its settings.
             if (AppPrefs.radialMenuLongPressSettings(this)) {
                 openRadialMenuSettings()
@@ -252,6 +315,8 @@ class FloatBallService : Service() {
     override fun onCreate() {
         super.onCreate()
         running = true
+        instance = this
+        ActionDispatcher.dropEdgePanelActions(this)
         screenInteractive = getSystemService(android.os.PowerManager::class.java)?.isInteractive ?: true
         // Keep the level observers alive while the service runs so the volume
         // and brightness cards follow the hardware keys even after the launcher
@@ -362,6 +427,10 @@ class FloatBallService : Service() {
                 removePopup()
                 return START_STICKY
             }
+            ACTION_HIDE_POPUP_TEMPORARY -> {
+                hidePopupForActivity()
+                return START_STICKY
+            }
             ACTION_PAUSE_ACCESSIBILITY -> {
                 removePopup(stopIfEmpty = false)
                 handler.postDelayed({
@@ -391,17 +460,28 @@ class FloatBallService : Service() {
                 return START_STICKY
             }
             ACTION_RECORDING_STARTED -> {
-                removeFloatBall()
+                enterRecordingControls(
+                    intent.getBooleanExtra(EXTRA_RECORDING_PAUSED, false)
+                )
+                return START_STICKY
+            }
+            ACTION_RECORDING_PAUSED -> {
+                if (recordingControlsVisible) {
+                    recordingPaused = intent.getBooleanExtra(EXTRA_RECORDING_PAUSED, false)
+                    updateRecordingPauseState()
+                }
                 return START_STICKY
             }
             ACTION_RECORDING_STOPPED -> {
-                if (AppPrefs.floatBallEnabled(this)) {
-                    showFloatBall()
-                } else if (popup == null && !EdgeSidebarPrefs.enabled(this)) {
-                    stopSelf(startId)
-                    return START_NOT_STICKY
+                exitRecordingControls()
+                if (AppPrefs.floatBallEnabled(this) || EdgeSidebarPrefs.enabled(this) ||
+                    popup != null
+                ) {
+                    keepFloatBallAvailable()
+                    return START_STICKY
                 }
-                return START_STICKY
+                stopSelf(startId)
+                return START_NOT_STICKY
             }
             ACTION_CANCEL_HIDE -> {
                 hideRestore?.let { handler.removeCallbacks(it) }
@@ -544,6 +624,9 @@ class FloatBallService : Service() {
 
     override fun onDestroy() {
         running = false
+        if (instance === this) instance = null
+        recordingControlsVisible = false
+        removeRecordingToolbar()
         EdgeSidebarHost.release()
         cancelIdleTimer()
         cancelIdleAnimation()
@@ -712,9 +795,12 @@ class FloatBallService : Service() {
     }
 
     private fun showFloatBall(ignoreHidden: Boolean = false) {
-        if (floatBall != null || idleBarView != null || BackgroundRecordingService.isActive ||
-            floatBallSuppressed() || fullscreenHidesBall() ||
-            (!ignoreHidden && floatBallHidden())
+        if (floatBall != null || idleBarView != null) return
+        // A recording borrows the ball, so it shows even when the user hid or
+        // switched the ball off. The saved state comes back when it stops.
+        if (!recordingControlsVisible &&
+            (floatBallSuppressed() || fullscreenHidesBall() ||
+                (!ignoreHidden && floatBallHidden()))
         ) return
         val size = dp(AppPrefs.floatBallSize(this))
         val view = FloatBallIconView(this).apply {
@@ -736,11 +822,18 @@ class FloatBallService : Service() {
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            val position = AppPrefs.position(this@FloatBallService) ?: Pair(1f, 0.5f)
-            x = (position.first * maxX(size)).toInt()
-            y = safeTop() + (position.second * maxY(size)).toInt()
-            if (AppPrefs.floatBallEdgeHideEnabled(this@FloatBallService)) {
-                applyEdgeHide(this, size)
+            if (sidePanelToolsBallBorrowed()) {
+                // Side panel edit: park the ball in the free half so the panel
+                // window never covers it, wherever the ball was saved before.
+                x = borrowedBallX(size)
+                y = borrowedBallY(size)
+            } else {
+                val position = AppPrefs.position(this@FloatBallService) ?: Pair(1f, 0.5f)
+                x = (position.first * maxX(size)).toInt()
+                y = safeTop() + (position.second * maxY(size)).toInt()
+                if (AppPrefs.floatBallEdgeHideEnabled(this@FloatBallService)) {
+                    applyEdgeHide(this, size)
+                }
             }
         }
         rememberSnappedSide(params.x, size)
@@ -1123,27 +1216,32 @@ class FloatBallService : Service() {
                         (event.rawX - downRawX).toDouble(),
                         (event.rawY - downRawY).toDouble()
                     ) > ViewConfiguration.get(this).scaledTouchSlop
+                    // The side panel only borrows the ball as a tools handle;
+                    // its drag must not move the ball the user keeps on screen.
+                    val borrowed = sidePanelToolsBallBorrowed()
                     if (moved) {
-                        if (AppPrefs.snapToEdge(this)) {
-                            val sizePx = view.width.takeIf { it > 0 } ?: dp(AppPrefs.floatBallSize(this))
-                            params.x = if (params.x + sizePx / 2 < resources.displayMetrics.widthPixels / 2) {
-                                0
-                            } else {
-                                maxX(sizePx)
-                            }
-                            rememberSnappedSide(params.x, sizePx)
-                            updateAttachedBallPosition()
-                        } else {
-                            lastSnappedSideLeft = null
-                        }
                         idleRestingX = null
                         idleRestingY = null
-                        persistPosition(params, view.width.takeIf { it > 0 } ?: dp(AppPrefs.floatBallSize(this)))
-                        if (AppPrefs.floatBallEdgeHideEnabled(this)) {
-                            applyEdgeHide(params, view.width.takeIf { it > 0 } ?: dp(AppPrefs.floatBallSize(this)))
-                            updateAttachedBallPosition()
+                        if (!borrowed) {
+                            if (AppPrefs.snapToEdge(this)) {
+                                val sizePx = view.width.takeIf { it > 0 } ?: dp(AppPrefs.floatBallSize(this))
+                                params.x = if (params.x + sizePx / 2 < resources.displayMetrics.widthPixels / 2) {
+                                    0
+                                } else {
+                                    maxX(sizePx)
+                                }
+                                rememberSnappedSide(params.x, sizePx)
+                                updateAttachedBallPosition()
+                            } else {
+                                lastSnappedSideLeft = null
+                            }
+                            persistPosition(params, view.width.takeIf { it > 0 } ?: dp(AppPrefs.floatBallSize(this)))
+                            if (AppPrefs.floatBallEdgeHideEnabled(this)) {
+                                applyEdgeHide(params, view.width.takeIf { it > 0 } ?: dp(AppPrefs.floatBallSize(this)))
+                                updateAttachedBallPosition()
+                            }
+                            repositionRadialMenu()
                         }
-                        repositionRadialMenu()
                     } else {
                         handleTap()
                     }
@@ -1163,8 +1261,11 @@ class FloatBallService : Service() {
     }
 
     private fun handleTap() {
-        // First tap on the ball leaves edit mode and returns to the panel.
-        // The panel closes only on the next ball tap or an outside tap.
+        if (recordingControlsVisible) {
+            toggleRecordingToolbar()
+            return
+        }
+        // While editing, a tap on the ball saves and leaves edit mode, like before.
         if (isPanelEditActive()) {
             exitPanelEditMode()
             return
@@ -1224,6 +1325,8 @@ class FloatBallService : Service() {
 
     /** Triple tap while the panel is open jumps straight to the panel settings. */
     private fun openPanelSettingsFromPopup() {
+        // The triple tap belongs to the widget panel only, not the side panel.
+        if (sidePanelOpen) return
         if (!AppPrefs.quickPanelSettingsEnabled(this)) return
         val landscape = usesLandscapeLayout()
         removePopup()
@@ -1297,7 +1400,13 @@ class FloatBallService : Service() {
             removePopup()
             return
         }
+        // An edge drag builds the window off screen and slides it in instead of
+        // fading it in place.
+        val slideFromEdge = sidePanelOpen && sideDragOpening
         popupEditMode = false
+        popupEditCellPosition = -1
+        popupSelectedItemId = null
+        popupMoveAll = false
         startWidgetUpdates()
         val landscape = usesLandscapeLayout()
         val pages = AppPrefs.panelPages(this, landscape, sidePanelOpen)
@@ -1311,9 +1420,8 @@ class FloatBallService : Service() {
             AppPrefs.sidePanelEdge(this) == EDGE_SIDE_LEFT -> Gravity.CENTER_VERTICAL or Gravity.START
             else -> Gravity.CENTER_VERTICAL or Gravity.END
         }
-        val dockOffset = if (sidePanelOpen) {
-            if (AppPrefs.sidePanelEdge(this) == EDGE_SIDE_LEFT) dp(6) else -dp(6)
-        } else 0
+        // Positive x moves inward for both START and END gravity.
+        val dockOffset = if (sidePanelOpen) sideDockGap() else 0
         val root = FrameLayout(this).apply {
             elevation = dp(18).toFloat()
         }
@@ -1379,6 +1487,7 @@ class FloatBallService : Service() {
         } else {
             naturalWidth
         }
+        sidePanelWidthPx = if (sidePanelOpen) panelWidth else 0
         showOverlayPanel(
             root,
             panelWidth,
@@ -1387,7 +1496,8 @@ class FloatBallService : Service() {
             surface = OverlaySurface.WIDGETS,
             cornerDp = page.cornerDp,
             windowGravity = dockGravity,
-            windowX = dockOffset
+            windowX = dockOffset,
+            slideFromEdge = slideFromEdge
         )
         // Widget views are inflated only after the panel window is up, during the
         // open fade, so RemoteViews loading does not stall the first frame.
@@ -1400,18 +1510,412 @@ class FloatBallService : Service() {
         }, 32L)
     }
 
+    // --------------------------------------------------------- side panel slide
+
+    /** Window width the slide uses; the panel takes at most half the screen. */
+    private fun edgeSlideWidth(): Int {
+        if (sidePanelWidthPx > 0) return sidePanelWidthPx
+        val width = popupDialog?.window?.attributes?.width ?: 0
+        return if (width > 0) width else (resources.displayMetrics.widthPixels / 2).coerceAtLeast(1)
+    }
+
+    /**
+     * Gap between the open side panel and its screen edge, in pixels. A thick
+     * handle widens the gap, so the panel never covers the strip.
+     */
+    private fun sideDockGap(): Int = dp(EdgeSidebarPrefs.panelGapDp(this))
+
+    /** Raises the edge handle above the opened side panel. */
+    private fun raiseSideStripAbovePanel() {
+        if (!sidePanelOpen) return
+        EdgeSidebarHost.bringToFront(this)
+    }
+
+    /**
+     * The open side panel takes the whole half it docks to, so the ball steps
+     * aside. Called when a drag finishes opening the panel, because the panel
+     * was built during the touch down and kept the ball until now.
+     */
+    private fun hideFloatBallForSidePanel() {
+        if (!sidePanelOpen || popupEditMode) return
+        temporaryFloatBall = false
+        if (floatBall != null || idleBarView != null) removeFloatBall()
+    }
+
+    /**
+     * Places the side panel for a slide position: 0 hides it past the edge and
+     * 1 docks it.
+     *
+     * The whole window travels, so the window blur travels with it: the
+     * panel-scope background blur and the screen-scope blur behind both use the
+     * window bounds, so they sit under the panel at every position and are cut
+     * at the screen edge. Translating only the content left the blur behind at
+     * the dock as a haze while the panel slid away.
+     *
+     * A pull past either end is rubber-banded to a sixth of its distance, so
+     * the panel never tears away from the edge.
+     */
+    private fun applySideSlide(progress: Float) {
+        sideSlideProgress = progress.coerceIn(-0.1f, 1.1f)
+        // The glass is a child view; it moves with the window, never on its own.
+        popupSlideView?.translationX = 0f
+        if (!sidePanelOpen) return
+        val dialog = popupDialog ?: return
+        if (!dialog.isShowing) return
+        val window = dialog.window ?: return
+        val travel = when {
+            progress < 0f -> progress * 0.15f
+            progress > 1f -> 1f + (progress - 1f) * 0.15f
+            else -> progress
+        }
+        val hiddenPx = ((1f - travel) * edgeSlideWidth()).toInt()
+        // x grows inward for both START and END gravity, so the same value
+        // pushes the panel out past the edge on either side.
+        val attributes = window.attributes
+        attributes.x = sideDockGap() - hiddenPx
+        window.attributes = attributes
+    }
+
+    /** Slide position the spring reads and writes, in 0..1 panel widths. */
+    private val slideProgressProperty = object : FloatPropertyCompat<FloatBallService>(
+        "sidePanelSlide"
+    ) {
+        override fun getValue(target: FloatBallService): Float = target.sideSlideProgress
+
+        override fun setValue(target: FloatBallService, value: Float) {
+            target.applySideSlide(value)
+        }
+    }
+
+    /**
+     * Eases the panel to [target] with spring physics, so a release carries the
+     * finger speed and settles softly. [velocity] is in panel widths per second.
+     */
+    private fun animateSideSlide(
+        target: Float,
+        velocity: Float = 0f,
+        onEnd: () -> Unit
+    ) {
+        sideSlideSpring?.cancel()
+        sideSlideSpring = null
+        val goal = target.coerceIn(0f, 1f)
+        val animatorsOn = Build.VERSION.SDK_INT < Build.VERSION_CODES.O ||
+            android.animation.ValueAnimator.areAnimatorsEnabled()
+        if (popupSlideView == null || !animatorsOn) {
+            applySideSlide(goal)
+            onEnd()
+            return
+        }
+        val spring = SpringAnimation(this, slideProgressProperty)
+        spring.spring = SpringForce(goal).apply {
+            // Snappy and nearly bounce free: damping 0.86 with a high stiffness
+            // snaps to the dock and carries the release speed. Closing is a
+            // little firmer than opening.
+            stiffness = if (goal >= sideSlideProgress) {
+                SIDE_SPRING_STIFFNESS_OPEN
+            } else {
+                SIDE_SPRING_STIFFNESS_CLOSE
+            }
+            dampingRatio = SIDE_SPRING_DAMPING
+        }
+        spring.setStartValue(sideSlideProgress)
+        spring.setStartVelocity(velocity.coerceIn(-MAX_SLIDE_SPEED, MAX_SLIDE_SPEED))
+        spring.addEndListener { _, canceled, _, _ ->
+            if (sideSlideSpring === spring) sideSlideSpring = null
+            if (!canceled) {
+                // Pin the end value: a spring stops inside its threshold, so the
+                // dock or the closed end would otherwise stay a pixel short.
+                applySideSlide(goal)
+                onEnd()
+            }
+        }
+        sideSlideSpring = spring
+        spring.start()
+    }
+
+    /** Runs once the panel has settled open: ball away, strip up. */
+    private fun finishSidePanelOpen() {
+        raiseSideStripAbovePanel()
+        hideFloatBallForSidePanel()
+    }
+
+    /** Opens the side panel off screen so an edge drag can slide it in. */
+    private fun beginEdgePanelDragInternal(): Boolean {
+        // A second drag while the panel is open changes to the next side panel
+        // tab. With a single panel nothing happens.
+        if (sidePanelOpen && popupDialog?.isShowing == true) {
+            if (edgePanelPrepared) {
+                // The panel was built on touch down and is waiting off screen.
+                edgePanelPrepared = false
+                dockSidePanelAtOnce()
+                return true
+            }
+            switchToNextSidePanel()
+            return false
+        }
+        if (!prepareEdgePanelInternal()) return false
+        edgePanelPrepared = false
+        dockSidePanelAtOnce()
+        return true
+    }
+
+    /**
+     * Shows the side panel at once where it belongs: docked, 10dp off the edge,
+     * natively blurred. Sliding a fixed window in would leave the blur behind
+     * and let it spill outside the panel, so the panel is simply there when the
+     * drag starts and the finger only pulls it shut again.
+     */
+    private fun dockSidePanelAtOnce() {
+        sidePanelDockedFromEdge = true
+        applySideSlide(1f)
+    }
+
+    /**
+     * Builds the side panel off screen as the finger lands on the handle, so
+     * the first finger move already drags a ready panel instead of waiting for
+     * the window to be built. The panel stays at the edge and invisible.
+     */
+    private fun prepareEdgePanelInternal(): Boolean {
+        if (edgePanelPrepared) return true
+        if (sidePanelOpen && popupDialog?.isShowing == true) return false
+        if (popup != null || popupDialog?.isShowing == true) return false
+        if (!AppPrefs.hasOverlayPermission(this)) return false
+        // The panel leaves the same edge the handle sits on.
+        AppPrefs.setSidePanelEdge(
+            this,
+            if (EdgeSidebarPrefs.edge(this) == EdgeSidebarPrefs.EDGE_LEFT) EDGE_SIDE_LEFT else 1
+        )
+        EdgeSidebarPrefs.panelId(this).takeIf { it.isNotBlank() }?.let { chosen ->
+            AppPrefs.setCurrentPanel(this, usesLandscapeLayout(), chosen, true)
+        }
+        sideDragOpening = true
+        sidePanelPreparing = true
+        sidePanelOpen = true
+        // The panel is built hidden.
+        sideSlideProgress = 0f
+        showPopup()
+        sidePanelPreparing = false
+        sideDragOpening = false
+        if (popupDialog == null) {
+            sidePanelOpen = false
+            return false
+        }
+        applySideSlide(0f)
+        edgePanelPrepared = true
+        return true
+    }
+
+    private fun dragEdgePanelInternal(inwardPx: Float) {
+        if (popupDialog == null) return
+        // The panel is already at its final place: the finger moves the handle,
+        // not the panel, so the blur always sits under the panel itself.
+        if (sidePanelDockedFromEdge) return
+        applySideSlide(inwardPx / edgeSlideWidth())
+    }
+
+    private fun endEdgePanelDragInternal(inwardPx: Float, velocityPx: Float = 0f) {
+        edgePanelPrepared = false
+        if (popupDialog == null) return
+        if (sidePanelDockedFromEdge) {
+            // The panel is already open; a release just keeps it.
+            sidePanelDockedFromEdge = false
+            applySideSlide(1f)
+            finishSidePanelOpen()
+            return
+        }
+        val width = edgeSlideWidth().coerceAtLeast(1)
+        val progress = (inwardPx / width).coerceIn(0f, 1f)
+        // A flick wins over the distance, so a quick short swipe still opens
+        // and a quick push back still closes, like a normal spring sheet.
+        val speed = (velocityPx / width).coerceIn(-16f, 16f)
+        val open = if (abs(speed) > 1.8f) speed > 0f else progress >= 0.28f
+        if (open) {
+            animateSideSlide(1f, speed) { finishSidePanelOpen() }
+        } else {
+            animateSideSlide(0f, speed) { removePopup() }
+        }
+    }
+
+    private fun cancelEdgePanelDragInternal() {
+        edgePanelPrepared = false
+        if (popupDialog == null) return
+        if (sidePanelDockedFromEdge) {
+            sidePanelDockedFromEdge = false
+            removePopup()
+            return
+        }
+        animateSideSlide(0f) { removePopup() }
+    }
+
+    /**
+     * Next side panel tab with the panel still docked to its edge. A single
+     * panel leaves everything as it is.
+     */
+    private fun switchToNextSidePanel() {
+        if (!sidePanelOpen || popupDialog?.isShowing != true) return
+        val landscape = usesLandscapeLayout()
+        val pages = AppPrefs.panelPages(this, landscape, true)
+        if (pages.size < 2) return
+        val currentIndex = pages.indexOfFirst {
+            it.id == AppPrefs.currentPanelId(this, landscape, true)
+        }
+        val nextPage = pages[(currentIndex.coerceAtLeast(0) + 1) % pages.size]
+        AppPrefs.setCurrentPanel(this, landscape, nextPage.id, true)
+        if (popupEditMode) exitPanelEditMode()
+        // The window size and corner follow the page, so the panel is rebuilt.
+        removePopup(stopIfEmpty = false)
+        sidePanelOpen = true
+        sideDragOpening = false
+        sideSlideProgress = 1f
+        showPopup()
+        raiseSideStripAbovePanel()
+    }
+
+    /** Long press on the outer edge of the side handle toggles the panel tools. */
+    private fun toggleSidePanelEditModeInternal(): Boolean {
+        if (!sidePanelOpen || popupDialog?.isShowing != true) return false
+        if (popupEditMode) exitPanelEditMode() else enterSidePanelEditMode()
+        return true
+    }
+
+    private fun enterSidePanelEditMode() {
+        if (!sidePanelOpen || popupDialog?.isShowing != true) return
+        if (!popupEditMode) enterPanelEditMode() else syncPanelEditToolbar()
+        // The side panel hides the ball, so edit mode brings one back to hold
+        // the tools. It is parked on the half opposite the panel first.
+        if (floatBall == null) {
+            temporaryFloatBall = true
+            showFloatBall(ignoreHidden = true)
+        }
+        bringFloatBallToFront()
+        if (floatBall == null) {
+            temporaryFloatBall = true
+            showFloatBall(ignoreHidden = true)
+        }
+        placeBallForSidePanelTools()
+        syncPanelEditToolbar()
+        updatePanelEditToolbarPosition()
+    }
+
+    /** X of the ball parked in the free half, opposite the side panel. */
+    private fun borrowedBallX(size: Int): Int =
+        if (AppPrefs.sidePanelEdge(this) == EDGE_SIDE_LEFT) {
+            maxX(size) - dp(14)
+        } else {
+            dp(14)
+        }
+
+    /** Y of the ball parked in the free half, centred on the screen. */
+    private fun borrowedBallY(size: Int): Int =
+        ((resources.displayMetrics.heightPixels - size) / 2).coerceAtLeast(safeTop())
+
+    /** Parks the ball near the edge opposite the side panel. */
+    private fun placeBallForSidePanelTools() {
+        val params = floatBallParams ?: return
+        val size = params.width.takeIf { it > 0 } ?: dp(AppPrefs.floatBallSize(this))
+        params.x = borrowedBallX(size)
+        params.y = borrowedBallY(size)
+        updateAttachedBallPosition()
+        updatePanelEditToolbarPosition()
+    }
+
+    /**
+     * Container that watches panel touches before any child: a drag toward the
+     * docked edge slides the side panel out, in step with the finger.
+     */
+    private inner class EdgeSlideContainer(context: Context) : FrameLayout(context) {
+        override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+            if (watchesSideSlide() && handleSideSlideTouch(event)) return true
+            return super.dispatchTouchEvent(event)
+        }
+    }
+
+    private fun watchesSideSlide(): Boolean =
+        sidePanelOpen && popupDialog != null && !popupEditMode
+
+    private fun handleSideSlideTouch(event: MotionEvent): Boolean {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                sideTouchDownX = event.rawX
+                sideTouchDownY = event.rawY
+                sideTouchSliding = false
+                sideDragVelocity?.recycle()
+                sideDragVelocity = android.view.VelocityTracker.obtain().also {
+                    it.addMovement(event)
+                }
+                return false
+            }
+
+            MotionEvent.ACTION_MOVE -> {
+                sideDragVelocity?.addMovement(event)
+                val dx = event.rawX - sideTouchDownX
+                val dy = event.rawY - sideTouchDownY
+                // Positive when the finger moves toward the docked edge.
+                val toward = if (AppPrefs.sidePanelEdge(this) == EDGE_SIDE_LEFT) -dx else dx
+                if (!sideTouchSliding) {
+                    if (toward <= dp(12) || abs(toward) <= abs(dy)) return false
+                    sideTouchSliding = true
+                    // The finger takes over: drop any spring still running.
+                    sideSlideSpring?.cancel()
+                    sideSlideSpring = null
+                }
+                // Direct translation under the finger, no animation here.
+                applySideSlide(1f - toward / edgeSlideWidth())
+                return true
+            }
+
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                val edgeSpeed = sideSlideVelocity()
+                if (!sideTouchSliding) return false
+                sideTouchSliding = false
+                // Moving toward the edge closes, so the progress speed flips.
+                val progressSpeed = -edgeSpeed / edgeSlideWidth().coerceAtLeast(1)
+                if (event.actionMasked == MotionEvent.ACTION_CANCEL ||
+                    sideSlideProgress < 0.6f
+                ) {
+                    animateSideSlide(0f, progressSpeed) { removePopup() }
+                } else {
+                    animateSideSlide(1f, progressSpeed) { finishSidePanelOpen() }
+                }
+                return true
+            }
+        }
+        return false
+    }
+
+    /** Finger speed toward the docked edge, in pixels per second. */
+    private fun sideSlideVelocity(): Float {
+        val tracker = sideDragVelocity ?: return 0f
+        tracker.computeCurrentVelocity(1000)
+        val speed = if (AppPrefs.sidePanelEdge(this) == EDGE_SIDE_LEFT) {
+            -tracker.xVelocity
+        } else {
+            tracker.xVelocity
+        }
+        tracker.recycle()
+        sideDragVelocity = null
+        return speed
+    }
+
     private fun populateWidgetList(root: View? = popup) {
         if (root !is FrameLayout || popupList == null) return
         val grid = popupList ?: return
+        dismissHoldToolbar()
         popupAddButton?.let { button ->
             (button.parent as? ViewGroup)?.removeView(button)
             popupAddButton = null
         }
         grid.removeAllViews()
+        popupBlankCells.clear()
+        popupItemHolders.clear()
+        popupItemData.clear()
         val pages = AppPrefs.panelPages(this, usesLandscapeLayout(), sidePanelOpen)
         val page = pages.firstOrNull {
             it.id == AppPrefs.currentPanelId(this, usesLandscapeLayout(), sidePanelOpen)
         } ?: pages.first()
+        popupPageId = page.id
+        popupExpansionSlot = -1
+        popupItemScope = if (sidePanelOpen) PANEL_SCOPE_SIDE else PANEL_SCOPE_WIDGET
         grid.background = if (popupEditMode) {
             PanelEditDialogs.guideBackground(
                 this,
@@ -1480,7 +1984,14 @@ class FloatBallService : Service() {
                 if (labelRows > 0 && showLabels) {
                     val labelView = PanelEditDialogs.panelLabelView(
                         this@FloatBallService,
-                        item.label
+                        AppPrefs.panelItemDisplayLabel(
+                            this@FloatBallService,
+                            popupItemScope,
+                            item.type,
+                            item.value,
+                            item.label,
+                            item.labelOverride
+                        )
                     )
                     if (!popupEditMode) {
                         labelView.setOnClickListener {
@@ -1523,31 +2034,49 @@ class FloatBallService : Service() {
                 setMargins(dp(3), dp(3), dp(3), dp(3))
             }
             grid.addView(holder, params)
+            // Re-apply once the item has a holder, so the picked item can be
+            // lifted above its neighbours.
+            if (popupEditMode) {
+                popupItemHolders[item.id]?.let { applyPopupItemControls(it, item) }
+            }
+        }
+        // The picked cell stops being blank once something was added there.
+        if (popupEditCellPosition >= 0 && popupEditCellPosition in occupied) {
+            popupEditCellPosition = -1
+        }
+        if (popupSelectedItemId != null && page.items.none { it.id == popupSelectedItemId }) {
+            popupSelectedItemId = null
         }
         val slotCount = maxOf(rows, page.rows.coerceIn(1, 30)) * columns
         for (position in 0 until slotCount) {
             if (position in occupied) continue
             val row = position / columns
             val column = position % columns
-            var pressX = 0f
-            var pressY = 0f
             val blank = FrameLayout(this).apply {
                 isLongClickable = true
+                if (popupEditMode) {
+                    isClickable = true
+                    setOnClickListener { selectPopupEditCell(position) }
+                }
                 setOnTouchListener { _, event ->
                     panelSwipeListener.onTouch(this, event)
-                    if (event.actionMasked == MotionEvent.ACTION_DOWN ||
-                        event.actionMasked == MotionEvent.ACTION_MOVE
-                    ) {
-                        pressX = event.x
-                        pressY = event.y
-                    }
                     false
                 }
                 setOnLongClickListener {
-                    showInlineAddButton(root, this, position, pressX, pressY)
+                    if (popupEditMode) {
+                        // Long press on the black cell leaves edit mode.
+                        if (position == popupEditCellPosition) {
+                            exitPanelEditMode()
+                        } else {
+                            selectPopupEditCell(position)
+                        }
+                    } else {
+                        showInlineEditButton(this, position)
+                    }
                     true
                 }
             }
+            popupBlankCells[position] = blank
             grid.addView(blank, GridLayout.LayoutParams(
                 GridLayout.spec(row),
                 GridLayout.spec(column)
@@ -1557,6 +2086,7 @@ class FloatBallService : Service() {
                 setMargins(dp(3), dp(3), dp(3), dp(3))
             })
         }
+        applyEditCellHighlight()
     }
 
     private fun createPopupItem(
@@ -1592,6 +2122,11 @@ class FloatBallService : Service() {
                         panelSwipeListener.onTouch(this, event)
                         false
                     }
+                    // The widget keeps its own taps; the hold watch only
+                    // listens for a long press on any view inside it.
+                    if (!popupEditMode && AppPrefs.holdToolbox(this@FloatBallService)) {
+                        attachHoldWatch(this, wrapper, item)
+                    }
                 }
             } catch (error: RuntimeException) {
                 Log.e(TAG, "Unable to create widget view for $id", error)
@@ -1610,7 +2145,27 @@ class FloatBallService : Service() {
         ))
         if (popupEditMode) {
             blockWidgetTouches(content)
-            showPopupItemControls(wrapper, item)
+            // A transparent layer over the item turns a tap into a selection,
+            // so the item's controls stay hidden until it is picked.
+            wrapper.addView(FrameLayout(this).apply {
+                isClickable = true
+                setOnClickListener { onPopupItemTapped(item) }
+                // Long press on the picked item leaves edit mode.
+                setOnLongClickListener {
+                    if (item.id == popupSelectedItemId) {
+                        exitPanelEditMode()
+                    } else {
+                        onPopupItemTapped(item)
+                    }
+                    true
+                }
+            }, FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            ))
+            popupItemHolders[item.id] = wrapper
+            popupItemData[item.id] = item
+            applyPopupItemControls(wrapper, item)
         }
         return wrapper
     }
@@ -1753,10 +2308,19 @@ class FloatBallService : Service() {
                     gravity = Gravity.CENTER
                     if (rowIndex > 0) setPadding(0, dp(3), 0, 0)
                 }
-                rowShortcuts.forEach { (_, shortcut) ->
+                rowShortcuts.forEach { (slotIndex, shortcut) ->
                     val cell = FrameLayout(this).apply {
                         background = sliderTileBackground()
-                        val panelItem = PanelItem(shortcut.type, shortcut.value, shortcut.label)
+                        val panelItem = PanelItem(
+                            shortcut.type,
+                            shortcut.value,
+                            shortcut.label,
+                            iconOverride = shortcut.iconOverride,
+                            labelOverride = shortcut.labelOverride
+                        )
+                        popupItemScope = PANEL_SCOPE_EXPANSION
+                        popupPageId = null
+                        popupExpansionSlot = slotIndex
                         val shortcutView = createPanelShortcut(
                             panelItem,
                             tileWidthDp = 44,
@@ -1765,7 +2329,14 @@ class FloatBallService : Service() {
                         addView(shortcutView, FrameLayout.LayoutParams(
                             FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT
                         ))
-                        contentDescription = shortcut.label
+                        contentDescription = AppPrefs.panelItemDisplayLabel(
+                            this@FloatBallService,
+                            PANEL_SCOPE_EXPANSION,
+                            shortcut.type,
+                            shortcut.value,
+                            shortcut.label,
+                            shortcut.labelOverride
+                        )
                         // Expansion taps follow the auto-close preference; the
                         // block below replaces the panel-shortcut default tap.
                         shortcutView.setOnClickListener {
@@ -3361,9 +3932,7 @@ class FloatBallService : Service() {
             cornerRadius = dp(radiusDp).toFloat()
         }
 
-    private fun usesLandscapeLayout(): Boolean =
-        AppPrefs.landscapeWidgetLayoutEnabled(this) &&
-            resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+    private fun usesLandscapeLayout(): Boolean = AppPrefs.panelUsesLandscape(this)
 
     private fun showOverlayDialog(builder: AlertDialog.Builder) {
         val overlayType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -3375,6 +3944,20 @@ class FloatBallService : Service() {
         val dialog = builder.create()
         dialog.window?.setType(overlayType)
         dialog.show()
+    }
+
+    /**
+     * Steps the panel aside for a dialog activity that must not sit under it.
+     * The panel comes back on ACTION_REFRESH_WIDGETS, when that activity closes.
+     */
+    private fun hidePopupForActivity() {
+        if (popupDialog?.isShowing != true) return
+        popupTemporarilyHidden = true
+        screenBlurBackdrop?.detach()
+        screenBlurBackdrop = null
+        screenBlurBackdropPanel = null
+        popupDialog?.hide()
+        removePanelEditToolbar()
     }
 
     private fun openWidgetPicker(type: String, position: Int) {
@@ -3396,6 +3979,8 @@ class FloatBallService : Service() {
                 putExtra(WidgetPickerActivity.EXTRA_LANDSCAPE_LAYOUT, usesLandscapeLayout())
                 putExtra(WidgetPickerActivity.EXTRA_PANEL_ID, page.id)
                 putExtra(WidgetPickerActivity.EXTRA_POSITION, position)
+                // Items added from the side panel stay in the side panel set.
+                putExtra(WidgetPickerActivity.EXTRA_SIDE_PANEL, sidePanelOpen)
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             })
         } catch (error: Exception) {
@@ -3409,16 +3994,26 @@ class FloatBallService : Service() {
         }
     }
 
-    private fun enterPanelEditMode() {
+    private fun enterPanelEditMode(cell: Int = -1) {
         if (popupDialog?.isShowing != true) return
         popupEditMode = true
         popupEditModeKind = PopupEditMode.ALL
         popupEditToolbarExpanded = false
+        popupEditCellPosition = cell
+        popupSelectedItemId = null
+        popupMoveAll = false
+        popupAddButton?.let { button -> (button.parent as? ViewGroup)?.removeView(button) }
+        popupAddButton = null
         // Outside taps stay inside the panel window while editing, so they do
         // not close the panel or reach the app behind it.
         applyWidgetPanelOutsidePolicy()
         populateWidgetList()
         Toast.makeText(this, R.string.panel_edit_mode_enabled, Toast.LENGTH_SHORT).show()
+        // The ball is the add button here, so it must be on screen.
+        if (floatBall == null) {
+            temporaryFloatBall = true
+            showFloatBall(ignoreHidden = true)
+        }
         bringFloatBallToFront()
         syncPanelEditToolbar()
         scheduleIdleMode()
@@ -3430,11 +4025,20 @@ class FloatBallService : Service() {
         // from those saved values before leaving edit mode.
         popupEditMode = false
         popupEditModeKind = PopupEditMode.ALL
+        popupEditCellPosition = -1
+        popupSelectedItemId = null
+        popupMoveAll = false
+        editOutsideTapAt = 0L
         PanelEditDialogs.dismissMove()
         applyWidgetPanelOutsidePolicy()
         populateWidgetList()
         Toast.makeText(this, R.string.panel_edit_mode_disabled, Toast.LENGTH_SHORT).show()
         syncPanelEditToolbar()
+        // The ball only borrows the screen for the tools; the side panel keeps it hidden.
+        if (sidePanelOpen) {
+            temporaryFloatBall = false
+            if (floatBall != null || idleBarView != null) removeFloatBall()
+        }
         scheduleIdleMode()
     }
 
@@ -3482,6 +4086,10 @@ class FloatBallService : Service() {
 
     private fun isPanelEditActive(): Boolean =
         popupEditMode && popupDialog?.isShowing == true
+
+    /** True while the ball is only a handle for the side panel tools. */
+    private fun sidePanelToolsBallBorrowed(): Boolean =
+        sidePanelOpen && popupEditMode
 
     /**
      * Box width equals the ball; padding, arrow and buttons scale with it so
@@ -3541,7 +4149,9 @@ class FloatBallService : Service() {
             Triple(PopupEditMode.ALL, "pencil", R.string.edit_panel_items),
             Triple(PopupEditMode.DELETE, "x", R.string.remove_panel_item),
             Triple(PopupEditMode.RESIZE, "expand", R.string.resize_panel_item),
-            Triple(PopupEditMode.MOVE, "move", R.string.move_panel_item)
+            Triple(PopupEditMode.MOVE, "move", R.string.move_panel_item),
+            // Under the four tools: the icon tool, then the add button.
+            Triple(PopupEditMode.ICON, "image", R.string.panel_icon_tool)
         )
         options.forEachIndexed { index, (mode, glyph, description) ->
             val glyphView = LucideGlyphView(this@FloatBallService, glyph, Color.WHITE)
@@ -3551,14 +4161,24 @@ class FloatBallService : Service() {
                 isFocusable = true
                 addView(glyphView, FrameLayout.LayoutParams(glyphSize, glyphSize, Gravity.CENTER))
                 setOnClickListener {
+                    // In the icon tool the box is already down to this one
+                    // button, so a tap on it changes nothing.
+                    if (popupEditModeKind == PopupEditMode.ICON &&
+                        !popupEditToolbarExpanded
+                    ) return@setOnClickListener
                     if (!popupEditToolbarExpanded) {
                         togglePanelEditToolbar()
                         return@setOnClickListener
                     }
                     if (popupEditModeKind != mode) {
                         popupEditModeKind = mode
+                        popupMoveAll = false
+                        popupSelectedItemId = null
+                        PanelEditDialogs.dismissMove()
                         populateWidgetList()
                     }
+                    // The icon tool shows only itself and the add button, so
+                    // the box folds down to two buttons.
                     popupEditToolbarExpanded = false
                     refreshPanelEditToolbar()
                     updatePanelEditToolbarPosition()
@@ -3570,29 +4190,29 @@ class FloatBallService : Service() {
                 if (index > 0) topMargin = spacing
             })
         }
-        val addGlyph = LucideGlyphView(this@FloatBallService, "plus", Color.WHITE)
+        // The add button always sits below the picked tool, so adding a widget
+        // and switching tools stay in one box.
         val addButton = FrameLayout(this).apply {
             contentDescription = getString(R.string.add_panel_item)
             isClickable = true
             isFocusable = true
-            addView(addGlyph, FrameLayout.LayoutParams(glyphSize, glyphSize, Gravity.CENTER))
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.rgb(65, 155, 240))
+            }
+            addView(
+                LucideGlyphView(this@FloatBallService, "plus", Color.WHITE),
+                FrameLayout.LayoutParams(glyphSize, glyphSize, Gravity.CENTER)
+            )
             setOnClickListener {
-                if (!popupEditToolbarExpanded) {
-                    togglePanelEditToolbar()
-                    return@setOnClickListener
-                }
-                // Adding is an extra action, not an edit mode; keep the box open.
-                showPopupAddOptions(firstFreePopupCell())
+                showPopupAddOptions(
+                    popupEditCellPosition.takeIf { it >= 0 } ?: firstFreePopupCell()
+                )
             }
         }
-        popupEditToolbarAdd = addButton
-        popupEditToolbarAddGlyph = addGlyph
-        choices.addView(addButton, LinearLayout.LayoutParams(buttonSize, buttonSize).apply {
-            topMargin = spacing
-        })
         val params = WindowManager.LayoutParams(
             ballSize,
-            padding * 2 + arrowSize + spacing + buttonSize,
+            padding * 2 + arrowSize + spacing + buttonSize * 2 + spacing,
             overlayWindowType(),
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
@@ -3611,18 +4231,26 @@ class FloatBallService : Service() {
         popupEditToolbarParams = params
         popupEditToolbarArrow = arrow
         popupEditToolbarChoices = choices
+        popupEditToolbarAdd = addButton
         refreshPanelEditToolbar()
         updatePanelEditToolbarPosition()
     }
 
     private fun togglePanelEditToolbar() {
         if (!popupEditMode || popupDialog?.isShowing != true) return
+        // Opening the box again leaves the icon tool, so the four edit tools
+        // are reachable and the icon button is never a dead end.
+        if (!popupEditToolbarExpanded && popupEditModeKind == PopupEditMode.ICON) {
+            popupEditModeKind = PopupEditMode.ALL
+            popupSelectedItemId = null
+            populateWidgetList()
+        }
         popupEditToolbarExpanded = !popupEditToolbarExpanded
         refreshPanelEditToolbar()
         updatePanelEditToolbarPosition()
     }
 
-    /** Collapsed shows only the active tool; expanded stacks all tools plus add. */
+    /** Collapsed shows only the active tool; expanded stacks all tools. */
     private fun refreshPanelEditToolbar() {
         val column = popupEditToolbar as? LinearLayout ?: return
         val arrow = popupEditToolbarArrow ?: return
@@ -3641,9 +4269,16 @@ class FloatBallService : Service() {
             cornerRadius = ballSize / 2f
             setStroke(dp(1), Color.argb(150, 124, 190, 255))
         }
+        // ICON keeps one tool only: tapping a tile then asks for its icon.
+        val iconTool = popupEditModeKind == PopupEditMode.ICON
         popupEditToolbarButtons.entries.forEachIndexed { index, (mode, button) ->
             val selected = mode == popupEditModeKind
-            button.visibility = if (popupEditToolbarExpanded || selected) View.VISIBLE else View.GONE
+            val visible = if (iconTool) {
+                mode == PopupEditMode.ICON
+            } else {
+                popupEditToolbarExpanded || selected
+            }
+            button.visibility = if (visible) View.VISIBLE else View.GONE
             button.background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
                 setColor(
@@ -3661,22 +4296,6 @@ class FloatBallService : Service() {
             popupEditToolbarGlyphs[mode]?.layoutParams =
                 FrameLayout.LayoutParams(glyphSize, glyphSize, Gravity.CENTER)
         }
-        popupEditToolbarAdd?.let { button ->
-            button.visibility = if (popupEditToolbarExpanded) View.VISIBLE else View.GONE
-            button.background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(Color.argb(52, 224, 236, 255))
-                setStroke(dp(1), Color.argb(90, 124, 190, 255))
-            }
-            val lp = button.layoutParams as? LinearLayout.LayoutParams
-                ?: LinearLayout.LayoutParams(buttonSize, buttonSize)
-            lp.width = buttonSize
-            lp.height = buttonSize
-            lp.topMargin = spacing
-            button.layoutParams = lp
-            popupEditToolbarAddGlyph?.layoutParams =
-                FrameLayout.LayoutParams(glyphSize, glyphSize, Gravity.CENTER)
-        }
         val above = popupEditToolbarAbove
         arrow.setIconName(if (above) "chevron-up" else "chevron-down")
         arrow.contentDescription = getString(
@@ -3684,30 +4303,38 @@ class FloatBallService : Service() {
             else R.string.panel_edit_toolbar_expand
         )
         column.removeAllViews()
+        val addButton = popupEditToolbarAdd
+        val addParams = LinearLayout.LayoutParams(buttonSize, buttonSize).apply {
+            topMargin = spacing
+        }
         if (above) {
             column.addView(arrow, LinearLayout.LayoutParams(arrowSize, arrowSize))
             column.addView(choices, LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { topMargin = spacing })
+            if (addButton != null) column.addView(addButton, addParams)
         } else {
             column.addView(choices, LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ))
+            if (addButton != null) column.addView(addButton, addParams)
             column.addView(arrow, LinearLayout.LayoutParams(arrowSize, arrowSize).apply {
                 topMargin = spacing
             })
         }
-        val choiceCount = popupEditToolbarButtons.size + if (popupEditToolbarAdd != null) 1 else 0
-        val choicesHeight = if (popupEditToolbarExpanded) {
+        val choiceCount = if (iconTool) 1 else popupEditToolbarButtons.size
+        val choicesHeight = if (popupEditToolbarExpanded && !iconTool) {
             buttonSize * choiceCount + spacing * (choiceCount - 1).coerceAtLeast(0)
         } else {
             buttonSize
         }
+        // The add button keeps its own row under the tool buttons.
+        val addHeight = if (addButton != null) buttonSize + spacing else 0
         val params = popupEditToolbarParams ?: return
         params.width = ballSize
-        params.height = padding * 2 + arrowSize + spacing + choicesHeight
+        params.height = padding * 2 + arrowSize + spacing + choicesHeight + addHeight
         try {
             windowManager.updateViewLayout(column, params)
         } catch (error: IllegalArgumentException) {
@@ -3734,6 +4361,32 @@ class FloatBallService : Service() {
         val barWidth = params.width.takeIf { it > 0 } ?: ballSize
         val barHeight = params.height.takeIf { it > 0 } ?: dp(72)
         val gap = dp(8)
+        if (sidePanelToolsBallBorrowed()) {
+            // Side panel edit: the box stands beside the ball, inside the free
+            // half of the screen, so the docked panel never covers it.
+            val sideX = if (AppPrefs.sidePanelEdge(this) == EDGE_SIDE_LEFT) {
+                ball.x - barWidth - gap
+            } else {
+                ball.x + ballSize + gap
+            }.coerceIn(0, (metrics.widthPixels - barWidth).coerceAtLeast(0))
+            val sideY = (ball.y + ballSize / 2 - barHeight / 2).coerceIn(
+                safeTop(),
+                (metrics.heightPixels - barHeight).coerceAtLeast(safeTop())
+            )
+            if (params.x != sideX || params.y != sideY) {
+                params.x = sideX
+                params.y = sideY
+                changed = true
+            }
+            if (changed) {
+                try {
+                    windowManager.updateViewLayout(bar, params)
+                } catch (error: IllegalArgumentException) {
+                    Log.w(TAG, "Panel edit toolbar was removed while moving", error)
+                }
+            }
+            return
+        }
         val centerX = ball.x + ballSize / 2
         val x = (centerX - barWidth / 2)
             .coerceIn(0, (metrics.widthPixels - barWidth).coerceAtLeast(0))
@@ -3770,7 +4423,6 @@ class FloatBallService : Service() {
         popupEditToolbarArrow = null
         popupEditToolbarChoices = null
         popupEditToolbarAdd = null
-        popupEditToolbarAddGlyph = null
         popupEditToolbarButtons.clear()
         popupEditToolbarGlyphs.clear()
         try {
@@ -3780,17 +4432,303 @@ class FloatBallService : Service() {
         }
     }
 
-    private fun showPopupItemControls(itemView: FrameLayout, item: PanelItem) {
+    // ------------------------------------------------- recording quick controls
+
+    /** Shows the ball and its two-button box when a recording starts. */
+    private fun enterRecordingControls(paused: Boolean) {
+        recordingControlsVisible = true
+        recordingPaused = paused
+        recordingToolbarHidden = false
+        if (floatBall == null) showFloatBall(ignoreHidden = true)
+        showRecordingToolbar()
+        scheduleIdleMode()
+    }
+
+    /** Gives the ball back to the user's settings when the recording ends. */
+    private fun exitRecordingControls() {
+        recordingControlsVisible = false
+        recordingPaused = false
+        recordingToolbarHidden = false
+        removeRecordingToolbar()
+        if (!AppPrefs.floatBallEnabled(this) && floatBall != null) removeFloatBall()
+    }
+
+    /**
+     * Two-button box above the ball. It uses the same sizes, colours and rounded
+     * shape as the panel edit box, with no expand arrow because there are only
+     * two tools.
+     */
+    private fun showRecordingToolbar() {
+        if (!recordingControlsVisible) return
+        if (recordingToolbar != null) {
+            updateRecordingPauseState()
+            updateRecordingToolbarPosition()
+            applyRecordingToolbarVisibility()
+            return
+        }
+        val metrics = panelEditToolbarMetrics()
+        val ballSize = metrics[0]
+        val padding = metrics[1]
+        val buttonSize = metrics[2]
+        val spacing = metrics[4]
+        val glyphSize = metrics[5]
+        val column = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(padding, padding, padding, padding)
+            background = GradientDrawable().apply {
+                setColor(Color.argb(240, 10, 22, 38))
+                cornerRadius = ballSize / 2f
+                setStroke(dp(1), Color.argb(150, 124, 190, 255))
+            }
+        }
+        val pauseGlyph = LucideGlyphView(this, "pause", Color.WHITE)
+        val pauseButton = FrameLayout(this).apply {
+            background = recordingButtonBackground()
+            isClickable = true
+            isFocusable = true
+            addView(
+                pauseGlyph,
+                FrameLayout.LayoutParams(glyphSize, glyphSize, Gravity.CENTER)
+            )
+            setOnClickListener {
+                ActionDispatcher.performHapticFeedback(this@FloatBallService)
+                toggleRecordingPause()
+            }
+        }
+        column.addView(pauseButton, LinearLayout.LayoutParams(buttonSize, buttonSize))
+        val stopButton = FrameLayout(this).apply {
+            contentDescription = getString(R.string.recording_stop)
+            background = recordingButtonBackground()
+            isClickable = true
+            isFocusable = true
+            addView(
+                LucideGlyphView(this@FloatBallService, "square", Color.rgb(255, 122, 122)),
+                FrameLayout.LayoutParams(glyphSize, glyphSize, Gravity.CENTER)
+            )
+            setOnClickListener {
+                ActionDispatcher.performHapticFeedback(this@FloatBallService)
+                stopRecordingFromControls()
+            }
+        }
+        column.addView(
+            stopButton,
+            LinearLayout.LayoutParams(buttonSize, buttonSize).apply { topMargin = spacing }
+        )
+        val params = WindowManager.LayoutParams(
+            ballSize,
+            padding * 2 + buttonSize * 2 + spacing,
+            overlayWindowType(),
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+        }
+        try {
+            windowManager.addView(column, params)
+        } catch (error: Exception) {
+            Log.w(TAG, "Unable to show the recording controls", error)
+            return
+        }
+        recordingToolbar = column
+        recordingToolbarParams = params
+        recordingPauseButton = pauseButton
+        recordingPauseGlyph = pauseGlyph
+        updateRecordingPauseState()
+        updateRecordingToolbarPosition()
+    }
+
+    private fun recordingButtonBackground(): GradientDrawable = GradientDrawable().apply {
+        shape = GradientDrawable.OVAL
+        setColor(Color.argb(52, 224, 236, 255))
+        setStroke(dp(1), Color.argb(90, 124, 190, 255))
+    }
+
+    /** Pause and resume share one button; its glyph and label follow the state. */
+    private fun updateRecordingPauseState() {
+        val glyph = recordingPauseGlyph ?: return
+        val label = getString(
+            if (recordingPaused) R.string.recording_resume else R.string.recording_pause
+        )
+        glyph.setIconName(if (recordingPaused) "play" else "pause")
+        recordingPauseButton?.contentDescription = label
+    }
+
+    /** Keeps the box just above the ball, or below it near the top of the screen. */
+    private fun updateRecordingToolbarPosition() {
+        val bar = recordingToolbar ?: return
+        val params = recordingToolbarParams ?: return
+        val ball = floatBallParams ?: return
+        val metrics = resources.displayMetrics
+        val ballSize = ball.width.takeIf { it > 0 } ?: dp(AppPrefs.floatBallSize(this))
+        val barWidth = params.width.takeIf { it > 0 } ?: ballSize
+        val barHeight = params.height.takeIf { it > 0 } ?: dp(72)
+        val gap = dp(8)
+        val x = (ball.x + ballSize / 2 - barWidth / 2)
+            .coerceIn(0, (metrics.widthPixels - barWidth).coerceAtLeast(0))
+        val above = ball.y - gap - barHeight
+        val y = if (above >= safeTop()) {
+            above
+        } else {
+            (ball.y + ballSize + gap)
+                .coerceAtMost((metrics.heightPixels - barHeight).coerceAtLeast(0))
+        }
+        if (params.x == x && params.y == y) return
+        params.x = x
+        params.y = y
+        try {
+            windowManager.updateViewLayout(bar, params)
+        } catch (error: IllegalArgumentException) {
+            Log.w(TAG, "Recording controls were removed while moving", error)
+        }
+    }
+
+    /** Hides or shows the window itself; a view flag would not hide its window. */
+    private fun applyRecordingToolbarVisibility() {
+        val bar = recordingToolbar ?: return
+        val params = recordingToolbarParams ?: return
+        params.alpha = if (recordingToolbarHidden) 0f else 1f
+        params.flags = if (recordingToolbarHidden) {
+            params.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+        } else {
+            params.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
+        }
+        try {
+            windowManager.updateViewLayout(bar, params)
+        } catch (error: IllegalArgumentException) {
+            Log.w(TAG, "Recording controls were removed while hiding", error)
+        }
+    }
+
+    private fun toggleRecordingToolbar() {
+        if (!recordingControlsVisible) return
+        if (recordingToolbar == null) {
+            recordingToolbarHidden = false
+            showRecordingToolbar()
+            return
+        }
+        recordingToolbarHidden = !recordingToolbarHidden
+        applyRecordingToolbarVisibility()
+        updateRecordingToolbarPosition()
+    }
+
+    /** Asks the recording service to pause or resume; the service sends the state back. */
+    private fun toggleRecordingPause() {
+        startService(
+            Intent(this, BackgroundRecordingService::class.java)
+                .setAction(BackgroundRecordingService.ACTION_TOGGLE_PAUSE)
+        )
+    }
+
+    private fun stopRecordingFromControls() {
+        startService(
+            Intent(this, BackgroundRecordingService::class.java)
+                .setAction(BackgroundRecordingService.ACTION_STOP)
+        )
+    }
+
+    private fun removeRecordingToolbar() {
+        val bar = recordingToolbar
+        if (bar != null) {
+            try {
+                windowManager.removeView(bar)
+            } catch (error: IllegalArgumentException) {
+                Log.w(TAG, "Recording controls were already removed", error)
+            }
+        }
+        recordingToolbar = null
+        recordingToolbarParams = null
+        recordingPauseButton = null
+        recordingPauseGlyph = null
+    }
+
+    /** Half-transparent black block with a soft white outline for the picked empty cell. */
+    private fun editCellBackground(): GradientDrawable = GradientDrawable().apply {
+        setColor(Color.argb(128, 0, 0, 0))
+        cornerRadius = dp(8).toFloat()
+        setStroke(dp(2), Color.argb(128, 255, 255, 255))
+    }
+
+    private fun applyEditCellHighlight() {
+        popupBlankCells.forEach { (position, view) ->
+            view.background = if (popupEditMode && position == popupEditCellPosition) {
+                editCellBackground()
+            } else {
+                null
+            }
+        }
+    }
+
+    /** Picks an empty cell as the target for the next added item. */
+    private fun selectPopupEditCell(position: Int) {
+        if (!popupEditMode) return
+        popupEditCellPosition = position
+        popupSelectedItemId = null
+        popupMoveAll = false
+        PanelEditDialogs.dismissMove()
+        applyEditCellHighlight()
+        refreshPopupItemControls()
+    }
+
+    /** A tap on an existing item picks it; a picked empty cell is dropped. */
+    private fun onPopupItemTapped(item: PanelItem) {
+        if (!popupEditMode) return
+        if (popupEditCellPosition >= 0) {
+            popupEditCellPosition = -1
+            applyEditCellHighlight()
+        }
+        popupMoveAll = false
+        if (popupEditModeKind != PopupEditMode.MOVE) PanelEditDialogs.dismissMove()
+        popupSelectedItemId = item.id
+        refreshPopupItemControls()
+    }
+
+    private fun refreshPopupItemControls() {
+        popupItemHolders.forEach { (id, holder) ->
+            val item = popupItemData[id] ?: return@forEach
+            applyPopupItemControls(holder, item)
+        }
+    }
+
+    /**
+     * Mode-only edits show every matching handle. The default pencil mode shows
+     * the handles only on the picked item.
+     */
+    private fun applyPopupItemControls(itemView: FrameLayout, item: PanelItem) {
         itemView.findViewWithTag<View>("popup_remove")?.let { itemView.removeView(it) }
         itemView.findViewWithTag<View>("popup_resize")?.let { itemView.removeView(it) }
         itemView.findViewWithTag<View>("popup_move")?.let { itemView.removeView(it) }
+        itemView.findViewWithTag<View>("popup_icon")?.let { itemView.removeView(it) }
         val mode = popupEditModeKind
-        if (mode == PopupEditMode.ALL || mode == PopupEditMode.DELETE) {
+        val selected = item.id == popupSelectedItemId
+        // The icon tool hides the three corner handles; the picked tile shows
+        // the icon button where the remove handle sits on a normal edit.
+        val iconTool = mode == PopupEditMode.ICON
+        val modeOnly = mode != PopupEditMode.ALL && !iconTool
+        val showRemove = !iconTool &&
+            (mode == PopupEditMode.DELETE || (mode == PopupEditMode.ALL && selected))
+        val showResize = !iconTool &&
+            (mode == PopupEditMode.RESIZE || (mode == PopupEditMode.ALL && selected))
+        val showMove = !iconTool && (mode == PopupEditMode.MOVE ||
+            (mode == PopupEditMode.ALL && (selected || popupMoveAll)))
+        // The picked item (and the whole grid while swapping the move target)
+        // draws above its neighbours so the handles are never covered. The lift
+        // goes on the grid slot, not only the item inside it.
+        val lift = when {
+            selected -> dp(14).toFloat()
+            showMove || popupMoveAll -> dp(8).toFloat()
+            else -> 0f
+        }
+        itemView.elevation = lift
+        (itemView.parent as? View)?.elevation = lift
+        if (showRemove) {
             itemView.addView(popupItemControl(PopupIcon.CLOSE, R.string.remove_panel_item) {
                 removePopupItem(item)
             }.apply { tag = "popup_remove" }, FrameLayout.LayoutParams(dp(30), dp(30), Gravity.TOP or Gravity.END))
         }
-        if (mode == PopupEditMode.ALL || mode == PopupEditMode.RESIZE) {
+        if (showResize) {
             val handle = popupItemControl(PopupIcon.RESIZE, R.string.resize_panel_item) {
                 showPopupItemSizeDialog(item)
             }.apply {
@@ -3798,11 +4736,9 @@ class FloatBallService : Service() {
             }
             itemView.addView(handle, FrameLayout.LayoutParams(dp(34), dp(34), Gravity.BOTTOM or Gravity.END))
         }
-        if (mode == PopupEditMode.ALL || mode == PopupEditMode.MOVE) {
+        if (showMove) {
             val moveHandle = popupItemControl(PopupIcon.MOVE, R.string.move_panel_item) {
-                PanelEditDialogs.showMove(this, item.label) { dx, dy ->
-                    movePopupItemBy(item, dx, dy)
-                }
+                onPopupMoveTap(item)
             }.apply {
                 tag = "popup_move"
             }
@@ -3811,10 +4747,78 @@ class FloatBallService : Service() {
                 FrameLayout.LayoutParams(dp(34), dp(34), Gravity.BOTTOM or Gravity.START)
             )
         }
-        itemView.foreground = GradientDrawable().apply {
-            setColor(Color.TRANSPARENT)
-            cornerRadius = dp(12).toFloat()
-            setStroke(dp(2), Color.rgb(125, 188, 255))
+        // A widget brings its own picture, so only apps, shortcuts and actions
+        // get the icon handle.
+        if (iconTool && selected && item.type != PanelItemType.WIDGET) {
+            itemView.addView(
+                popupIconEditControl {
+                    if (!openItemIconOverride(item)) {
+                        Toast.makeText(
+                            this,
+                            R.string.panel_item_launch_failed,
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                }.apply { tag = "popup_icon" },
+                FrameLayout.LayoutParams(dp(30), dp(30), Gravity.TOP or Gravity.END)
+            )
+        }
+        itemView.foreground = if (selected || modeOnly) {
+            GradientDrawable().apply {
+                setColor(Color.TRANSPARENT)
+                cornerRadius = dp(12).toFloat()
+                setStroke(dp(2), Color.rgb(125, 188, 255))
+            }
+        } else {
+            null
+        }
+    }
+
+    /** Corner handle of the icon tool: opens the icon and name sheet. */
+    private fun popupIconEditControl(action: () -> Unit): View = FrameLayout(this).apply {
+        background = roundedBackground(Color.argb(210, 7, 18, 33), dp(10))
+        elevation = dp(8).toFloat()
+        isClickable = true
+        isFocusable = true
+        contentDescription = getString(R.string.panel_icon_tool)
+        addView(
+            LucideGlyphView(this@FloatBallService, "image", Color.WHITE),
+            FrameLayout.LayoutParams(dp(16), dp(16), Gravity.CENTER)
+        )
+        setOnClickListener { action() }
+    }
+
+    /**
+     * Move handle: in pencil mode the first tap shows every move handle so the
+     * target can be swapped; a second tap on the picked item closes the box.
+     */
+    private fun onPopupMoveTap(item: PanelItem) {
+        if (popupEditModeKind != PopupEditMode.ALL) {
+            openPopupMoveDialog(item)
+            return
+        }
+        if (!popupMoveAll) {
+            popupMoveAll = true
+            popupSelectedItemId = item.id
+            refreshPopupItemControls()
+            openPopupMoveDialog(item)
+            return
+        }
+        if (item.id == popupSelectedItemId && PanelEditDialogs.isMoveShowing()) {
+            // Closing the move box returns to the plain pencil mode.
+            PanelEditDialogs.dismissMove()
+            popupMoveAll = false
+            refreshPopupItemControls()
+            return
+        }
+        popupSelectedItemId = item.id
+        refreshPopupItemControls()
+        openPopupMoveDialog(item)
+    }
+
+    private fun openPopupMoveDialog(item: PanelItem) {
+        PanelEditDialogs.showMove(this, item.label) { dx, dy ->
+            movePopupItemBy(item, dx, dy)
         }
     }
 
@@ -3962,35 +4966,235 @@ class FloatBallService : Service() {
         return fallback.coerceAtLeast(0)
     }
 
-    private fun showInlineAddButton(root: FrameLayout, cell: View, position: Int, touchX: Float, touchY: Float) {
+    /**
+     * Long press on an empty cell puts the pencil of the edit mode in the
+     * middle of that cell. Tapping it opens the panel tools with the cell
+     * already picked.
+     */
+    private fun showInlineEditButton(cell: View, position: Int) {
         popupAddButton?.let { (it.parent as? ViewGroup)?.removeView(it) }
-        val rootLocation = IntArray(2)
-        val cellLocation = IntArray(2)
-        root.getLocationOnScreen(rootLocation)
-        cell.getLocationOnScreen(cellLocation)
-        val buttonSize = dp(40)
-        val button = FrameLayout(this).apply {
-            background = roundedBackground(Color.rgb(65, 155, 240), dp(20))
-            elevation = dp(12).toFloat()
-            isClickable = true
-            isFocusable = true
-            contentDescription = getString(R.string.add_panel_item)
-            addView(PopupIconView(this@FloatBallService, PopupIcon.ADD).apply {
-                setIconColor(Color.WHITE)
-            }, FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER))
-            setOnClickListener {
-                popupAddButton = null
-                root.removeView(this)
-                showPopupAddOptions(position)
+        popupAddButton = null
+        showHoldToolbar(
+            cell,
+            listOf(HoldToolbarButton("pencil", getString(R.string.edit_panel_items)) {
+                enterPanelEditMode(position)
+            }),
+            insideAnchor = true
+        )
+    }
+
+    /** One round button of the hold toolbox. */
+    private class HoldToolbarButton(
+        val glyph: String,
+        val description: String,
+        val action: () -> Unit
+    )
+
+    private fun dismissHoldToolbar() {
+        holdToolbarOverlay?.let { overlay ->
+            (overlay.parent as? ViewGroup)?.removeView(overlay)
+        }
+        holdToolbarOverlay = null
+    }
+
+    /**
+     * Buttons for one held app, shortcut or widget: the pencil always, the
+     * icon editor for apps and shortcuts, and the window button for apps.
+     */
+    private fun showItemHoldToolbar(anchor: View, item: PanelItem) {
+        val buttons = mutableListOf<HoldToolbarButton>()
+        // The expansion panel has no edit mode, so it only gets the icon button.
+        if (popupItemScope != PANEL_SCOPE_EXPANSION) {
+            buttons += HoldToolbarButton("pencil", getString(R.string.edit_panel_items)) {
+                enterPanelEditMode(item.position)
+                popupSelectedItemId = item.id
+                refreshPopupItemControls()
             }
         }
-        popupAddButton = button
-        root.addView(button, FrameLayout.LayoutParams(buttonSize, buttonSize).apply {
-            leftMargin = (cellLocation[0] - rootLocation[0] + touchX.toInt() - buttonSize / 2)
-                .coerceIn(0, (root.width - buttonSize).coerceAtLeast(0))
-            topMargin = (cellLocation[1] - rootLocation[1] + touchY.toInt() - buttonSize / 2)
-                .coerceIn(0, (root.height - buttonSize).coerceAtLeast(0))
+        // The widget and side panels change a tile from the edit tools (the
+        // icon tool), so this box no longer carries an icon button there. The
+        // expansion panel has no edit mode, so it keeps one.
+        if (popupItemScope == PANEL_SCOPE_EXPANSION &&
+            (item.type == PanelItemType.APP || item.type == PanelItemType.SHORTCUT ||
+                item.type == PanelItemType.ACTION)
+        ) {
+            buttons += HoldToolbarButton("image", getString(R.string.panel_icon_tool)) {
+                if (!openItemIconOverride(item)) {
+                    Toast.makeText(this, R.string.panel_item_launch_failed, Toast.LENGTH_SHORT)
+                        .show()
+                }
+            }
+        }
+        // The window button opens the same window type a long press would, so
+        // its icon always matches the current freeform policy.
+        if (item.type == PanelItemType.APP && AppPrefs.freeformApps(this)) {
+            val floating = FloatingApps.shouldUseFreeform(this, longPress = true)
+            buttons += HoldToolbarButton(
+                if (floating) "app-window" else "fullscreen",
+                if (floating) "Mở trong cửa sổ nổi" else "Mở toàn màn hình"
+            ) {
+                launchPanelItem(item, longPress = true)
+                scheduleCloseAfterTap()
+            }
+        }
+        showHoldToolbar(anchor, buttons)
+    }
+
+    /** Opens the small icon + name sheet on one tile; true when it started. */
+    private fun openItemIconOverride(item: PanelItem): Boolean = try {
+        val intent = Intent(this, ItemIconActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            .putExtra(ItemIconActivity.EXTRA_SCOPE, popupItemScope)
+            .putExtra(ItemIconActivity.EXTRA_LANDSCAPE, usesLandscapeLayout())
+            .putExtra(ItemIconActivity.EXTRA_SIDE_PANEL, sidePanelOpen)
+            .putExtra(ItemIconActivity.EXTRA_TYPE, item.type)
+            .putExtra(ItemIconActivity.EXTRA_VALUE, item.value)
+            .putExtra(ItemIconActivity.EXTRA_LABEL, item.label)
+            .putExtra(ItemIconActivity.EXTRA_EXPANSION_SLOT, popupExpansionSlot)
+        popupPageId?.let { intent.putExtra(ItemIconActivity.EXTRA_PANEL_ID, it) }
+        if (popupExpansionSlot < 0) {
+            intent.putExtra(ItemIconActivity.EXTRA_INSTANCE_ID, item.instanceId)
+        }
+        // The sheet is a dialog window; the panel steps aside so it is not covered.
+        if (popupDialog?.isShowing == true) {
+            popupTemporarilyHidden = true
+            screenBlurBackdrop?.detach()
+            screenBlurBackdrop = null
+            screenBlurBackdropPanel = null
+            popupDialog?.hide()
+            dismissHoldToolbar()
+        }
+        startActivity(intent)
+        true
+    } catch (error: Exception) {
+        Log.w(TAG, "Unable to open the icon editor", error)
+        false
+    }
+
+    /**
+     * A widget keeps its own taps, so the long-press watch rides on every view
+     * inside it. It never eats a normal tap, and it swallows the release that
+     * ends a long press so the widget does not also fire.
+     */
+    private fun attachHoldWatch(root: View, anchor: View, item: PanelItem) {
+        var fired = false
+        var downX = 0f
+        var downY = 0f
+        val fire = Runnable {
+            fired = true
+            showItemHoldToolbar(anchor, item)
+        }
+        val listener = View.OnTouchListener { view, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    fired = false
+                    downX = event.x
+                    downY = event.y
+                    handler.postDelayed(fire, ViewConfiguration.getLongPressTimeout().toLong())
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    if (!fired && (kotlin.math.abs(event.x - downX) > dp(12) ||
+                            kotlin.math.abs(event.y - downY) > dp(12))
+                    ) {
+                        handler.removeCallbacks(fire)
+                    }
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> handler.removeCallbacks(fire)
+            }
+            if (fired) return@OnTouchListener true
+            panelSwipeListener.onTouch(view, event)
+            false
+        }
+        fun watch(view: View) {
+            view.setOnTouchListener(listener)
+            if (view is ViewGroup) {
+                for (index in 0 until view.childCount) watch(view.getChildAt(index))
+            }
+        }
+        watch(root)
+    }
+
+    /**
+     * Horizontal row of round buttons centred above [anchor] (inside it when
+     * [insideAnchor] is set). A tap anywhere else closes the row and stops
+     * there, so the item under the finger does not also launch.
+     */
+    private fun showHoldToolbar(
+        anchor: View,
+        buttons: List<HoldToolbarButton>,
+        insideAnchor: Boolean = false
+    ) {
+        val root = popup as? FrameLayout ?: return
+        if (buttons.isEmpty() || !anchor.isAttachedToWindow) return
+        dismissHoldToolbar()
+        val rootLocation = IntArray(2)
+        val anchorLocation = IntArray(2)
+        root.getLocationOnScreen(rootLocation)
+        anchor.getLocationOnScreen(anchorLocation)
+        val buttonSize = dp(40)
+        val gap = dp(4)
+        val pad = dp(6)
+        val barWidth = pad * 2 + buttons.size * buttonSize + (buttons.size - 1) * gap
+        val barHeight = pad * 2 + buttonSize
+        val anchorLeft = anchorLocation[0] - rootLocation[0] - root.paddingLeft
+        val anchorTop = anchorLocation[1] - rootLocation[1] - root.paddingTop
+        val centerX = anchorLeft + anchor.width / 2
+        val contentWidth = (root.width - root.paddingLeft - root.paddingRight).coerceAtLeast(0)
+        val contentHeight = (root.height - root.paddingTop - root.paddingBottom).coerceAtLeast(0)
+        val left = (centerX - barWidth / 2).coerceIn(0, (contentWidth - barWidth).coerceAtLeast(0))
+        val top = if (insideAnchor) {
+            (anchorTop + (anchor.height - barHeight) / 2)
+                .coerceIn(0, (contentHeight - barHeight).coerceAtLeast(0))
+        } else {
+            val above = anchorTop - barHeight - dp(6)
+            if (above >= 0) above else (anchorTop + anchor.height + dp(6))
+                .coerceIn(0, (contentHeight - barHeight).coerceAtLeast(0))
+        }
+        val bar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(pad, pad, pad, pad)
+            background = roundedBackground(Color.argb(235, 9, 20, 34), dp(24))
+            elevation = dp(16).toFloat()
+        }
+        buttons.forEachIndexed { index, button ->
+            val cell = FrameLayout(this).apply {
+                background = roundedBackground(Color.argb(48, 255, 255, 255), dp(20))
+                isClickable = true
+                isFocusable = true
+                contentDescription = button.description
+                addView(
+                    LucideGlyphView(this@FloatBallService, button.glyph, Color.WHITE),
+                    FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER)
+                )
+                setOnClickListener {
+                    dismissHoldToolbar()
+                    button.action()
+                }
+            }
+            bar.addView(cell, LinearLayout.LayoutParams(buttonSize, buttonSize).apply {
+                if (index > 0) marginStart = gap
+            })
+        }
+        val scrim = FrameLayout(this).apply {
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { dismissHoldToolbar() }
+        }
+        val container = FrameLayout(this)
+        container.addView(scrim, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT,
+            FrameLayout.LayoutParams.MATCH_PARENT
+        ))
+        container.addView(bar, FrameLayout.LayoutParams(barWidth, barHeight).apply {
+            leftMargin = left
+            topMargin = top
         })
+        holdToolbarOverlay = container
+        root.addView(container, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT,
+            FrameLayout.LayoutParams.MATCH_PARENT
+        ))
     }
 
     private fun showPopupAddOptions(position: Int) {
@@ -4048,8 +5252,38 @@ class FloatBallService : Service() {
         // The icon grows with the slot: a 2x3 slot gets a 2x2 icon, a 1x1 slot a 1x1 icon.
         val iconDp = (minOf(tileWidthDp, tileHeightDp) - pad * 2).coerceIn(18, 320)
         val iconSize = dp(iconDp)
-        if (item.type == PanelItemType.ACTION) {
-            cell.addView(ActionGlyphView(this, item.value, GlassUi.ACCENT), LinearLayout.LayoutParams(iconSize, iconSize))
+        // An action keeps its glyph unless a real picture or pack icon was chosen.
+        val plate = IconPacks.plateColorOf(item.iconOverride)
+        if (item.type == PanelItemType.ACTION && !hasArtworkOverride(item.iconOverride)) {
+            if (plate != null) {
+                // The tile has its own plate: the glyph turns white or black to
+                // stay readable on every plate colour.
+                cell.addView(ImageView(this).apply {
+                    layoutParams = LinearLayout.LayoutParams(iconSize, iconSize)
+                    scaleType = ImageView.ScaleType.FIT_CENTER
+                    val radius = IconPacks.radiusOf(item.iconOverride)
+                    val plated = IconPacks.actionPlateBitmap(
+                        this@FloatBallService,
+                        item.value,
+                        plate,
+                        radius,
+                        iconSize,
+                        IconPacks.glyphTintOf(item.iconOverride)
+                    )
+                    // The pack frame still applies over the plate, as in the editor.
+                    setImageBitmap(
+                        IconPacks.styleBitmap(
+                            this@FloatBallService,
+                            plated,
+                            radius,
+                            IconPacks.packStyledOf(item.iconOverride),
+                            iconSize
+                        )
+                    )
+                })
+            } else {
+                cell.addView(ActionGlyphView(this, item.value, GlassUi.ACCENT), LinearLayout.LayoutParams(iconSize, iconSize))
+            }
         } else {
             cell.addView(ImageView(this).apply {
                 layoutParams = LinearLayout.LayoutParams(iconSize, iconSize)
@@ -4061,15 +5295,21 @@ class FloatBallService : Service() {
             launchPanelItem(item)
             scheduleCloseAfterTap()
         }
-        // Long press only matters to panels that ask for it: "…, long-press
-        // freeform/fullscreen" launch policies.
-        if ((item.type == PanelItemType.APP || item.type == PanelItemType.SHORTCUT) &&
-            FloatingApps.longPressLaunchEnabled(this)
-        ) {
-            cell.setOnLongClickListener {
-                launchPanelItem(item, longPress = true)
-                scheduleCloseAfterTap()
-                true
+        // Long press shows the hold toolbox. When that is off, panels that ask
+        // for it keep the "…, long-press freeform/fullscreen" launch policy.
+        cell.setOnLongClickListener {
+            when {
+                AppPrefs.holdToolbox(this@FloatBallService) && !popupEditMode && popup != null -> {
+                    showItemHoldToolbar(cell, item)
+                    true
+                }
+                (item.type == PanelItemType.APP || item.type == PanelItemType.SHORTCUT) &&
+                    FloatingApps.longPressLaunchEnabled(this) -> {
+                    launchPanelItem(item, longPress = true)
+                    scheduleCloseAfterTap()
+                    true
+                }
+                else -> false
             }
         }
         cell.setOnTouchListener { view, event ->
@@ -4080,6 +5320,9 @@ class FloatBallService : Service() {
         return cell
     }
 
+    private fun hasArtworkOverride(override: String?): Boolean =
+        override != null && (override.startsWith("IMG|") || override.startsWith("PACK|"))
+
     private fun panelItemIconDrawable(item: PanelItem, sizePx: Int): Drawable {
         return try {
             val icon = when (item.type) {
@@ -4089,7 +5332,15 @@ class FloatBallService : Service() {
                 else -> null
             }
             val fallback = icon ?: packageManager.getDefaultActivityIcon()
-            IconPacks.resolve(this, item.type, item.value, fallback, sizePx) ?: fallback
+            IconPacks.resolvePanel(
+                this,
+                popupItemScope,
+                item.iconOverride,
+                item.type,
+                item.value,
+                fallback,
+                sizePx
+            ) ?: fallback
         } catch (error: Exception) {
             Log.w(TAG, "Unable to load panel item icon", error)
             packageManager.getDefaultActivityIcon()
@@ -4251,6 +5502,7 @@ class FloatBallService : Service() {
             (shortcut.value == ActionDispatcher.CIRCLE_SEARCH ||
                 shortcut.value == ActionDispatcher.BACKGROUND_RECORDING ||
                 shortcut.value == ActionDispatcher.TOGGLE_FLOAT_BALL ||
+                shortcut.value == ActionDispatcher.TOGGLE_SIDEBAR ||
                 shortcut.value == ActionDispatcher.WIDGET_POPUP ||
                 shortcut.value == ActionDispatcher.EXPANSION_PANEL ||
                 shortcut.value == ActionDispatcher.RADIAL_MENU ||
@@ -4280,10 +5532,32 @@ class FloatBallService : Service() {
 
 
 
+    /**
+     * Handles one tap outside the widget panel. In edit mode the first tap
+     * shows a hint and a second quick tap saves and leaves; it returns true
+     * when it used the tap.
+     */
+    private fun handlePanelOutsideTouch(): Boolean {
+        if (!isPanelEditActive()) return false
+        val now = android.os.SystemClock.uptimeMillis()
+        if (now - editOutsideTapAt <= ViewConfiguration.getDoubleTapTimeout()) {
+            editOutsideTapAt = 0L
+            exitPanelEditMode()
+        } else {
+            editOutsideTapAt = now
+            Toast.makeText(
+                this,
+                R.string.panel_edit_tap_outside_hint,
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+        return true
+    }
+
     private val panelSwipeListener = View.OnTouchListener { _, event ->
         when (event.actionMasked) {
             MotionEvent.ACTION_OUTSIDE -> {
-                if (isPanelEditActive()) return@OnTouchListener true
+                if (handlePanelOutsideTouch()) return@OnTouchListener true
                 removePopup()
                 return@OnTouchListener true
             }
@@ -4473,7 +5747,8 @@ class FloatBallService : Service() {
         windowDimAmount: Float = 0.18f,
         touchModal: Boolean = false,
         allowFullScreen: Boolean = false,
-        blurRadiusOverride: Int? = null
+        blurRadiusOverride: Int? = null,
+        slideFromEdge: Boolean = false
     ) {
         val outsideMode = outsidePanelMode(surface)
         val effectiveTouchModal = when (outsideMode) {
@@ -4496,15 +5771,111 @@ class FloatBallService : Service() {
         // GlassOverlayDialog is translucent: DecorView only enables background
         // blur when Window.isTranslucent(), so a normal dialog theme silently
         // clamps the panel-scope blur radius to 0.
-        val dialog = Dialog(this, R.style.GlassOverlayDialog)
-        val freeformContainer = FrameLayout(this)
+        val widgetSurface = surface == OverlaySurface.WIDGETS
+        var outsideHold: Runnable? = null
+        var outsideDownRawX = 0f
+        var outsideDownRawY = 0f
+        val dialog = object : Dialog(this@FloatBallService, R.style.GlassOverlayDialog) {
+            private fun isOutsideWindow(event: MotionEvent): Boolean {
+                val decor = window?.decorView ?: return false
+                if (decor.width <= 0 || decor.height <= 0) return false
+                val location = IntArray(2)
+                decor.getLocationOnScreen(location)
+                return event.rawX < location[0] ||
+                    event.rawX >= location[0] + decor.width ||
+                    event.rawY < location[1] ||
+                    event.rawY >= location[1] + decor.height
+            }
+
+            // Child views never receive ACTION_OUTSIDE, and a modal panel gets
+            // an outside tap as a normal DOWN. Both come here: one tap shows the
+            // hint, a double tap or a long press saves and leaves edit mode.
+            override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+                if (widgetSurface) {
+                    when (event.actionMasked) {
+                        MotionEvent.ACTION_OUTSIDE -> {
+                            if (handlePanelOutsideTouch()) return true
+                        }
+                        MotionEvent.ACTION_DOWN -> {
+                            if (isPanelEditActive() && isOutsideWindow(event)) {
+                                outsideDownRawX = event.rawX
+                                outsideDownRawY = event.rawY
+                                outsideHold?.let { handler.removeCallbacks(it) }
+                                val hold = Runnable {
+                                    outsideHold = null
+                                    if (isPanelEditActive()) {
+                                        editOutsideTapAt = 0L
+                                        exitPanelEditMode()
+                                    }
+                                }
+                                outsideHold = hold
+                                handler.postDelayed(
+                                    hold,
+                                    ViewConfiguration.getLongPressTimeout().toLong()
+                                )
+                                return true
+                            }
+                        }
+                        MotionEvent.ACTION_MOVE -> {
+                            val hold = outsideHold ?: return super.dispatchTouchEvent(event)
+                            val distance = kotlin.math.hypot(
+                                (event.rawX - outsideDownRawX).toDouble(),
+                                (event.rawY - outsideDownRawY).toDouble()
+                            )
+                            if (distance >
+                                ViewConfiguration.get(this@FloatBallService).scaledTouchSlop
+                            ) {
+                                handler.removeCallbacks(hold)
+                                outsideHold = null
+                            }
+                            return true
+                        }
+                        MotionEvent.ACTION_UP -> {
+                            val hold = outsideHold ?: return super.dispatchTouchEvent(event)
+                            handler.removeCallbacks(hold)
+                            outsideHold = null
+                            if (isPanelEditActive() && isOutsideWindow(event)) {
+                                handlePanelOutsideTouch()
+                            }
+                            return true
+                        }
+                        MotionEvent.ACTION_CANCEL -> {
+                            outsideHold?.let { handler.removeCallbacks(it) }
+                            outsideHold = null
+                            return true
+                        }
+                    }
+                }
+                return super.dispatchTouchEvent(event)
+            }
+        }
+        val freeformContainer = EdgeSlideContainer(this)
+        // The side panel slides by translating its content: the window stays at
+        // the dock, so a finger move never relayouts a window. The glass is a
+        // child of the sliding view, so it travels with the panel and never
+        // stays behind at the dock as a haze.
+        val slideSurface = sidePanelOpen && surface == OverlaySurface.WIDGETS
+        if (slideSurface) {
+            popupSlideView = freeformContainer
+            windowBackground?.let { glass ->
+                sideGlassDrawable = glass
+                freeformContainer.addView(View(this).apply {
+                    background = glass
+                    isClickable = false
+                    isFocusable = false
+                }, FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT
+                ))
+            }
+        }
         freeformContainer.addView(view, FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.MATCH_PARENT,
             FrameLayout.LayoutParams.MATCH_PARENT
         ))
         // Fade the panel in so RemoteViews/widget inflation does not read as jank.
-        val animateIn = Build.VERSION.SDK_INT < Build.VERSION_CODES.O ||
-            android.animation.ValueAnimator.areAnimatorsEnabled()
+        val animateIn = (Build.VERSION.SDK_INT < Build.VERSION_CODES.O ||
+            android.animation.ValueAnimator.areAnimatorsEnabled()) && !slideFromEdge
         val scalePanel = surface != OverlaySurface.WIDGETS
         if (animateIn) {
             freeformContainer.alpha = 0f
@@ -4546,9 +5917,22 @@ class FloatBallService : Service() {
             }
             window.setType(overlayWindowType())
             window.setFormat(PixelFormat.TRANSLUCENT)
-            window.setBackgroundDrawable(windowBackground ?: GradientDrawable().apply {
-                setColor(Color.TRANSPARENT)
-            })
+            // The sliding side panel carries its glass as a child view, so its
+            // window background stays clear: a background glass would sit still
+            // at the dock while the panel slides over it.
+            // The sliding side panel carries its glass as a child view, so its
+            // window background stays clear: a background glass would sit still
+            // at the dock while the panel slides over it. It still keeps the
+            // panel's rounded outline: Android 12+ takes the background blur
+            // corners from this drawable, so the blur follows the round shape
+            // and leaves no haze outside the four corners.
+            window.setBackgroundDrawable(
+                windowBackground.takeIf { !slideSurface } ?: GradientDrawable().apply {
+                    setColor(Color.TRANSPARENT)
+                    val radius = dp(cornerDp).toFloat()
+                    cornerRadius = radius
+                }
+            )
             // DecorView.drawableChanged() turns the window background's padding
             // into decor padding, which pushed the panel content down and made
             // the live top rim thicker than the in-settings preview.
@@ -4608,8 +5992,13 @@ class FloatBallService : Service() {
             // "Dùng Trợ năng" paints a real blurred backdrop. Panel scope keeps
             // it inside the window background; screen scope needs a full-screen
             // layer under the panel because there is no FLAG_BLUR_BEHIND pass.
-            val fallbackRadius = blurRadiusOverride
-                ?: requestedPopupBlurRadius(surface)
+            // The side panel keeps no backdrop blur: a window-wide blurred
+            // layer would spill past its rounded corners.
+            val fallbackRadius = if (slideSurface) {
+                0
+            } else {
+                blurRadiusOverride ?: requestedPopupBlurRadius(surface)
+            }
             val screenshotBackdrop = fallbackRadius > 0 && blurScreenshotFallbackNeeded()
             // While the still is being taken the window must not dim the
             // screen: otherwise the dim is baked into the capture and then
@@ -4617,7 +6006,7 @@ class FloatBallService : Service() {
             // than the default mode).
             backdropCaptureInFlight = screenshotBackdrop
             applyPopupBlur(window, surface, blurRadiusOverride)
-            if (screenshotBackdrop) {
+            if (screenshotBackdrop && !slideFromEdge) {
                 freeformContainer.alpha = 0f
                 if (scalePanel) {
                     freeformContainer.scaleX = 0.95f
@@ -4704,13 +6093,34 @@ class FloatBallService : Service() {
                     popupAddButton = null
                     popupScroller = null
                     popupViewport = null
+                    // A back gesture can close the panel while it is being edited.
+                    val wasEditing = popupEditMode
+                    sidePanelOpen = false
+                    edgePanelPrepared = false
+                    sidePanelPreparing = false
+                    sideSlideSpring?.cancel()
+                    sideSlideSpring = null
+                    popupSlideView = null
+                    sideSlideProgress = 1f
+                    sideTouchSliding = false
                     popupEditMode = false
                     popupEditModeKind = PopupEditMode.ALL
+                    popupEditCellPosition = -1
+                    popupSelectedItemId = null
+                    popupMoveAll = false
+                    editOutsideTapAt = 0L
+                    outsideHold?.let { handler.removeCallbacks(it) }
+                    outsideHold = null
                     PanelEditDialogs.dismissMove()
                     removePanelEditToolbar()
                     overlaySurface = OverlaySurface.NONE
                     refreshFloatBallCloseState()
                     stopWidgetUpdates()
+                    if (wasEditing) {
+                        // Edit mode may have parked the ball for its tools; a fresh
+                        // ball returns to the saved spot with the normal icon.
+                        removeFloatBall()
+                    }
                     keepFloatBallAvailable()
                     scheduleIdleMode()
                 }
@@ -4723,7 +6133,10 @@ class FloatBallService : Service() {
                     gravity = windowGravity
                     x = windowX
                     y = windowY
-                    dimAmount = windowDimAmount
+                    // The side panel never dims the screen behind it.
+                    dimAmount = if (sidePanelOpen &&
+                        surface == OverlaySurface.WIDGETS
+                    ) 0f else windowDimAmount
                 }
                 shown.decorView.setPadding(0, 0, 0, 0)
                 // Radius/layout only stick reliably once the window is attached.
@@ -4750,7 +6163,19 @@ class FloatBallService : Service() {
             popup = view
             overlaySurface = surface
             refreshFloatBallCloseState()
-            if (outsideMode == AppPrefs.OUTSIDE_PANEL_CLOSE_ON_BALL) bringFloatBallToFront()
+            // The side panel hides the ball; the edge handle stays above it.
+            // A panel only prepared by a touch down keeps the ball, because the
+            // touch may still turn out to be a plain tap.
+            if (sidePanelOpen && !popupEditMode && !sidePanelPreparing) {
+                temporaryFloatBall = false
+                if (floatBall != null || idleBarView != null) removeFloatBall()
+            }
+            // A rebuilt panel window lands above the handle; raise the handle
+            // again. During the opening drag the finger still owns the strip.
+            if (!sideDragOpening) raiseSideStripAbovePanel()
+            if (outsideMode == AppPrefs.OUTSIDE_PANEL_CLOSE_ON_BALL && !sidePanelOpen) {
+                bringFloatBallToFront()
+            }
             // Default mode keeps the denser glass when the system blur is off
             // and asks once instead of swapping in screenshots on its own.
             if (fallbackRadius > 0 && !WindowBlur.enabled(this) &&
@@ -4800,10 +6225,15 @@ class FloatBallService : Service() {
      * pages keep their own setting, everything else follows "Hiệu ứng".
      */
     private fun outsidePanelMode(surface: OverlaySurface): Int? {
-        val target = when (surface) {
-            OverlaySurface.WIDGETS -> "widgets"
-            OverlaySurface.EXPANSION -> "expansion"
-            OverlaySurface.RADIAL -> "radial"
+        // The side panel is the widget panel docked to an edge, so it has its
+        // own outside-touch choice instead of sharing the widget panel one.
+        val target = when {
+            surface == OverlaySurface.WIDGETS && sidePanelOpen -> "side"
+            surface == OverlaySurface.WIDGETS -> "widgets"
+            // The standalone light slider shares the expansion panel choice.
+            surface == OverlaySurface.EXPANSION -> "expansion"
+            surface == OverlaySurface.BRIGHTNESS -> "expansion"
+            surface == OverlaySurface.RADIAL -> "radial"
             else -> return null
         }
         return if (AppPrefs.outsidePanelAppliesTo(this, target)) {
@@ -5164,7 +6594,12 @@ class FloatBallService : Service() {
         // opaque-in-the-middle glass and the captured frames would be lost.
         val nativeBlur = AppPrefs.popupBlurMode(this) != AppPrefs.BLUR_MODE_ACCESSIBILITY
         val blurAvailable = nativeBlur && windowManager.isCrossWindowBlurEnabled
+        val sidePanelSurface = surface == OverlaySurface.WIDGETS && sidePanelOpen
         val blurEnabled = requestedRadius > 0 && blurAvailable
+        // The sliding side panel honours the scope chosen in the settings, so
+        // "mờ toàn màn hình" and "mờ riêng bảng" both work there. Either kind
+        // is tied to the window, and the slide moves that window, so the blur
+        // goes with the panel and is cut at the screen edge.
         // Panel-scope blur still needs FLAG_BLUR_BEHIND; the flag alone opts the
         // window into the blur pipeline, the radii decide what actually blurs.
         val panelOnly = blurScopeOf(surface) == AppPrefs.BLUR_SCOPE_PANEL
@@ -5189,6 +6624,8 @@ class FloatBallService : Service() {
         attributes.dimAmount = when {
             surface == OverlaySurface.RADIAL -> 0f
             backdropCaptureInFlight -> 0f
+            // Opening the side panel must not darken the screen behind it.
+            sidePanelOpen && surface == OverlaySurface.WIDGETS -> 0f
             blurEnabled -> 0.14f
             else -> 0.18f
         }
@@ -5198,7 +6635,7 @@ class FloatBallService : Service() {
         // be visible in both scopes; AOSP's window-blur guide lowers this alpha
         // when blur is on and restores it when blur is off. DecorView
         // getBackground() returns the original drawable, not the blur layer.
-        window.decorView.background?.let { glass ->
+        (sideGlassDrawable ?: window.decorView.background)?.let { glass ->
             glass.alpha = if (blurEnabled) 168 else 255
         }
     }
@@ -5243,6 +6680,16 @@ class FloatBallService : Service() {
         }
         popup = null
         popupList = null
+        popupSlideView = null
+        sideGlassDrawable = null
+        sideSlideSpring?.cancel()
+        sideSlideSpring = null
+        sideDragVelocity?.recycle()
+        sideDragVelocity = null
+        sidePanelOpen = false
+        sideSlideProgress = 1f
+        sidePanelDockedFromEdge = false
+        sideTouchSliding = false
         removePanelEditToolbar()
         overlaySurface = OverlaySurface.NONE
         refreshFloatBallCloseState()
@@ -5256,6 +6703,12 @@ class FloatBallService : Service() {
     private fun keepFloatBallAvailable() {
         // While the scan is about to start, nothing may reappear on screen.
         if (screenSearchActive) return
+        // The side panel owns its edge and hides the ball until it closes.
+        if (sidePanelOpen && !popupEditMode) {
+            temporaryFloatBall = false
+            if (floatBall != null || idleBarView != null) removeFloatBall()
+            return
+        }
         if (AppPrefs.floatBallEnabled(this) && AppPrefs.hasOverlayPermission(this)) {
             temporaryFloatBall = false
             if (floatBallHidden() || fullscreenHidesBall()) removeFloatBall() else showFloatBall()
@@ -5349,8 +6802,9 @@ class FloatBallService : Service() {
     private fun scheduleIdleMode() {
         cancelIdleTimer()
         val view = floatBall ?: return
-        // Panel edit mode or a temporary ball for an open overlay stays awake.
-        if (isPanelEditActive() || temporaryFloatBall) {
+        // Panel edit mode, the recording controls or a temporary ball for an
+        // open overlay keep the ball awake.
+        if (isPanelEditActive() || temporaryFloatBall || recordingControlsVisible) {
             if (idlePresentation != IdlePresentation.NORMAL) wakeFromIdle(animated = false)
             view.animate().cancel()
             view.alpha = AppPrefs.floatBallOpacity(this) / 100f
@@ -5797,6 +7251,7 @@ class FloatBallService : Service() {
             Log.w(TAG, "Overlay permission was revoked while moving Float Ball", error)
         }
         updatePanelEditToolbarPosition()
+        updateRecordingToolbarPosition()
     }
 
 
@@ -6269,8 +7724,6 @@ class FloatBallService : Service() {
                 backgroundPaint.color = backgroundColor
                 canvas.drawPath(clipPath, backgroundPaint)
             }
-            // The default ring becomes a close glyph while an overlay is open;
-            // a user-supplied image is never replaced.
             if (closeState && !arbitraryIcon) {
                 drawCloseGlyph(canvas)
             } else {
@@ -6417,6 +7870,9 @@ class FloatBallService : Service() {
         const val ACTION_STOP = "com.manh.panelsassistive.action.STOP_FLOAT_BALL"
         const val ACTION_SHOW_POPUP = "com.manh.panelsassistive.action.SHOW_WIDGET_POPUP"
         const val ACTION_HIDE_POPUP = "com.manh.panelsassistive.action.HIDE_WIDGET_POPUP"
+        /** Hides the panel over a dialog activity; ACTION_REFRESH_WIDGETS restores it. */
+        const val ACTION_HIDE_POPUP_TEMPORARY =
+            "com.manh.panelsassistive.action.HIDE_POPUP_TEMPORARY"
         const val ACTION_REFRESH_WIDGETS = "com.manh.panelsassistive.action.REFRESH_WIDGETS"
         /** Marker item that draws a + on an empty ring-menu slot while editing. */
         const val ACTION_REFRESH_PANEL_LAYOUT =
@@ -6438,11 +7894,25 @@ class FloatBallService : Service() {
         const val ACTION_SYNC_OVERLAYS = "com.manh.panelsassistive.action.SYNC_OVERLAYS"
         private const val ACTION_RECORDING_STARTED = "com.manh.panelsassistive.action.RECORDING_STARTED"
         private const val ACTION_RECORDING_STOPPED = "com.manh.panelsassistive.action.RECORDING_STOPPED"
+        private const val ACTION_RECORDING_PAUSED = "com.manh.panelsassistive.action.RECORDING_PAUSED"
+        private const val EXTRA_RECORDING_PAUSED =
+            "com.manh.panelsassistive.extra.RECORDING_PAUSED"
         private const val ACTION_TOGGLE_FLASHLIGHT = "com.manh.panelsassistive.action.TOGGLE_FLASHLIGHT"
         private const val ACTION_PAUSE_ACCESSIBILITY =
             "com.manh.panelsassistive.action.PAUSE_ACCESSIBILITY"
         const val WIDGET_HOST_ID = 0x5041
         private const val TAG = "FloatBallService"
+        /**
+         * Side panel release spring: soft and bounce free, so the panel eases
+         * back in one slow sweep instead of snapping and looking stuck. A
+         * damping of 1 stops the motion exactly at the target, and the low
+         * stiffness spreads the travel over a longer, even glide.
+         */
+        private const val SIDE_SPRING_DAMPING = 1f
+        private const val SIDE_SPRING_STIFFNESS_OPEN = 170f
+        private const val SIDE_SPRING_STIFFNESS_CLOSE = 220f
+        /** Cap on release speed, in panel widths per second. */
+        private const val MAX_SLIDE_SPEED = 6f
         private const val NOTIFICATION_ID = 41
         private const val HIDE_NOTIFICATION_ID = 42
         private const val FULLSCREEN_NOTIFICATION_ID = 43
@@ -6455,6 +7925,40 @@ class FloatBallService : Service() {
         @Volatile
         var running: Boolean = false
             private set
+
+        /** Live service, so the edge handle can slide the side panel in step. */
+        @Volatile
+        private var instance: FloatBallService? = null
+
+        /** Builds the side panel off screen; false when a panel is already open. */
+        fun beginEdgePanelDrag(): Boolean = instance?.beginEdgePanelDragInternal() ?: false
+
+        /**
+         * Builds the side panel off screen on touch down, so the drag starts on
+         * a ready panel. True when a panel is waiting at the edge.
+         */
+        fun prepareEdgePanel(): Boolean = instance?.prepareEdgePanelInternal() ?: false
+
+        /**
+         * Long press on the side handle: opens the side panel tools, or closes
+         * them when the panel is already being edited.
+         */
+        fun toggleSidePanelEditMode(): Boolean =
+            instance?.toggleSidePanelEditModeInternal() ?: false
+
+        /** Slides the side panel out by [inwardPx] pixels from the edge. */
+        fun dragEdgePanel(inwardPx: Float) {
+            instance?.dragEdgePanelInternal(inwardPx)
+        }
+
+        /** Keeps the panel open past a third of its width, otherwise closes it. */
+        fun endEdgePanelDrag(inwardPx: Float, velocityPx: Float = 0f) {
+            instance?.endEdgePanelDragInternal(inwardPx, velocityPx)
+        }
+
+        fun cancelEdgePanelDrag() {
+            instance?.cancelEdgePanelDragInternal()
+        }
 
         fun closePanelsThenPauseAccessibility(context: Context) {
             if (!running || !AppPrefs.hasOverlayPermission(context)) {
@@ -6591,12 +8095,44 @@ class FloatBallService : Service() {
             }
         }
 
-        fun setRecordingControlsVisible(context: Context, visible: Boolean) {
-            if (!running) return
+        /**
+         * Starts or ends the recording controls. A recording also brings the
+         * service up, so the ball and its box work while the ball is off.
+         */
+        fun setRecordingControlsVisible(
+            context: Context,
+            visible: Boolean,
+            paused: Boolean = false
+        ) {
             val intent = Intent(context, FloatBallService::class.java).apply {
                 action = if (visible) ACTION_RECORDING_STARTED else ACTION_RECORDING_STOPPED
+                putExtra(EXTRA_RECORDING_PAUSED, paused)
             }
-            context.startService(intent)
+            if (running) {
+                context.startService(intent)
+                return
+            }
+            if (!visible || !AppPrefs.hasOverlayPermission(context)) return
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    context.startForegroundService(intent)
+                } else {
+                    context.startService(intent)
+                }
+            } catch (error: Exception) {
+                Log.w(TAG, "Unable to show the recording controls", error)
+            }
+        }
+
+        /** Tells the box whether the recording is paused, for the shared button. */
+        fun setRecordingControlsPaused(context: Context, paused: Boolean) {
+            if (!running) return
+            context.startService(
+                Intent(context, FloatBallService::class.java).apply {
+                    action = ACTION_RECORDING_PAUSED
+                    putExtra(EXTRA_RECORDING_PAUSED, paused)
+                }
+            )
         }
 
         fun toggleFlashlight(context: Context) {

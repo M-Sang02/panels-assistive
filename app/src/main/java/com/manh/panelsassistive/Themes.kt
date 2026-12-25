@@ -82,6 +82,17 @@ object AppThemes {
             pageMid = 0xFF231A0D.toInt(),
             pageBottom = 0xFF0B0703.toInt(),
             panel = 0xFF2A2011.toInt()
+        ),
+        // Simple black and white: no hue at all, only light and grey.
+        AppTheme(
+            key = "mono",
+            label = "Đen trắng",
+            accent = 0xFFE9ECF1.toInt(),
+            accentStrong = 0xFFB4BAC4.toInt(),
+            pageTop = 0xFF000000.toInt(),
+            pageMid = 0xFF0B0B0B.toInt(),
+            pageBottom = 0xFF000000.toInt(),
+            panel = 0xFF1C1C1C.toInt()
         )
     )
 
@@ -143,11 +154,10 @@ object AppThemes {
      * status bars, panel colours for the floating surfaces, then the widgets.
      */
     fun apply(context: Context, theme: AppTheme) {
-        // Background palettes no longer move the accent: keep the accent the
-        // user already sees, then change only the page and panel colours.
-        if (AppPrefs.themeAccent(context) == 0) {
-            AppPrefs.setThemeAccent(context, current(context).accent)
-        }
+        // A suggested theme brings its whole look: the picked accent, slider,
+        // text, icon and background colours are dropped, so every colour follows
+        // this palette again. The colours below can be changed afterwards.
+        AppPrefs.resetThemeColors(context)
         AppPrefs.setThemeKey(context, theme.key)
         applyPalette(context, theme)
     }

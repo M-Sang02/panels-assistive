@@ -69,6 +69,12 @@ import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.roundToInt
 
+// One icon / name default per panel kind, so the same app never looks the same
+// in the widget panel, the side panel and the expansion panel.
+const val PANEL_SCOPE_WIDGET = "widget"
+const val PANEL_SCOPE_SIDE = "side"
+const val PANEL_SCOPE_EXPANSION = "expansion"
+
 data class PanelItem(
     val type: String,
     val value: String,
@@ -82,7 +88,11 @@ data class PanelItem(
     /** Fraction (0..1) of a cell the tile is shifted right, set by half-cell moves. */
     val offsetX: Float = 0f,
     /** Fraction (0..1) of a row the tile is shifted down. */
-    val offsetY: Float = 0f
+    val offsetY: Float = 0f,
+    /** Per-tile icon override ("IMG|…", "PACK|…", "ROUND|…"); null = default. */
+    val iconOverride: String? = null,
+    /** Per-tile name; null = the item's own label. */
+    val labelOverride: String? = null
 ) {
     val id: String get() = instanceId
 
@@ -100,7 +110,11 @@ enum class PanelMoveResult { MOVED, BLOCKED, UNCHANGED }
 data class ExpansionShortcut(
     val type: String,
     val value: String,
-    val label: String
+    val label: String,
+    /** Per-slot icon override; null = default. */
+    val iconOverride: String? = null,
+    /** Per-slot name; null = the item's own label. */
+    val labelOverride: String? = null
 )
 
 data class RadialMenuItem(
@@ -274,7 +288,6 @@ object AppPrefs {
     private const val KEY_LANDSCAPE_SIDE_PANELS = "landscape_side_panels"
     private const val KEY_CURRENT_PORTRAIT_SIDE_PANEL = "current_portrait_side_panel"
     private const val KEY_CURRENT_LANDSCAPE_SIDE_PANEL = "current_landscape_side_panel"
-    private const val KEY_SIDE_PANELS_SEEDED = "side_panels_seeded"
     private const val KEY_SIDE_PANEL_EDGE = "side_panel_edge"
     private const val KEY_PANEL_EDGE_PADDING_MIGRATED = "panel_edge_padding_migrated"
     private const val KEY_PANEL_BACKGROUNDS_MIGRATED = "panel_backgrounds_migrated"
@@ -289,9 +302,13 @@ object AppPrefs {
     private const val KEY_OUTSIDE_PANEL_WIDGETS = "outside_panel_widgets"
     private const val KEY_OUTSIDE_PANEL_EXPANSION = "outside_panel_expansion"
     private const val KEY_OUTSIDE_PANEL_RADIAL = "outside_panel_radial"
+    private const val KEY_OUTSIDE_PANEL_SIDE = "outside_panel_side"
     private const val KEY_OUTSIDE_WIDGET_ACTION = "outside_widget_action"
     private const val KEY_OUTSIDE_EXPANSION_ACTION = "outside_expansion_action"
     private const val KEY_OUTSIDE_RADIAL_ACTION = "outside_radial_action"
+    private const val KEY_OUTSIDE_SIDE_ACTION = "outside_side_action"
+    private const val KEY_SEED_FIRST_PANEL = "first_panel_seeded_count"
+    private const val KEY_SEED_PENDING = "first_panel_pending_id"
     private const val KEY_WIDGET_PANEL_BLUR = "widget_panel_blur"
     private const val KEY_WIDGET_PANEL_BLUR_RADIUS = "widget_panel_blur_radius"
     private const val KEY_WIDGET_PANEL_BLUR_SCOPE = "widget_panel_blur_scope"
@@ -340,12 +357,14 @@ object AppPrefs {
     /** Sentinel in the shared music key: tapping any music widget opens no app. */
     const val WIDGET_NO_APP = "__none__"
     private const val KEY_EXPANSION_SLIDERS = "expansion_sliders"
+    private const val KEY_EXPANSION_SLIDER_ORDER = "expansion_slider_order"
     private const val KEY_EXPANSION_RINGER = "expansion_ringer_modes"
     private const val KEY_EXPANSION_QUICK_TOGGLES = "expansion_quick_toggles"
     private const val KEY_EXPANSION_AUTO_CLOSE = "expansion_auto_close_shortcut"
     private const val KEY_PANEL_LABELS = "panel_labels"
     private const val KEY_PANEL_MOVE_STEP = "panel_move_step"
     private const val KEY_CLOSE_PANEL_AFTER_TAP = "close_panel_after_tap"
+    private const val KEY_HOLD_TOOLBOX = "panel_hold_toolbox"
     private const val KEY_FLOAT_BALL_ICON_URI = "float_ball_icon_uri"
     private const val KEY_FLOAT_BALL_ICON_MODE = "float_ball_icon_mode"
     private const val KEY_FLOAT_BALL_USE_DEFAULT = "float_ball_use_default"
@@ -769,7 +788,9 @@ object AppPrefs {
                         ExpansionShortcut(
                             item.getString("type"),
                             item.getString("value"),
-                            item.getString("label")
+                            item.getString("label"),
+                            item.optString("iconOverride", "").ifEmpty { null },
+                            item.optString("labelOverride", "").ifEmpty { null }
                         )
                     }
                 }
@@ -791,6 +812,8 @@ object AppPrefs {
                     .put("type", it.type)
                     .put("value", it.value)
                     .put("label", it.label)
+                    .put("iconOverride", it.iconOverride.orEmpty())
+                    .put("labelOverride", it.labelOverride.orEmpty())
             })
         }
         store(context).edit().putString(KEY_EXPANSION_SHORTCUTS, array.toString()).apply()
@@ -1055,10 +1078,40 @@ object AppPrefs {
     val EXPANSION_SLIDER_KEYS = listOf("brightness", "ring", "notification", "alarm", "media")
     private val DEFAULT_EXPANSION_SLIDERS = EXPANSION_SLIDER_KEYS
 
+    /**
+     * Display order of every bar, hidden ones included. A bar keeps this place
+     * while it is switched off, so switching it back on never moves it.
+     */
+    fun expansionSliderOrder(context: Context): List<String> {
+        val prefs = store(context)
+        val saved = prefs.getString(KEY_EXPANSION_SLIDER_ORDER, null)
+        if (saved != null) {
+            val order = saved.split(',').filter { it in EXPANSION_SLIDER_KEYS }.distinct()
+            return order.ifEmpty { DEFAULT_EXPANSION_SLIDERS }
+        }
+        // First read after the update: keep the order the user already sees.
+        val visible = prefs.getString(KEY_EXPANSION_SLIDERS, null)
+            ?.split(',')?.filter { it in EXPANSION_SLIDER_KEYS }?.distinct().orEmpty()
+        val order = (visible + DEFAULT_EXPANSION_SLIDERS).distinct()
+        prefs.edit().putString(KEY_EXPANSION_SLIDER_ORDER, order.joinToString(",")).apply()
+        return order
+    }
+
+    fun setExpansionSliderOrder(context: Context, keys: List<String>) {
+        val valid = keys.filter { it in EXPANSION_SLIDER_KEYS }.distinct()
+        store(context).edit()
+            .putString(KEY_EXPANSION_SLIDER_ORDER, valid.joinToString(","))
+            .apply()
+    }
+
     fun expansionSliders(context: Context): List<String> {
         val saved = store(context).getString(KEY_EXPANSION_SLIDERS, null) ?: return DEFAULT_EXPANSION_SLIDERS
         val keys = saved.split(',').filter { it in EXPANSION_SLIDER_KEYS }.distinct()
-        return keys.ifEmpty { DEFAULT_EXPANSION_SLIDERS }
+        if (keys.isEmpty()) return DEFAULT_EXPANSION_SLIDERS
+        // Shown bars follow the saved display order, not the order they were
+        // switched on, so enabling one puts it back in its own place.
+        val ordered = expansionSliderOrder(context).filter { it in keys }
+        return ordered.ifEmpty { keys }
     }
 
     fun setExpansionSliders(context: Context, keys: List<String>) {
@@ -1703,7 +1756,137 @@ object AppPrefs {
         }
     }
 
+    const val REQUEST_SEED_BOARD = 48
+
+    /** Widgets a fresh install shows in the first panel, in placing order. */
+    private val FIRST_PANEL_SEED = listOf(
+        Triple(GlassMusicWidget::class.java, 2f, 2f),
+        Triple(GlassVolumeHorizontalWidget::class.java, 2f, 1f)
+    )
+
+    /**
+     * Portrait side panel pages. A fresh install saves the default page once,
+     * so the side panel exists as its own panel instead of borrowing the
+     * widget panel, and its widgets have a place to live.
+     */
+    private fun savedSidePanelPages(context: Context): List<WidgetPanelPage> {
+        if (!store(context).contains(KEY_PORTRAIT_SIDE_PANELS)) {
+            val pages = defaultPanel(context, false, true)
+            savePanelPages(context, false, pages, pages.first().id, true)
+        }
+        return panelPages(context, false, true)
+    }
+
+    /**
+     * First install only: puts the app's own music and volume cards in the
+     * first side panel (music 2x2 on top, volume 2x1 below), so a new user sees
+     * what a widget is and learns that more can be added. The ball and the side
+     * handle are never switched on here: the user turns them on by hand.
+     */
+    fun seedFirstPanelWidget(activity: Activity) {
+        val prefs = store(activity)
+        val seeded = prefs.getInt(KEY_SEED_FIRST_PANEL, 0)
+        if (seeded >= FIRST_PANEL_SEED.size) return
+        if (prefs.getInt(KEY_SEED_PENDING, -1) >= 0) return
+        // A saved panel that was never seeded belongs to an existing install.
+        if (seeded == 0 && prefs.contains(KEY_PORTRAIT_PANELS)) {
+            prefs.edit().putInt(KEY_SEED_FIRST_PANEL, FIRST_PANEL_SEED.size).apply()
+            return
+        }
+        val page = savedSidePanelPages(activity).firstOrNull() ?: return
+        val (providerClass, spanX, spanY) = FIRST_PANEL_SEED[seeded]
+        val manager = AppWidgetManager.getInstance(activity)
+        val provider = ComponentName(activity, providerClass)
+        val info = manager.installedProviders.firstOrNull { it.provider == provider } ?: run {
+            prefs.edit().putInt(KEY_SEED_FIRST_PANEL, FIRST_PANEL_SEED.size).apply()
+            return
+        }
+        val host = AppWidgetHost(activity, FloatBallService.WIDGET_HOST_ID)
+        val widgetId = runCatching { host.allocateAppWidgetId() }.getOrNull() ?: return
+        val allowed = runCatching {
+            manager.bindAppWidgetIdIfAllowed(widgetId, provider)
+        }.getOrDefault(false)
+        if (allowed) {
+            addSeedWidget(activity, page.id, widgetId, info, spanX, spanY, seeded)
+            return
+        }
+        // The system has to confirm the bind once; the answer comes back in
+        // handleRestoreResult().
+        prefs.edit().putInt(KEY_SEED_PENDING, widgetId).apply()
+        val bindIntent = Intent(AppWidgetManager.ACTION_APPWIDGET_BIND)
+            .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId)
+            .putExtra(AppWidgetManager.EXTRA_APPWIDGET_PROVIDER, provider)
+        runCatching { activity.startActivityForResult(bindIntent, REQUEST_SEED_BOARD) }
+            .onFailure {
+                prefs.edit().putInt(KEY_SEED_FIRST_PANEL, FIRST_PANEL_SEED.size).apply()
+            }
+    }
+
+    /** Adds one bound seed card to the first widget panel and moves the counter on. */
+    private fun addSeedWidget(
+        activity: Activity,
+        pageId: String,
+        widgetId: Int,
+        info: AppWidgetProviderInfo,
+        spanX: Float,
+        spanY: Float,
+        seeded: Int
+    ) {
+        addPanelItem(
+            activity,
+            false,
+            pageId,
+            PanelItem(
+                PanelItemType.WIDGET,
+                widgetId.toString(),
+                info.loadLabel(activity.packageManager).toString(),
+                position = -1,
+                spanX = spanX,
+                spanY = spanY
+            ),
+            side = true
+        )
+        store(activity).edit()
+            .putInt(KEY_SEED_FIRST_PANEL, seeded + 1)
+            .remove(KEY_SEED_PENDING)
+            .apply()
+        // The next call adds the remaining card; no rebuild needed.
+        seedFirstPanelWidget(activity)
+    }
+
     fun handleRestoreResult(activity: Activity, requestCode: Int, resultCode: Int): Boolean {
+        if (requestCode == REQUEST_SEED_BOARD) {
+            val pendingId = store(activity).getInt(KEY_SEED_PENDING, -1)
+            if (pendingId < 0) return true
+            val seeded = store(activity).getInt(KEY_SEED_FIRST_PANEL, 0)
+            val pageId = savedSidePanelPages(activity).firstOrNull()?.id
+            val manager = AppWidgetManager.getInstance(activity)
+            val info = manager.getAppWidgetInfo(pendingId)
+            if (resultCode == Activity.RESULT_OK && info != null && pageId != null &&
+                manager.bindAppWidgetIdIfAllowed(pendingId, info.provider)
+            ) {
+                val target = FIRST_PANEL_SEED.getOrNull(seeded)
+                addSeedWidget(
+                    activity,
+                    pageId,
+                    pendingId,
+                    info,
+                    target?.second ?: 2f,
+                    target?.third ?: 2f,
+                    seeded
+                )
+            } else {
+                runCatching {
+                    AppWidgetHost(activity, FloatBallService.WIDGET_HOST_ID)
+                        .deleteAppWidgetId(pendingId)
+                }
+                store(activity).edit()
+                    .putInt(KEY_SEED_FIRST_PANEL, FIRST_PANEL_SEED.size)
+                    .remove(KEY_SEED_PENDING)
+                    .apply()
+            }
+            return true
+        }
         if (requestCode != REQUEST_BIND_BOARD) return false
         val inFlight = boardBindInFlight(activity)
         clearBoardBindInFlight(activity)
@@ -1889,15 +2072,6 @@ object AppPrefs {
         else -> KEY_CURRENT_PORTRAIT_PANEL
     }
 
-    /** The first side panel list starts as a copy of the widget panels. */
-    private fun seedSidePanels(context: Context, landscape: Boolean) {
-        val prefs = store(context)
-        if (prefs.getBoolean(KEY_SIDE_PANELS_SEEDED, false)) return
-        val copies = panelPages(context, landscape).map { it.copy(id = UUID.randomUUID().toString()) }
-        savePanelPages(context, landscape, copies, copies.first().id, side = true)
-        prefs.edit().putBoolean(KEY_SIDE_PANELS_SEEDED, true).apply()
-    }
-
     /** Which screen edge the side panel docks to: 0 = left, 1 = right. */
     fun sidePanelEdge(context: Context) = store(context).getInt(KEY_SIDE_PANEL_EDGE, 1).coerceIn(0, 1)
 
@@ -1912,7 +2086,6 @@ object AppPrefs {
     ): List<WidgetPanelPage> {
         migratePanelEdgePadding(context)
         migratePanelBackgrounds(context)
-        if (side) seedSidePanels(context, landscape)
         val key = panelPagesKey(landscape, side)
         val serialized = store(context).getString(key, null)
             ?: return defaultPanel(context, landscape, side)
@@ -1940,7 +2113,9 @@ object AppPrefs {
                                     jsonItem.optDouble("offsetX", 0.0).toFloat()
                                         .coerceIn(0f, 0.95f),
                                     jsonItem.optDouble("offsetY", 0.0).toFloat()
-                                        .coerceIn(0f, 0.95f)
+                                        .coerceIn(0f, 0.95f),
+                                    jsonItem.optString("iconOverride", "").ifEmpty { null },
+                                    jsonItem.optString("labelOverride", "").ifEmpty { null }
                                 )
                             )
                         }
@@ -2020,6 +2195,8 @@ object AppPrefs {
                         .put("offsetX", item.offsetX.coerceIn(0f, 0.95f).toDouble())
                         .put("offsetY", item.offsetY.coerceIn(0f, 0.95f).toDouble())
                         .put("id", item.id)
+                        .put("iconOverride", item.iconOverride.orEmpty())
+                        .put("labelOverride", item.labelOverride.orEmpty())
                 )
             }
             json.put(
@@ -2107,7 +2284,31 @@ object AppPrefs {
         val blurOn = widgetPanelBlurEnabled(context)
         val blurRadius = widgetPanelBlurRadius(context)
         val blurScope = widgetPanelBlurScope(context)
-        val page = if (kind == PanelKind.APP) {
+        val page = if (side) {
+            // Both kinds of side panel start from the same reference look, so the
+            // saved settings always match what the editor shows.
+            WidgetPanelPage(
+                id = UUID.randomUUID().toString(),
+                name = name,
+                kind = if (kind == PanelKind.APP) PanelKind.APP else PanelKind.WIDGET,
+                columns = SIDE_COLUMNS,
+                rows = SIDE_ROWS,
+                cellWidthDp = SIDE_CELL_DP,
+                rowHeightDp = SIDE_CELL_DP,
+                areaColumns = SIDE_AREA_COLUMNS,
+                areaRows = SIDE_AREA_ROWS,
+                areaPaddingDp = 0,
+                backgroundOpacity = opacity,
+                backgroundColor = background,
+                cornerDp = SIDE_CORNER_DP,
+                borderEnabled = true,
+                borderAlpha = SIDE_BORDER_ALPHA,
+                borderWidthDp = 0.5f,
+                blurEnabled = true,
+                blurRadius = blurRadius,
+                blurScope = BLUR_SCOPE_PANEL
+            )
+        } else if (kind == PanelKind.APP) {
             WidgetPanelPage(
                 id = UUID.randomUUID().toString(),
                 name = name,
@@ -2234,39 +2435,62 @@ object AppPrefs {
             }
         }.toSet()
         val startPosition = item.position.coerceAtLeast(0)
-        val newNameRow = labelRows(context, item.type)
+        val placed = item.withDefaultSpan(columns, target.rows)
+        val newNameRow = labelRows(context, placed.type)
         fun fits(position: Int): Boolean {
             val column = position % columns
-            val spanColumns = item.occupiedColumns.coerceAtMost(columns - column)
+            val spanColumns = placed.occupiedColumns.coerceAtMost(columns - column)
             val row = position / columns
-            return (0 until (item.occupiedRows + newNameRow).coerceAtMost(maxRows)).all { dy ->
+            return (0 until (placed.occupiedRows + newNameRow).coerceAtMost(maxRows)).all { dy ->
                 (0 until spanColumns).all { dx -> (row + dy) * columns + column + dx !in occupied }
             }
         }
-        val position = if (allowOverlap) {
+        val found = if (allowOverlap) {
             startPosition
         } else {
             generateSequence(startPosition) { it + 1 }
                 .take(columns * target.rows.coerceIn(1, maxRows) * 10)
-                .firstOrNull(::fits) ?: startPosition
+                .firstOrNull(::fits)
         }
+        // A full panel keeps the plain 1x1 item instead of overlapping cells.
+        val finalItem = if (found != null || allowOverlap) placed else item
+        val position = found ?: startPosition
         val column = position % columns
-        val spanX = item.spanX.coerceIn(1f, (columns - column).toFloat())
+        val spanX = finalItem.spanX.coerceIn(1f, (columns - column).toFloat())
         savePanelPages(
             context,
             landscape,
             pages.map { page ->
                 if (page.id == targetId) {
-                    page.copy(items = page.items + item.copy(
+                    page.copy(items = page.items + finalItem.copy(
                         position = position,
                         spanX = spanX,
-                        spanY = item.spanY.coerceIn(1f, maxRows.toFloat())
+                        spanY = finalItem.spanY.coerceIn(1f, maxRows.toFloat())
                     ))
                 } else page
             },
             targetId,
             side
         )
+    }
+
+    /**
+     * Default size for a new app, action or shortcut on a panel of this size.
+     * 1..5 cells give 1x1, 6..9 give 2x2, 10..12 give 3x3 and 13 or more give
+     * 4x4. Uneven panels use their smaller side. Items that already carry
+     * their own size, and widgets, keep it.
+     */
+    private fun PanelItem.withDefaultSpan(columns: Int, rows: Int): PanelItem {
+        if (type == PanelItemType.WIDGET || spanX != 1f || spanY != 1f) return this
+        val smaller = minOf(columns.coerceAtLeast(1), rows.coerceAtLeast(1))
+        val span = when {
+            smaller <= 5 -> 1
+            smaller <= 9 -> 2
+            smaller <= 12 -> 3
+            else -> 4
+        }
+        if (span <= 1) return this
+        return copy(spanX = span.toFloat(), spanY = span.toFloat())
     }
 
     /**
@@ -2377,7 +2601,17 @@ object AppPrefs {
     }
 
     fun landscapeWidgetLayoutEnabled(context: Context) =
-        store(context).getBoolean(KEY_LANDSCAPE_LAYOUT_ENABLED, false)
+        store(context).getBoolean(KEY_LANDSCAPE_LAYOUT_ENABLED, true)
+
+    /**
+     * True when the device is landscape and the panels have their own landscape
+     * set. The side panel bar size setting never switches the panel set: only
+     * the "separate landscape layout" switch in the panel settings does.
+     */
+    fun panelUsesLandscape(context: Context): Boolean =
+        context.resources.configuration.orientation ==
+            android.content.res.Configuration.ORIENTATION_LANDSCAPE &&
+            landscapeWidgetLayoutEnabled(context)
 
     fun setLandscapeWidgetLayoutEnabled(context: Context, enabled: Boolean) {
         store(context).edit().putBoolean(KEY_LANDSCAPE_LAYOUT_ENABLED, enabled).apply()
@@ -2434,10 +2668,18 @@ object AppPrefs {
             "widgets" -> KEY_OUTSIDE_WIDGET_ACTION
             "expansion" -> KEY_OUTSIDE_EXPANSION_ACTION
             "radial" -> KEY_OUTSIDE_RADIAL_ACTION
+            "side" -> KEY_OUTSIDE_SIDE_ACTION
             else -> return OUTSIDE_PANEL_CLOSE_FIRST
         }
-        return store(context).getInt(key, outsidePanelAction(context))
+        val stored = store(context).getInt(key, outsidePanelAction(context))
             .coerceIn(OUTSIDE_PANEL_DIRECT, OUTSIDE_PANEL_CLOSE_ON_BALL)
+        // Only the side panel closes by sliding itself into the edge; every
+        // other panel must stay closable when the ball is off.
+        return if (target != "side" && stored == OUTSIDE_PANEL_CLOSE_ON_BALL) {
+            OUTSIDE_PANEL_CLOSE_FIRST
+        } else {
+            stored
+        }
     }
 
     fun setOutsidePanelAction(context: Context, target: String, action: Int) {
@@ -2445,6 +2687,7 @@ object AppPrefs {
             "widgets" -> KEY_OUTSIDE_WIDGET_ACTION
             "expansion" -> KEY_OUTSIDE_EXPANSION_ACTION
             "radial" -> KEY_OUTSIDE_RADIAL_ACTION
+            "side" -> KEY_OUTSIDE_SIDE_ACTION
             else -> return
         }
         store(context).edit().putInt(
@@ -2456,6 +2699,7 @@ object AppPrefs {
         "widgets" -> store(context).getBoolean(KEY_OUTSIDE_PANEL_WIDGETS, true)
         "expansion" -> store(context).getBoolean(KEY_OUTSIDE_PANEL_EXPANSION, true)
         "radial" -> store(context).getBoolean(KEY_OUTSIDE_PANEL_RADIAL, true)
+        "side" -> store(context).getBoolean(KEY_OUTSIDE_PANEL_SIDE, true)
         else -> false
     }
 
@@ -2464,6 +2708,7 @@ object AppPrefs {
             "widgets" -> KEY_OUTSIDE_PANEL_WIDGETS
             "expansion" -> KEY_OUTSIDE_PANEL_EXPANSION
             "radial" -> KEY_OUTSIDE_PANEL_RADIAL
+            "side" -> KEY_OUTSIDE_PANEL_SIDE
             else -> return
         }
         store(context).edit().putBoolean(key, enabled).apply()
@@ -2577,6 +2822,21 @@ object AppPrefs {
         store(context).edit().putInt(KEY_THEME_SLIDER_ALPHA, value.coerceIn(20, 100)).apply()
     }
 
+    /**
+     * Drops the picked accent, slider, text and icon colours. Every colour then
+     * follows the theme that is selected, so this is "back to the chosen
+     * theme", not "back to the colours of a fresh install".
+     */
+    fun resetThemeDetails(context: Context) {
+        store(context).edit()
+            .remove(KEY_THEME_ACCENT)
+            .remove(KEY_THEME_TEXT)
+            .remove(KEY_THEME_ICON)
+            .remove(KEY_THEME_SLIDER)
+            .remove(KEY_THEME_SLIDER_ALPHA)
+            .apply()
+    }
+
     /** Drops the free-picked accent and the three detail colours. */
     fun resetThemeColors(context: Context) {
         store(context).edit()
@@ -2660,7 +2920,7 @@ object AppPrefs {
     }
 
     fun showPanelLabels(context: Context) =
-        store(context).getBoolean(KEY_PANEL_LABELS, false)
+        store(context).getBoolean(KEY_PANEL_LABELS, true)
 
     fun setShowPanelLabels(context: Context, enabled: Boolean) {
         store(context).edit().putBoolean(KEY_PANEL_LABELS, enabled).apply()
@@ -2755,6 +3015,17 @@ object AppPrefs {
         store(context).edit().putBoolean(KEY_CLOSE_PANEL_AFTER_TAP, enabled).apply()
     }
 
+    /**
+     * Long-press on an app, shortcut or widget shows a small button row above
+     * it instead of opening the app in a floating window. On by default.
+     */
+    fun holdToolbox(context: Context) =
+        store(context).getBoolean(KEY_HOLD_TOOLBOX, true)
+
+    fun setHoldToolbox(context: Context, enabled: Boolean) {
+        store(context).edit().putBoolean(KEY_HOLD_TOOLBOX, enabled).apply()
+    }
+
     /** Expansion panel: close after a shortcut? A few feature actions always close. */
     fun expansionAutoCloseShortcut(context: Context) =
         store(context).getBoolean(KEY_EXPANSION_AUTO_CLOSE, true)
@@ -2765,7 +3036,7 @@ object AppPrefs {
 
     /** Free mode lets panel items overlap each other; manual resize/move stays unchanged. */
     fun panelFreeMode(context: Context) =
-        store(context).getBoolean(KEY_PANEL_FREE_MODE, false)
+        store(context).getBoolean(KEY_PANEL_FREE_MODE, true)
 
     fun setPanelFreeMode(context: Context, enabled: Boolean) {
         store(context).edit().putBoolean(KEY_PANEL_FREE_MODE, enabled).apply()
@@ -3021,6 +3292,22 @@ object AppPrefs {
 
     fun setImageWidgetQrMode(context: Context, widgetId: Int, enabled: Boolean) {
         store(context).edit().putBoolean("image_widget_qr_mode_$widgetId", enabled).apply()
+    }
+
+    /** Tapping a card opens the picture full screen. */
+    const val IMAGE_VIEW_FULLSCREEN = 0
+    /** Tapping a card opens the picture in the small floating window (default). */
+    const val IMAGE_VIEW_FLOATING = 1
+
+    /**
+     * How a tap on an image / QR card enlarges the picture. One choice covers
+     * every image card, like the shared music app does.
+     */
+    fun imageWidgetViewMode(context: Context): Int =
+        store(context).getInt("image_widget_view_mode", IMAGE_VIEW_FLOATING)
+
+    fun setImageWidgetViewMode(context: Context, mode: Int) {
+        store(context).edit().putInt("image_widget_view_mode", mode).apply()
     }
 
     fun imageWidgetQr(context: Context, widgetId: Int): ImageWidgetQr? {
@@ -3339,6 +3626,8 @@ object AppPrefs {
         store(context).edit().remove(KEY_BOARD_BIND_IN_FLIGHT).apply()
     }
 
+    private const val KEY_SCOPED_LABELS = "panel_scoped_labels"
+
     private fun iconOverrideStore(context: Context) =
         store(context).getString(KEY_ICON_OVERRIDES, null)?.let {
             try { JSONObject(it) } catch (_: Exception) { JSONObject() }
@@ -3361,6 +3650,116 @@ object AppPrefs {
 
     fun iconOverridesSignature(context: Context): String =
         store(context).getString(KEY_ICON_OVERRIDES, "").orEmpty()
+
+    // --- Panel-scoped overrides: one default icon / name per panel kind ----
+    // Slots: "widget" (bảng tiện ích), "side" (bảng thanh bên), "expansion".
+
+    private fun scopedIconKey(scope: String, type: String, value: String) =
+        "scope|$scope|$type|$value"
+
+    private fun scopedLabelKey(scope: String, type: String, value: String) =
+        "scope|$scope|$type|$value"
+
+    fun scopedIconOverride(context: Context, scope: String, type: String, value: String): String? =
+        iconOverrideStore(context).optString(scopedIconKey(scope, type, value), "").ifEmpty { null }
+
+    fun setScopedIconOverride(
+        context: Context,
+        scope: String,
+        type: String,
+        value: String,
+        override: String?
+    ) {
+        val json = iconOverrideStore(context)
+        val key = scopedIconKey(scope, type, value)
+        try {
+            if (override == null) json.remove(key) else json.put(key, override)
+        } catch (_: Exception) {
+            return
+        }
+        store(context).edit().putString(KEY_ICON_OVERRIDES, json.toString()).apply()
+    }
+
+    private fun scopedLabelStore(context: Context) =
+        store(context).getString(KEY_SCOPED_LABELS, null)?.let {
+            try { JSONObject(it) } catch (_: Exception) { JSONObject() }
+        } ?: JSONObject()
+
+    fun scopedLabelOverride(context: Context, scope: String, type: String, value: String): String? =
+        scopedLabelStore(context).optString(scopedLabelKey(scope, type, value), "").ifEmpty { null }
+
+    fun setScopedLabelOverride(
+        context: Context,
+        scope: String,
+        type: String,
+        value: String,
+        label: String?
+    ) {
+        val json = scopedLabelStore(context)
+        val key = scopedLabelKey(scope, type, value)
+        try {
+            if (label == null) json.remove(key) else json.put(key, label)
+        } catch (_: Exception) {
+            return
+        }
+        store(context).edit().putString(KEY_SCOPED_LABELS, json.toString()).apply()
+    }
+
+    /** Name shown for a panel tile: tile override, then panel-scoped name, then own label. */
+    fun panelItemDisplayLabel(
+        context: Context,
+        scope: String?,
+        type: String,
+        value: String,
+        label: String,
+        labelOverride: String?
+    ): String {
+        if (!labelOverride.isNullOrBlank()) return labelOverride
+        if (scope != null) {
+            scopedLabelOverride(context, scope, type, value)?.let { return it }
+        }
+        return label
+    }
+
+    /** Rewrites one tile of one panel page with a new icon / name override. */
+    fun updatePanelItemOverride(
+        context: Context,
+        landscape: Boolean,
+        side: Boolean,
+        panelId: String,
+        instanceId: String,
+        iconOverride: String?,
+        labelOverride: String?
+    ) {
+        val pages = panelPages(context, landscape, side)
+        var changed = false
+        val updated = pages.map { page ->
+            if (page.id != panelId) page else page.copy(items = page.items.map { item ->
+                if (item.instanceId != instanceId) {
+                    item
+                } else {
+                    changed = true
+                    item.copy(iconOverride = iconOverride, labelOverride = labelOverride)
+                }
+            })
+        }
+        if (changed) savePanelPages(context, landscape, updated, side = side)
+    }
+
+    /** Rewrites one shortcut slot of the expansion panel. */
+    fun updateExpansionShortcutOverride(
+        context: Context,
+        index: Int,
+        iconOverride: String?,
+        labelOverride: String?
+    ) {
+        val shortcut = expansionShortcuts(context).getOrNull(index) ?: return
+        setExpansionShortcut(
+            context,
+            index,
+            shortcut.copy(iconOverride = iconOverride, labelOverride = labelOverride)
+        )
+    }
 
     private fun launcherIconOverrideStore(context: Context) =
         store(context).getString(KEY_LAUNCHER_ICON_OVERRIDES, null)?.let {
@@ -3973,17 +4372,34 @@ object AppPrefs {
                 else -> "portrait-default"
             },
             name = context.getString(R.string.default_panel_name),
+            columns = if (side) SIDE_COLUMNS else 10,
+            rows = if (side) SIDE_ROWS else 10,
+            cellWidthDp = if (side) SIDE_CELL_DP else 30,
+            rowHeightDp = if (side) SIDE_CELL_DP else 30,
+            areaColumns = if (side) SIDE_AREA_COLUMNS else 10,
+            areaRows = if (side) SIDE_AREA_ROWS else 10,
+            areaPaddingDp = 0,
             backgroundOpacity = popupPanelOpacity(context),
             backgroundColor = popupPanelColor(context),
-            cornerDp = popupPanelCorner(context),
-            borderEnabled = widgetPanelBorderEnabled(context),
-            borderAlpha = widgetPanelBorderAlpha(context),
-            borderWidthDp = widgetPanelBorderWidth(context),
-            blurEnabled = widgetPanelBlurEnabled(context),
+            cornerDp = if (side) SIDE_CORNER_DP else popupPanelCorner(context),
+            borderEnabled = if (side) true else widgetPanelBorderEnabled(context),
+            borderAlpha = if (side) SIDE_BORDER_ALPHA else widgetPanelBorderAlpha(context),
+            borderWidthDp = if (side) 0.5f else widgetPanelBorderWidth(context),
+            blurEnabled = if (side) true else widgetPanelBlurEnabled(context),
             blurRadius = widgetPanelBlurRadius(context),
-            blurScope = widgetPanelBlurScope(context)
+            blurScope = if (side) BLUR_SCOPE_PANEL else widgetPanelBlurScope(context)
         )
     )
+
+    // Side panel defaults from the design reference: a 2 x 8 grid of 80dp cells,
+    // a 2 x 6 panel area, 40dp corners, a 0.5dp rim and the panel-only blur.
+    private const val SIDE_COLUMNS = 2
+    private const val SIDE_ROWS = 8
+    private const val SIDE_CELL_DP = 80
+    private const val SIDE_AREA_COLUMNS = 2
+    private const val SIDE_AREA_ROWS = 6
+    private const val SIDE_CORNER_DP = 40
+    private const val SIDE_BORDER_ALPHA = 64
 
     private const val TAG = "AppPrefs"
 }
@@ -4073,8 +4489,6 @@ data class SelectedAppAction(
 
 object ActionDispatcher {
     const val WIDGET_POPUP = "widget_popup"
-    /** Widget panel opened with the panel chosen in the edge settings. */
-    const val EDGE_PANEL = "edge_panel"
     const val EXPANSION_PANEL = "expansion_panel"
     const val RADIAL_MENU = "radial_menu"
     const val BRIGHTNESS_SLIDER = "brightness_slider"
@@ -4083,6 +4497,8 @@ object ActionDispatcher {
     const val RINGER_PRESET = "ringer_preset"
     const val FLASHLIGHT = "flashlight"
     const val TOGGLE_FLOAT_BALL = "toggle_float_ball"
+    /** Switches the edge handle on or off, like [TOGGLE_FLOAT_BALL]. */
+    const val TOGGLE_SIDEBAR = "toggle_sidebar"
     /** Group entry; the chosen duration is stored after the colon ("hide_float_ball:15"). */
     const val HIDE_FLOAT_BALL = "hide_float_ball"
     const val NAV_BACK = "navigation_back"
@@ -4118,21 +4534,42 @@ object ActionDispatcher {
 
     val NAV_IDS = setOf(NAV_BACK, NAV_HOME, NAV_RECENTS)
 
+    private const val PREFS_FILE = "panels_assistive"
+    private const val KEY_EDGE_ACTION_CLEARED = "edge_panel_action_cleared"
+
+    /**
+     * The side panel now belongs to the edge handle alone, so a stored
+     * "edge_panel" action can no longer be picked. Any leftover assignment is
+     * reset once so no gesture keeps a dead action.
+     */
+    fun dropEdgePanelActions(context: Context) {
+        val prefs = context.getSharedPreferences(PREFS_FILE, Context.MODE_PRIVATE)
+        if (prefs.getBoolean(KEY_EDGE_ACTION_CLEARED, false)) return
+        val editor = prefs.edit()
+        prefs.all.forEach { (key, value) ->
+            if (value is String && (value == "edge_panel" || value.startsWith("edge_panel:"))) {
+                editor.putString(key, NONE)
+            }
+        }
+        editor.putBoolean(KEY_EDGE_ACTION_CLEARED, true).apply()
+    }
+
     private const val MAX_HIDE_MINUTES = 24 * 60
     private val appLaunchHandler = Handler(Looper.getMainLooper())
     private val appLaunchLock = Any()
     private var selectedAppLaunchPending = false
 
     private val QUICK_ACTION_IDS = setOf(
-        WIDGET_POPUP, RADIAL_MENU, BACKGROUND_RECORDING, FLASHLIGHT, AUTO_ROTATION, KEEP_SCREEN_ON,
+        WIDGET_POPUP, RADIAL_MENU, BACKGROUND_RECORDING,
+        FLASHLIGHT, AUTO_ROTATION, KEEP_SCREEN_ON,
         ROTATION_360, CIRCLE_SEARCH, NOTIFICATION_PANEL, NAV_BACK, NAV_HOME, NAV_RECENTS,
         CALL_ASSISTANT, OPEN_ASSISTANT_SETTINGS, PAUSE_ACCESSIBILITY,
         ADVANCED_SHORTCUTS
     )
 
     private val SELECTABLE_ACTION_IDS = QUICK_ACTION_IDS + setOf(
-        EXPANSION_PANEL, EDGE_PANEL, MEDIA_VOLUME, BRIGHTNESS_SLIDER, TOGGLE_FLOAT_BALL,
-        OPEN_APP, RINGER_PRESET
+        EXPANSION_PANEL, MEDIA_VOLUME, BRIGHTNESS_SLIDER, TOGGLE_FLOAT_BALL,
+        TOGGLE_SIDEBAR, OPEN_APP, RINGER_PRESET
     )
 
     /** Single source of truth for the order shown by every action picker. */
@@ -4144,7 +4581,6 @@ object ActionDispatcher {
         add(ActionChoice(NONE, context.getString(R.string.action_none)))
         add(ActionChoice(HIDE_FLOAT_BALL, context.getString(R.string.action_hide_float_ball)))
         add(ActionChoice(WIDGET_POPUP, context.getString(R.string.action_widget_popup)))
-        add(ActionChoice(EDGE_PANEL, context.getString(R.string.action_edge_panel)))
         add(ActionChoice(EXPANSION_PANEL, context.getString(R.string.action_expansion_panel)))
         add(ActionChoice(RADIAL_MENU, context.getString(R.string.action_radial_menu)))
         add(ActionChoice(MEDIA_VOLUME, context.getString(R.string.action_media_volume)))
@@ -4171,6 +4607,7 @@ object ActionDispatcher {
         add(ActionChoice(NOTIFICATION_PANEL, context.getString(R.string.action_notification_panel), true))
         add(ActionChoice(PAUSE_ACCESSIBILITY, context.getString(R.string.action_pause_accessibility)))
         add(ActionChoice(TOGGLE_FLOAT_BALL, context.getString(R.string.action_toggle_float_ball)))
+        add(ActionChoice(TOGGLE_SIDEBAR, context.getString(R.string.action_toggle_sidebar)))
         add(ActionChoice(OPEN_APP, context.getString(R.string.action_open_settings)))
     }
 
@@ -4699,12 +5136,6 @@ object ActionDispatcher {
             NONE -> Unit
             WIDGET_POPUP ->
                 FloatBallService.start(context, FloatBallService.ACTION_SHOW_POPUP)
-            EDGE_PANEL -> FloatBallService.start(
-                context,
-                FloatBallService.ACTION_SHOW_POPUP,
-                EdgeSidebarPrefs.panelId(context).takeIf { it.isNotBlank() },
-                side = true
-            )
             EXPANSION_PANEL ->
                 FloatBallService.start(context, FloatBallService.ACTION_SHOW_EXPANSION_PANEL)
             RADIAL_MENU ->
@@ -4760,6 +5191,19 @@ object ActionDispatcher {
                     FloatBallService.stop(context)
                 } else {
                     FloatBallService.start(context)
+                }
+            }
+            TOGGLE_SIDEBAR -> {
+                val enable = !EdgeSidebarPrefs.enabled(context)
+                if (enable && !AppPrefs.hasOverlayPermission(context)) {
+                    Toast.makeText(
+                        context,
+                        R.string.overlay_permission_required,
+                        Toast.LENGTH_LONG
+                    ).show()
+                } else {
+                    EdgeSidebarPrefs.setEnabled(context, enable)
+                    EdgeSidebarHost.sync(context)
                 }
             }
             NAV_BACK -> performAccessibilityAction(context, AccessibilityService.GLOBAL_ACTION_BACK)

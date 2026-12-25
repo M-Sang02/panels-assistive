@@ -378,16 +378,26 @@ class GlassImageWidget : GlassWidgetProvider() {
     }
 
     private fun tapPending(context: Context, widgetId: Int, hasContent: Boolean): PendingIntent {
-        val intent = if (hasContent) {
-            Intent(context, ImageViewerActivity::class.java)
+        // The gear on the image card picks the viewer: full screen (default) or
+        // the small floating window with arrows and a share button.
+        val floating = hasContent &&
+            AppPrefs.imageWidgetViewMode(context) == AppPrefs.IMAGE_VIEW_FLOATING
+        val intent = when {
+            floating -> Intent(context, ImageFloatingViewerActivity::class.java)
+                .putExtra(ImageFloatingViewerActivity.EXTRA_WIDGET_ID, widgetId)
+            hasContent -> Intent(context, ImageViewerActivity::class.java)
                 .putExtra(ImageViewerActivity.EXTRA_WIDGET_ID, widgetId)
-        } else {
-            Intent(context, ImageWidgetActivity::class.java)
+            else -> Intent(context, ImageWidgetActivity::class.java)
                 .putExtra(ImageWidgetActivity.EXTRA_WIDGET_ID, widgetId)
         }.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val slot = when {
+            floating -> 33
+            hasContent -> 31
+            else -> 30
+        }
         return PendingIntent.getActivity(
             context,
-            widgetId * 16 + if (hasContent) 31 else 30,
+            widgetId * 16 + slot,
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )

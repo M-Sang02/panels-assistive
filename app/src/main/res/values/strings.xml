@@ -116,6 +116,8 @@
     <string name="edit_landscape_panels">Edit landscape panels</string>
     <string name="show_panel_labels">Show app and shortcut labels</string>
     <string name="show_panel_labels_description">Show names under icons in a widget panel.</string>
+    <string name="hold_toolbox">Hold toolbox on panel items</string>
+    <string name="hold_toolbox_description">Long-press an app, shortcut or widget to show its buttons right above it. Turn it off to keep the old long-press launch.</string>
     <string name="close_panel_after_tap">Close panel after tapping an item</string>
     <string name="close_panel_after_tap_description">Close the panel after launching an app or shortcut, or tapping a widget.</string>
     <string name="panel_preview">Panel preview</string>
@@ -168,6 +170,9 @@
     <string name="panel_kind_widget_caption">10×10 grid, 30dp cells — keeps the current ratio</string>
     <string name="panel_kind_app">App panel</string>
     <string name="panel_kind_app_caption">5×5 grid, 70dp cells for app icons</string>
+    <string name="side_panel_add_panel_subtitle">Suggestion: name the panel. You can change every setting after you create it.</string>
+    <string name="side_panel_kind_widget_caption">Suggestion: for widgets. The new panel starts at 5 × 8, 80dp cells.</string>
+    <string name="side_panel_kind_app_caption">Suggestion: for app icons. The new panel starts at 5 × 8, 80dp cells.</string>
     <string name="create_panel">Create panel</string>
     <string name="panel_name_required">Enter a panel name</string>
     <string name="rename_panel">Rename panel</string>
@@ -257,7 +262,6 @@
     <string name="back_previous_section">Returned to the previous section.</string>
     <string name="back_press_again_to_exit">Press Back again to exit.</string>
     <string name="action_widget_popup">Widget Panel</string>
-    <string name="action_edge_panel">Side Panel</string>
     <string name="action_expansion_panel">Open Expansion Panel</string>
     <string name="action_radial_menu">Arc menu</string>
     <string name="radial_menu_title">Arc menu</string>
@@ -315,6 +319,7 @@
     <string name="action_flashlight">Toggle flashlight</string>
     <string name="action_background_recording">Quick background recording</string>
     <string name="action_toggle_float_ball">Toggle Float Ball</string>
+    <string name="action_toggle_sidebar">Toggle side bar</string>
     <string name="shortcut_toggle_float_ball">Toggle Float Ball</string>
     <string name="shortcut_toggle_float_ball_long">Turn the floating ball on or off</string>
     <string name="shortcut_media_volume">Media volume</string>
@@ -379,6 +384,7 @@
     <string name="panel_edit_toolbar_collapse">Collapse edit tools</string>
     <string name="panel_edit_mode_enabled">Panel edit mode on</string>
     <string name="panel_edit_mode_disabled">Panel edit mode off</string>
+    <string name="panel_edit_tap_outside_hint">Double-tap outside to leave edit mode</string>
     <string name="brightness_slider">Screen brightness</string>
     <string name="brightness_short_label">Brightness</string>
     <string name="alarm_volume">Alarm</string>
@@ -478,6 +484,7 @@
     <string name="panel_area_invalid">Enter 1–30 columns, 1–30 rows and 0–100 dp padding.</string>
     <string name="resize_panel_item">Resize item</string>
     <string name="move_panel_item">Move item</string>
+    <string name="panel_icon_tool">Change icon and name</string>
     <string name="panel_edit_off">Panel editing off</string>
     <string name="panel_edit_all">Edit mode: move, resize and delete</string>
     <string name="panel_edit_move">Move-only mode</string>
