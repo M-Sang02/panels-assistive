@@ -7,10 +7,16 @@ plugins {
 
 // Fixed signing key, kept out of the repo. Look for keystore.properties in the
 // project root (CI writes it there), then in the local key folder on D:.
-val keystorePropsFile = listOf(
-    rootProject.file("keystore.properties"),
-    file(System.getenv("PANELS_KEYSTORE_PROPS") ?: "D:/chu_ky_panels/keystore.properties")
-).firstOrNull { it.exists() }
+// Plain java.io.File: the D: path is not a URL and breaks on the Linux runner.
+val rootKeyFile = rootProject.file("keystore.properties")
+val localKeyFile = java.io.File(
+    System.getenv("PANELS_KEYSTORE_PROPS") ?: "D:/chu_ky_panels/keystore.properties"
+)
+val keystorePropsFile = when {
+    rootKeyFile.exists() -> rootKeyFile
+    localKeyFile.exists() -> localKeyFile
+    else -> null
+}
 val keystoreProps = Properties().apply {
     keystorePropsFile?.inputStream()?.use { load(it) }
 }

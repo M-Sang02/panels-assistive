@@ -33,8 +33,8 @@ jobs:
             echo "No signing secrets set; the APK will not use the fixed key."
             exit 0
           fi
-          mkdir -p keystore
-          printf '%s' "$KEYSTORE_BASE64" | base64 -d > keystore/panels-release.p12
+          # Same folder as the properties file, so storeFile=panels-release.p12 matches.
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > panels-release.p12
           printf '%s\n' "$KEYSTORE_PROPS" > keystore.properties
       - name: Check signing key
         run: |
@@ -42,13 +42,17 @@ jobs:
             echo "No signing key restored."
             exit 0
           fi
+          if [ ! -f panels-release.p12 ]; then
+            echo "Missing panels-release.p12"
+            exit 1
+          fi
           PASS=$(grep '^storePassword=' keystore.properties | cut -d= -f2-)
-          keytool -list -v -keystore keystore/panels-release.p12 -storetype PKCS12 -storepass "$PASS" | grep -E "Alias name|SHA256:"
+          keytool -list -v -keystore panels-release.p12 -storetype PKCS12 -storepass "$PASS" | grep -E "Alias name|SHA256:"
       - name: Assemble debug APK
         run: bash gradlew --no-daemon assembleDebug
       - name: Remove signing key
         if: always()
-        run: rm -rf keystore keystore.properties
+        run: rm -f panels-release.p12 keystore.properties
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
