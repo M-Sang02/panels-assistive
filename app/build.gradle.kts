@@ -1,3 +1,4 @@
+import java.io.File
 import java.util.Properties
 
 plugins {
@@ -9,7 +10,7 @@ plugins {
 // project root (CI writes it there), then in the local key folder on D:.
 // Plain java.io.File: the D: path is not a URL and breaks on the Linux runner.
 val rootKeyFile = rootProject.file("keystore.properties")
-val localKeyFile = java.io.File(
+val localKeyFile = File(
     System.getenv("PANELS_KEYSTORE_PROPS") ?: "D:/chu_ky_panels/keystore.properties"
 )
 val keystorePropsFile = when {
