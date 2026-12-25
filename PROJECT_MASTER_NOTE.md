@@ -2,10 +2,11 @@
 
 ## 2026-12-25 (b) — Chữ kí cố định cho mọi bản build
 
-- Thêm `keystore/panels-release.p12` (PKCS12, alias `panels`, hạn 30 năm) và `keystore.properties` ở gốc dự án. Vân tay SHA-256: `D1:FF:2E:5A:6E:2E:5F:90:CA:F9:AA:BB:AA:BA:19:9A:62:E0:39:08:67:BC:61:DF:DD:B1:42:FC:41:51:41:33`.
-- `app/build.gradle.kts`: thêm `signingConfigs.create("fixed")` đọc `keystore.properties`, gán cho cả `debug` và `release`. Nhờ vậy APK tải từ GitHub Actions luôn cùng một chữ kí, cài đè lên bản cũ được.
-- `.github/workflows/android.yml`: thêm bước `Check signing key` chạy `keytool -list` trước khi assemble; lỗi khoá hiện sớm và in vân tay ra log.
-- Lưu ý: bản cài cũ (chữ kí debug của runner cũ) phải gỡ một lần trước khi cài bản mới.
+- Chữ kí đầu tiên (alias `panels`, mật khẩu `PanelsAssist2026`) từng được đẩy lên repo nên coi như đã lộ; nay bỏ khỏi repo và thay bằng chữ kí mới.
+- Chữ kí mới: PKCS12, alias `panelsassist`, hạn 30 năm, nằm ở `D:\chu_ky_panels\panels-release.p12` cùng `keystore.properties`. Bản cũ để ở `D:\chu_ky_panels\cu_da_lo`. Không file nào trong số này còn trong repo; `.gitignore` chặn `keystore.properties`, `keystore/`, `*.p12`, `*.jks`, `*.pem`.
+- `app/build.gradle.kts`: đọc `keystore.properties` ở gốc dự án trước, không có thì đọc biến môi trường `PANELS_KEYSTORE_PROPS` hoặc `D:/chu_ky_panels/keystore.properties`. `storeFile` tính tương đối theo thư mục chứa file properties. Không tìm thấy khoá thì build vẫn chạy nhưng không ký bằng khoá cố định.
+- `.github/workflows/android.yml`: khoá lấy từ hai secret `KEYSTORE_BASE64` và `KEYSTORE_PROPS`; bước `Restore signing key` giải mã ra file tạm, bước `Check signing key` in alias và vân tay, bước `Remove signing key` xoá sau khi build.
+- Lưu ý: bản cài cũ phải gỡ một lần trước khi cài APK ký bằng khoá mới.
 
 ## 2026-12-25 — Nền chỉ cho icon mặc định, thanh trượt chung, trình xem ảnh kiểu ColorOS, icon menu vòng cung, bỏ dòng đóng bằng bóng nổi
 

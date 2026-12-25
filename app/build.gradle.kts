@@ -5,15 +5,20 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
-// Fixed signing key so local builds and GitHub Actions builds share one signature.
-// Settings live in keystore.properties at the project root (committed on purpose).
-val keystorePropsFile = rootProject.file("keystore.properties")
+// Fixed signing key, kept out of the repo. Look for keystore.properties in the
+// project root (CI writes it there), then in the local key folder on D:.
+val keystorePropsFile = listOf(
+    rootProject.file("keystore.properties"),
+    file(System.getenv("PANELS_KEYSTORE_PROPS") ?: "D:/chu_ky_panels/keystore.properties")
+).firstOrNull { it.exists() }
 val keystoreProps = Properties().apply {
-    if (keystorePropsFile.exists()) {
-        keystorePropsFile.inputStream().use { load(it) }
-    }
+    keystorePropsFile?.inputStream()?.use { load(it) }
 }
-val hasSigningKey = keystorePropsFile.exists() && keystoreProps.getProperty("storeFile") != null
+// storeFile is relative to the folder that holds keystore.properties.
+val keystoreStoreFile = keystoreProps.getProperty("storeFile")?.let {
+    keystorePropsFile?.parentFile?.resolve(it)
+}
+val hasSigningKey = keystoreStoreFile?.exists() == true
 
 android {
     namespace = "com.manh.panelsassistive"
@@ -39,7 +44,7 @@ android {
     signingConfigs {
         if (hasSigningKey) {
             create("fixed") {
-                storeFile = rootProject.file(keystoreProps.getProperty("storeFile"))
+                storeFile = keystoreStoreFile
                 storeType = keystoreProps.getProperty("storeType", "PKCS12")
                 storePassword = keystoreProps.getProperty("storePassword")
                 keyAlias = keystoreProps.getProperty("keyAlias")

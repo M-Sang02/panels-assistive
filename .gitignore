@@ -4,3 +4,9 @@ local.properties
 .idea/
 *.iml
 *.apk
+# Signing key files stay on the computer, never in the repo.
+keystore.properties
+keystore/
+*.p12
+*.jks
+*.pem

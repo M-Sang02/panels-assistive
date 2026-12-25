@@ -17,10 +17,27 @@ jobs:
           distribution: temurin
           java-version: "17"
       - uses: gradle/actions/setup-gradle@v4
+      # The key never goes into the repo. One repository secret holds it:
+      #   KEYSTORE_BASE64 = base64 of panels-release.p12
+      #   KEYSTORE_PROPS  = full text of keystore.properties
+      # Without these secrets the build still runs, but the APK is unsigned
+      # in the fixed-key sense and will not update an installed APK.
+      - name: Restore signing key
+        if: ${{ secrets.KEYSTORE_BASE64 != '' }}
+        run: |
+          mkdir -p keystore
+          echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 -d > keystore/panels-release.p12
+          printf '%s\n' "${{ secrets.KEYSTORE_PROPS }}" > keystore.properties
       - name: Check signing key
-        run: keytool -list -v -keystore keystore/panels-release.p12 -storetype PKCS12 -storepass PanelsAssist2026 | grep -E "Alias name|SHA256:"
+        if: ${{ secrets.KEYSTORE_BASE64 != '' }}
+        run: |
+          PASS=$(grep '^storePassword=' keystore.properties | cut -d= -f2-)
+          keytool -list -v -keystore keystore/panels-release.p12 -storetype PKCS12 -storepass "$PASS" | grep -E "Alias name|SHA256:"
       - name: Assemble debug APK
         run: bash gradlew --no-daemon assembleDebug
+      - name: Remove signing key
+        if: always()
+        run: rm -rf keystore keystore.properties
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
