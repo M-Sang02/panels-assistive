@@ -253,8 +253,12 @@ class AdvancedSettingsActivity : Activity() {
             "Chạm ngoài để thao tác ngay",
             "Bảng đóng và thao tác được chuyển xuống ứng dụng bên dưới."
         )
-        // The side panel closes by sliding it into the screen edge, so it keeps
-        // a third choice. The other panels have only the two tap choices.
+        val closeOnBall = Triple(
+            AppPrefs.OUTSIDE_PANEL_CLOSE_ON_BALL,
+            "Đóng bằng nút bóng nổi",
+            "Chạm ngoài không đóng bảng; bấm nút bóng nổi để đóng bảng."
+        )
+        // The side panel closes by sliding it into the screen edge.
         val slideToEdge = Triple(
             AppPrefs.OUTSIDE_PANEL_CLOSE_ON_BALL,
             "Trượt bảng vào mép để đóng",
@@ -274,10 +278,11 @@ class AdvancedSettingsActivity : Activity() {
             }.apply { text = title; setTextColor(GlassUi.TEXT_PRIMARY) })
             if (enabled) {
                 val selected = AppPrefs.outsidePanelAction(activity, target)
-                val choices = if (target == "side") {
-                    listOf(closeFirst, direct, slideToEdge)
-                } else {
-                    listOf(closeFirst, direct)
+                val choices = when (target) {
+                    // The expansion panel and the light slider only have the two tap choices.
+                    "expansion" -> listOf(closeFirst, direct)
+                    "side" -> listOf(closeFirst, direct, slideToEdge)
+                    else -> listOf(closeFirst, direct, closeOnBall)
                 }
                 choices.forEach { (value, choiceTitle, description) ->
                     val active = selected == value

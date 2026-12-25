@@ -2673,9 +2673,9 @@ object AppPrefs {
         }
         val stored = store(context).getInt(key, outsidePanelAction(context))
             .coerceIn(OUTSIDE_PANEL_DIRECT, OUTSIDE_PANEL_CLOSE_ON_BALL)
-        // Only the side panel closes by sliding itself into the edge; every
-        // other panel must stay closable when the ball is off.
-        return if (target != "side" && stored == OUTSIDE_PANEL_CLOSE_ON_BALL) {
+        // The expansion panel has only the two tap choices, so an old stored
+        // value there falls back to closing the panel first.
+        return if (target == "expansion" && stored == OUTSIDE_PANEL_CLOSE_ON_BALL) {
             OUTSIDE_PANEL_CLOSE_FIRST
         } else {
             stored
