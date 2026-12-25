@@ -279,6 +279,20 @@ object GlassWidgets {
     fun glyphBitmap(context: Context, name: String, color: Int, sizePx: Int): Bitmap {
         val size = sizePx.coerceAtLeast(2)
         val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        if (ArcMenuGlyph.matches(name)) {
+            // The arc-menu mark is drawn in-house, not taken from the font.
+            val radius = size * 0.46f
+            LucideGlyphs.drawIcon(
+                Canvas(bitmap),
+                context,
+                name,
+                size / 2f,
+                size / 2f,
+                radius / 1.15f,
+                color
+            )
+            return bitmap
+        }
         val glyph = LucideGlyphs.glyph(context, name)
         if (glyph.isEmpty()) return bitmap
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {

@@ -218,8 +218,8 @@ class ImageWidgetActivity : Activity() {
     private fun imageSection(panel: LinearLayout, uris: List<String>) {
         val qr = AppPrefs.imageWidgetQr(this, widgetId)
         panel.addView(hint(
-            "Ảnh hiện trong widget theo đúng thứ tự này. Chạm widget để xem toàn màn " +
-                "hình, phóng to và vuốt đổi ảnh khi đã thu về 100%."
+            "Ảnh hiện trong widget theo đúng thứ tự này. Chạm widget để phóng to ảnh " +
+                "trong cửa sổ nổi, vuốt đổi ảnh khi đã thu về 100%."
         ))
         panel.addView(GlassUi.cardTitle(this, "Ảnh trong widget (${uris.size})"))
         uris.forEachIndexed { index, value ->
@@ -771,6 +771,10 @@ class ImageViewerActivity : Activity() {
     private lateinit var image: ImageView
     private lateinit var ghost: ImageView
     private lateinit var counter: TextView
+    private lateinit var topBar: LinearLayout
+    private lateinit var toolsBox: LinearLayout
+    /** Tools and top bar show at first; one tap on the picture hides them. */
+    private var chromeVisible = true
     private var bitmap: Bitmap? = null
     private var infoBitmap: Bitmap? = null
     private var fadeToken = 0
@@ -875,7 +879,7 @@ class ImageViewerActivity : Activity() {
             Gravity.CENTER
         ))
 
-        val topBar = LinearLayout(this).apply {
+        topBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(12), statusBarHeight() + dp(6), dp(12), dp(6))
@@ -902,25 +906,65 @@ class ImageViewerActivity : Activity() {
             Gravity.TOP
         ))
 
-        val tip = TextView(this).apply {
-            text = if (info != null) {
-                "Vuốt sang trái để xem thông tin · chạm giữ để chia sẻ hoặc sửa"
-            } else {
-                "Chạm giữ để chia sẻ hoặc sửa · kéo ngang để đổi ảnh khi đang 100%"
-            }
-            textSize = 11f
-            setTextColor(GlassUi.TEXT_MUTED)
-            includeFontPadding = false
-            gravity = Gravity.CENTER
-            setPadding(dp(16), dp(6), dp(16), dp(6))
-        }
-        root.addView(tip, FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT,
+        // One box of icon buttons, like the ColorOS viewer: arrows, edit, share.
+        toolsBox = buildToolsBox()
+        root.addView(toolsBox, FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT,
-            Gravity.BOTTOM
-        ).apply { bottomMargin = dp(18) })
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+        ).apply { bottomMargin = dp(34) })
 
         setContentView(root)
+    }
+
+    private fun buildToolsBox(): LinearLayout = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER
+        setPadding(dp(5), dp(5), dp(5), dp(5))
+        background = GlassUi.glassSurface(this@ImageViewerActivity, 22)
+        addView(toolButton("chevron-left", "Ảnh trước") { step(-1) })
+        addView(toolButton("pencil", "Sửa ảnh") { openEditor(qrForm = isInfoPage()) })
+        addView(toolButton("share-2", "Chia sẻ") {
+            if (isInfoPage()) shareInfo() else shareImage()
+        })
+        addView(toolButton("chevron-right", "Ảnh sau") { step(1) })
+    }
+
+    private fun toolButton(glyph: String, hint: String, onClick: () -> Unit): FrameLayout =
+        FrameLayout(this).apply {
+            background = GlassUi.glassSurface(this@ImageViewerActivity, 16)
+            isClickable = true
+            isFocusable = true
+            contentDescription = hint
+            addView(
+                LucideGlyphView(this@ImageViewerActivity, glyph, GlassUi.TEXT_PRIMARY),
+                FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER)
+            )
+            setOnClickListener { onClick() }
+            layoutParams = LinearLayout.LayoutParams(dp(46), dp(46)).apply {
+                marginStart = dp(3)
+                marginEnd = dp(3)
+            }
+        }
+
+    /** Shows or hides the top bar and the tool box with one tap on the picture. */
+    private fun toggleChrome() {
+        chromeVisible = !chromeVisible
+        val target = if (chromeVisible) 1f else 0f
+        listOf(topBar, toolsBox).forEach { view ->
+            view.animate().cancel()
+            if (chromeVisible && view.visibility != View.VISIBLE) {
+                view.alpha = 0f
+                view.visibility = View.VISIBLE
+            }
+            view.animate()
+                .alpha(target)
+                .setDuration(160L)
+                .withEndAction {
+                    if (!chromeVisible) view.visibility = View.INVISIBLE
+                }
+                .start()
+        }
     }
 
     private fun prepareGestureDetectors() {
@@ -981,6 +1025,11 @@ class ImageViewerActivity : Activity() {
                     zoomBy(DOUBLE_TAP_ZOOM, e.x, e.y)
                 }
                 applyMatrix()
+                return true
+            }
+
+            override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
+                toggleChrome()
                 return true
             }
 

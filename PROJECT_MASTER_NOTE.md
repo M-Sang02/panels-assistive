@@ -1,5 +1,13 @@
 # Panels Assistive v0.3.0
 
+## 2026-12-25 — Nền chỉ cho icon mặc định, thanh trượt chung, trình xem ảnh kiểu ColorOS, icon menu vòng cung, bỏ dòng đóng bằng bóng nổi
+
+- `ItemLookEditor`: hàng **Nền** và bảng màu nền chỉ hiện khi nguồn icon là **Icon mặc định**. Chọn ảnh từ thư viện (kể cả trong hộp **Tạo lối tắt**) thì hai hàng này ẩn đi. Thanh trượt bo góc dùng chung một kiểu mảnh (rãnh 6dp, núm tròn 18dp) nên sửa trong bảng và thêm lối tắt trông giống nhau.
+- `AppPrefs.imageWidgetViewMode()`: mặc định đổi sang `IMAGE_VIEW_FLOATING` — chạm widget ảnh mở **Phóng to trong cửa sổ nổi**. Hộp chọn trong `WidgetSettingsActivity` ghi chú lại chữ "Mặc định".
+- `ImageViewerActivity` (xem ảnh toàn màn hình): bỏ dòng gợi ý dưới đáy. Chạm một lần vào ảnh ẩn thanh trên và hộp công cụ, chạm lần nữa hiện lại. Hộp công cụ là một khung kính ở đáy, bốn nút chỉ có icon: `<`, sửa (`pencil`), chia sẻ (`share-2`), `>`. Giữ nhấn vẫn mở hộp cũ (sao chép thông tin ở trang thông tin).
+- Icon **Menu vòng cung**: font Lucide không có ký tự giống thực tế, nên `ArcMenuGlyph` tự vẽ một vòng tròn ở giữa và ba chấm ở trên, trái, dưới. Dùng chung cho `LucideGlyphView` (dòng cài đặt, hộp chọn hành động, nhấn giữ app) và mọi chỗ vẽ icon ra bitmap (`IconPacks.actionPlateBitmap`, `GlassUi.shortcutIcon`, ô xem trước lối tắt, ô Quick Settings, widget).
+- Cài đặt **Khi chạm ngoài bảng**: bỏ lựa chọn "Đóng bằng nút bóng nổi" ở bảng tiện ích, bảng mở rộng/thanh trượt sáng và menu vòng cung, nên tắt bóng nổi vẫn đóng được bảng. Bảng thanh bên giữ lựa chọn thứ ba nhưng đổi tên thành **"Trượt bảng vào mép để đóng"**. `AppPrefs.outsidePanelAction(context, target)` tự trả về "Đóng bảng trước" nếu bảng khác thanh bên còn lưu giá trị cũ.
+
 ## 2026-12-24 (10) — Chọn màu icon khi bật nền và sửa kiểu gói khi có nền
 
 - `ItemLookEditor`: dưới hàng chọn màu nền có thêm hàng **Màu icon** với hai ô tròn trắng và đen. Chạm ô để chọn, chạm lại để về tự động. Chỉ hiện khi bật Nền.

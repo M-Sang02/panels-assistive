@@ -199,6 +199,9 @@ class ItemLookEditor(
         sliderValue = radiusValue
         val bar = GlassUi.slider(activity).apply {
             max = 100
+            // One thin track in every sheet that hosts this group, so the
+            // slider looks the same in the shortcut creator and in the panel.
+            slimTrack()
             progress = radius
             GlassUi.setSliderValueRange(this, 0.0, 1.0, "%")
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
@@ -330,6 +333,40 @@ class ItemLookEditor(
         updateControls()
     }
 
+    /** Thin rounded track and small round thumb, shared by every host sheet. */
+    private fun SeekBar.slimTrack() {
+        val thickness = dp(6)
+        val base = android.graphics.drawable.GradientDrawable().apply {
+            cornerRadius = thickness / 2f
+            setColor(android.graphics.Color.argb(72, 255, 255, 255))
+        }
+        val fill = android.graphics.drawable.GradientDrawable().apply {
+            cornerRadius = thickness / 2f
+            setColor(GlassUi.SLIDER_FILL)
+        }
+        progressDrawable = android.graphics.drawable.LayerDrawable(
+            arrayOf(
+                base,
+                android.graphics.drawable.ClipDrawable(
+                    fill,
+                    Gravity.START,
+                    android.graphics.drawable.ClipDrawable.HORIZONTAL
+                )
+            )
+        ).apply {
+            setId(0, android.R.id.background)
+            setId(1, android.R.id.progress)
+        }
+        maxHeight = dp(12)
+        minimumHeight = dp(12)
+        splitTrack = false
+        thumb = android.graphics.drawable.GradientDrawable().apply {
+            shape = android.graphics.drawable.GradientDrawable.OVAL
+            setColor(GlassUi.SLIDER_COLOR)
+            setSize(dp(18), dp(18))
+        }
+    }
+
     /** Refreshes the preview and the row visibility from the current state. */
     fun updateControls() {
         // A damaged pack resource must never crash the app that hosts the sheet.
@@ -347,8 +384,11 @@ class ItemLookEditor(
         }
         val showShape = source != SOURCE_PACK
         sliderBlock?.visibility = if (showShape) View.VISIBLE else View.GONE
-        backgroundRow?.visibility = if (showShape) View.VISIBLE else View.GONE
-        paletteBlock?.visibility = if (showShape && backgroundEnabled) {
+        // The plate belongs to the default icon only: a gallery picture keeps
+        // its own pixels, so it has no background switch and no colour row.
+        val showPlate = source == SOURCE_DEFAULT
+        backgroundRow?.visibility = if (showPlate) View.VISIBLE else View.GONE
+        paletteBlock?.visibility = if (showPlate && backgroundEnabled) {
             View.VISIBLE
         } else {
             View.GONE

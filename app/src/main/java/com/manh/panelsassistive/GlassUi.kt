@@ -819,22 +819,15 @@ object GlassUi {
             setBounds(0, 0, sizePx, sizePx)
         }
         plate.draw(canvas)
-        val glyph = LucideGlyphs.glyph(context, ActionGlyphView.iconFor(actionId))
-        if (glyph.isNotEmpty()) {
-            val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                typeface = LucideGlyphs.typeface(context)
-                textAlign = Paint.Align.CENTER
-                textSize = sizePx * 0.54f
-                color = Color.WHITE
-            }
-            val metrics = paint.fontMetrics
-            canvas.drawText(
-                glyph,
-                sizePx / 2f,
-                sizePx / 2f - (metrics.ascent + metrics.descent) / 2f,
-                paint
-            )
-        }
+        LucideGlyphs.drawActionIcon(
+            canvas,
+            context,
+            actionId,
+            sizePx / 2f,
+            sizePx / 2f,
+            sizePx * 0.54f,
+            Color.WHITE
+        )
         return bitmap
     }
 

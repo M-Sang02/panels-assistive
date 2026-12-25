@@ -2671,8 +2671,15 @@ object AppPrefs {
             "side" -> KEY_OUTSIDE_SIDE_ACTION
             else -> return OUTSIDE_PANEL_CLOSE_FIRST
         }
-        return store(context).getInt(key, outsidePanelAction(context))
+        val stored = store(context).getInt(key, outsidePanelAction(context))
             .coerceIn(OUTSIDE_PANEL_DIRECT, OUTSIDE_PANEL_CLOSE_ON_BALL)
+        // Only the side panel closes by sliding itself into the edge; every
+        // other panel must stay closable when the ball is off.
+        return if (target != "side" && stored == OUTSIDE_PANEL_CLOSE_ON_BALL) {
+            OUTSIDE_PANEL_CLOSE_FIRST
+        } else {
+            stored
+        }
     }
 
     fun setOutsidePanelAction(context: Context, target: String, action: Int) {
@@ -3287,9 +3294,9 @@ object AppPrefs {
         store(context).edit().putBoolean("image_widget_qr_mode_$widgetId", enabled).apply()
     }
 
-    /** Tapping a card opens the picture full screen, the way it always did. */
+    /** Tapping a card opens the picture full screen. */
     const val IMAGE_VIEW_FULLSCREEN = 0
-    /** Tapping a card opens the picture in the small floating window. */
+    /** Tapping a card opens the picture in the small floating window (default). */
     const val IMAGE_VIEW_FLOATING = 1
 
     /**
@@ -3297,7 +3304,7 @@ object AppPrefs {
      * every image card, like the shared music app does.
      */
     fun imageWidgetViewMode(context: Context): Int =
-        store(context).getInt("image_widget_view_mode", IMAGE_VIEW_FULLSCREEN)
+        store(context).getInt("image_widget_view_mode", IMAGE_VIEW_FLOATING)
 
     fun setImageWidgetViewMode(context: Context, mode: Int) {
         store(context).edit().putInt("image_widget_view_mode", mode).apply()

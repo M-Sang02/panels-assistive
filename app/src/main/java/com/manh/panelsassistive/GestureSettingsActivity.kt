@@ -950,22 +950,15 @@ class GestureSettingsActivity : Activity() {
             )
         }
         canvas.drawRect(bounds, plate)
-        val glyph = LucideGlyphs.glyph(this, ActionGlyphView.iconFor(actionId))
-        if (glyph.isNotEmpty()) {
-            val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-                typeface = LucideGlyphs.typeface(this@GestureSettingsActivity)
-                textAlign = android.graphics.Paint.Align.CENTER
-                textSize = size * 0.54f
-                color = android.graphics.Color.WHITE
-            }
-            val metrics = paint.fontMetrics
-            canvas.drawText(
-                glyph,
-                size / 2f,
-                size / 2f - (metrics.ascent + metrics.descent) / 2f,
-                paint
-            )
-        }
+        LucideGlyphs.drawActionIcon(
+            canvas,
+            this,
+            actionId,
+            size / 2f,
+            size / 2f,
+            size * 0.54f,
+            android.graphics.Color.WHITE
+        )
         return bitmap
     }
 

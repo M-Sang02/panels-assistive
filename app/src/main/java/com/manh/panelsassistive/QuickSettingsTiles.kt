@@ -99,22 +99,15 @@ object QuickSettingsTiles {
 
     fun actionIcon(context: Context, action: String, sizePx: Int = 96): Icon {
         val bitmap = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            typeface = LucideGlyphs.typeface(context)
-            textAlign = Paint.Align.CENTER
-            color = Color.WHITE
-            textSize = sizePx * 0.82f
-        }
-        val glyph = LucideGlyphs.glyph(context, ActionGlyphView.iconFor(action))
-        if (glyph.isNotEmpty()) {
-            val metrics = paint.fontMetrics
-            Canvas(bitmap).drawText(
-                glyph,
-                sizePx / 2f,
-                sizePx / 2f - (metrics.ascent + metrics.descent) / 2f,
-                paint
-            )
-        }
+        LucideGlyphs.drawActionIcon(
+            Canvas(bitmap),
+            context,
+            action,
+            sizePx / 2f,
+            sizePx / 2f,
+            sizePx * 0.82f,
+            Color.WHITE
+        )
         return Icon.createWithBitmap(bitmap)
     }
 

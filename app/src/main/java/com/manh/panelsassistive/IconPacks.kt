@@ -164,22 +164,15 @@ object IconPacks {
             radius,
             Paint(Paint.ANTI_ALIAS_FLAG).apply { color = plateColor }
         )
-        val glyph = runCatching {
-            LucideGlyphs.glyph(context, ActionGlyphView.iconFor(actionId))
-        }.getOrDefault("")
-        if (glyph.isNotEmpty()) {
-            val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                typeface = LucideGlyphs.typeface(context)
-                textAlign = Paint.Align.CENTER
-                textSize = sizePx * 0.54f
-                color = tintOn(plateColor, glyphTint)
-            }
-            val metrics = paint.fontMetrics
-            canvas.drawText(
-                glyph,
+        runCatching {
+            LucideGlyphs.drawActionIcon(
+                canvas,
+                context,
+                actionId,
                 sizePx / 2f,
-                sizePx / 2f - (metrics.ascent + metrics.descent) / 2f,
-                paint
+                sizePx / 2f,
+                sizePx * 0.54f,
+                tintOn(plateColor, glyphTint)
             )
         }
         return out

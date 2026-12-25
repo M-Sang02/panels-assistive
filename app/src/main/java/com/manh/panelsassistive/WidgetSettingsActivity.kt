@@ -250,15 +250,15 @@ class WidgetSettingsActivity : Activity() {
                 GlassDialogs.Item(
                     id = "fullscreen",
                     label = "Phóng to ảnh toàn màn hình",
-                    caption = "Mặc định: chạm widget mở màn hình lớn, vuốt để đổi ảnh",
+                    caption = "Chạm widget mở màn hình lớn, vuốt để đổi ảnh",
                     glyph = "fullscreen",
                     selected = !floating
                 ),
                 GlassDialogs.Item(
                     id = "floating",
                     label = "Phóng to trong cửa sổ nổi",
-                    caption = "Khung ảnh ở giữa màn hình, kéo thả thu phóng, có nút đổi " +
-                        "ảnh và chia sẻ",
+                    caption = "Mặc định: khung ảnh ở giữa màn hình, kéo thả thu phóng, có " +
+                        "nút đổi ảnh và chia sẻ",
                     glyph = "app-window",
                     selected = floating
                 )

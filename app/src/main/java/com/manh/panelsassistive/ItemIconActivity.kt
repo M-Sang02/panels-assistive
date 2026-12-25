@@ -274,22 +274,15 @@ class ItemIconActivity : Activity() {
                 android.graphics.Shader.TileMode.CLAMP
             )
         })
-        val glyph = LucideGlyphs.glyph(this, ActionGlyphView.iconFor(itemValue))
-        if (glyph.isNotEmpty()) {
-            val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-                typeface = LucideGlyphs.typeface(this@ItemIconActivity)
-                textAlign = android.graphics.Paint.Align.CENTER
-                textSize = size * 0.54f
-                color = android.graphics.Color.WHITE
-            }
-            val metrics = paint.fontMetrics
-            canvas.drawText(
-                glyph,
-                size / 2f,
-                size / 2f - (metrics.ascent + metrics.descent) / 2f,
-                paint
-            )
-        }
+        LucideGlyphs.drawActionIcon(
+            canvas,
+            this,
+            itemValue,
+            size / 2f,
+            size / 2f,
+            size * 0.54f,
+            android.graphics.Color.WHITE
+        )
         return bitmap
     }
 
